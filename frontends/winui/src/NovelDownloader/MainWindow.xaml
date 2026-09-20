@@ -52,8 +52,8 @@
                 <TextBlock Text="书源聚合下载器"
                            VerticalAlignment="Center"
                            FontFamily="{ThemeResource BodyFontFamily}"
-                           FontSize="13"
-                           Foreground="{ThemeResource TextSecondaryBrush}" />
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextPrimaryBrush}" />
             </StackPanel>
 
             <!-- 唯一可拖拽区 (标题按钮/汉堡都在这列之外) -->
@@ -67,9 +67,11 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Frame x:Name="ContentFrame" Grid.Row="0" />
+            <!-- 日志面板默认收起: 展开态含外壳实占约 160px, 常态挤掉结果区行数。
+                 表头始终在, 有异常时点开即可。 -->
             <muxc:Expander x:Name="LogExpander"
                            Grid.Row="1"
-                           IsExpanded="True"
+                           IsExpanded="False"
                            HorizontalAlignment="Stretch"
                            HorizontalContentAlignment="Stretch">
                 <muxc:Expander.Header>
@@ -111,11 +113,12 @@
             </muxc:Expander>
         </Grid>
 
-        <!-- 遮罩: 点任意处关面板 (盖满整窗含标题栏) -->
+        <!-- 遮罩: 点任意处关面板 (盖满整窗含标题栏)。
+             用系统 Smoke 画刷而非写死 #4D000000: 深浅色下取值相同, 但 High Contrast 主题会跟着走。 -->
         <Border x:Name="PaneMask"
                 Grid.Row="0"
                 Grid.RowSpan="2"
-                Background="#4D000000"
+                Background="{ThemeResource SmokeFillColorDefaultBrush}"
                 Visibility="Collapsed"
                 Tapped="PaneMask_Tapped" />
 
@@ -165,42 +168,59 @@
                          Background="Transparent"
                          BorderThickness="0"
                          SelectionChanged="NavList_SelectionChanged">
+                    <!-- 每项 = 选中指示条 + 图标 + 文字。指示条由 MainWindow.xaml.cs 按当前选中项显隐
+                         (不用 FindAncestor 绑定: WinUI 3 对它支持不稳)。负 Margin 把它推到面板左缘。 -->
                     <ListBoxItem Tag="search" AutomationProperties.Name="搜索">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <FontIcon Glyph="&#xE721;" FontSize="16" Width="20" />
-                            <TextBlock Text="搜索" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Grid>
+                            <Border x:Name="NavPillSearch" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE721;" FontSize="16" Width="20" />
+                                <TextBlock Text="搜索" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </ListBoxItem>
                     <ListBoxItem Tag="sources" AutomationProperties.Name="书源">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <FontIcon Glyph="&#xE8F1;" FontSize="16" Width="20" />
-                            <TextBlock Text="书源" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Grid>
+                            <Border x:Name="NavPillSources" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE8F1;" FontSize="16" Width="20" />
+                                <TextBlock Text="书源" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </ListBoxItem>
                     <ListBoxItem Tag="downloads" AutomationProperties.Name="下载">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <FontIcon Glyph="&#xE896;" FontSize="16" Width="20" />
-                            <TextBlock Text="下载" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Grid>
+                            <Border x:Name="NavPillDownloads" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE896;" FontSize="16" Width="20" />
+                                <TextBlock Text="下载" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </ListBoxItem>
                     <ListBoxItem Tag="auth" AutomationProperties.Name="登录头">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <FontIcon Glyph="&#xE72E;" FontSize="16" Width="20" />
-                            <TextBlock Text="登录头" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Grid>
+                            <Border x:Name="NavPillAuth" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE72E;" FontSize="16" Width="20" />
+                                <TextBlock Text="登录头" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </ListBoxItem>
                     <ListBoxItem Tag="settings" AutomationProperties.Name="日志与设置">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <FontIcon Glyph="&#xE7C3;" FontSize="16" Width="20" />
-                            <TextBlock Text="日志与设置" VerticalAlignment="Center" />
-                        </StackPanel>
+                        <Grid>
+                            <Border x:Name="NavPillSettings" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon Glyph="&#xE7C3;" FontSize="16" Width="20" />
+                                <TextBlock Text="日志与设置" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
                     </ListBoxItem>
                 </ListBox>
 
                 <TextBlock x:Name="PaneVersionText"
                            Grid.Row="2"
                            Margin="16,8,16,12"
-                           FontSize="12"
+                           FontSize="{ThemeResource FontSizeCaption}"
                            Foreground="{ThemeResource TextTertiaryBrush}" />
             </Grid>
         </Border>

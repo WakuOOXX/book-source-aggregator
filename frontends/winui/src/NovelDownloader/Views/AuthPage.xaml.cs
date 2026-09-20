@@ -113,7 +113,7 @@ public sealed partial class AuthPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法保存。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法保存。");
             return;
         }
 
@@ -123,7 +123,7 @@ public sealed partial class AuthPage : Page
             return;
         }
 
-        ViewModel.AppendLog($"⌨ 保存到所选: {payload.Urls.Count} 个源"
+        ViewModel.AppendLog($"[操作] 保存到所选: {payload.Urls.Count} 个源"
                             + (string.IsNullOrWhiteSpace(payload.Cookie) && string.IsNullOrWhiteSpace(payload.HeaderJson)
                                 ? " (cookie/header 都空 = 移除所选配置)"
                                 : ""));
@@ -137,7 +137,7 @@ public sealed partial class AuthPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法删除。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法删除。");
             return;
         }
 
@@ -147,7 +147,17 @@ public sealed partial class AuthPage : Page
             return;
         }
 
-        ViewModel.AppendLog($"⌨ 删除所选: {payload.Urls.Count} 个源 (仅移除登录头配置, 不删书源)");
+        if (!await ConfirmDialog.ShowAsync(
+                "删除所选登录头",
+                $"将删除 {payload.Urls.Count} 个源的登录头配置 (cookie / header)。\n" +
+                "书源文件本身不动; 重新抓取或手填一次就回来了。",
+                "删除所选",
+                XamlRoot))
+        {
+            return;
+        }
+
+        ViewModel.AppendLog($"[操作] 删除所选: {payload.Urls.Count} 个源 (仅移除登录头配置, 不删书源)");
         ViewModel.ApplySavedPayload(payload);
         await backend.AuthRemoveAsync(payload.Urls);
         await RefreshAuthListAsync("删除后");
@@ -159,7 +169,7 @@ public sealed partial class AuthPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法抓取。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法抓取。");
             return;
         }
 
@@ -176,7 +186,7 @@ public sealed partial class AuthPage : Page
                 return;
             }
 
-            ViewModel.AppendLog($"⌨ 浏览器登录抓取: {url}");
+            ViewModel.AppendLog($"[操作] 浏览器登录抓取: {url}");
             await backend.AuthFetchStartAsync(url);
         }
     }
@@ -194,13 +204,13 @@ public sealed partial class AuthPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法批量抓取。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法批量抓取。");
             return;
         }
 
         if (ViewModel.IsBatchRunning)
         {
-            ViewModel.AppendLog("✘ 批量已在运行中, 先点「结束批量」。");
+            ViewModel.AppendLog("[失败] 批量已在运行中, 先点「结束批量」。");
             return;
         }
 
@@ -210,7 +220,7 @@ public sealed partial class AuthPage : Page
             urls = ViewModel.FilteredSources.Select(s => s.Url).ToList();
             if (urls.Count == 0)
             {
-                ViewModel.AppendLog("✘ 源列表为空, 无法批量抓取。");
+                ViewModel.AppendLog("[失败] 源列表为空, 无法批量抓取。");
                 return;
             }
 
@@ -220,13 +230,13 @@ public sealed partial class AuthPage : Page
         var result = ViewModel.BuildBatchTargets(urls, ViewModel.SkipConfigured);
         if (result.TotalHosts == 0)
         {
-            ViewModel.AppendLog("✘ 选中的源没有有效网址。");
+            ViewModel.AppendLog("[失败] 选中的源没有有效网址。");
             return;
         }
 
         if (result.Hosts.Count == 0)
         {
-            ViewModel.AppendLog("✘ 选中的站点全都配过 Cookie(勾选了「跳过已配站」), 可取消勾选后重试。");
+            ViewModel.AppendLog("[失败] 选中的站点全都配过 Cookie(勾选了「跳过已配站」), 可取消勾选后重试。");
             return;
         }
 
@@ -333,7 +343,7 @@ public sealed partial class AuthPage : Page
 
         if (info.Phase == "captured" && info.Cookie.Length > 0)
         {
-            ViewModel.AppendLog($"⌨ 已抓取 {info.Host} 的 Cookie → 点「保存到所选」写入。");
+            ViewModel.AppendLog($"[操作] 已抓取 {info.Host} 的 Cookie → 点「保存到所选」写入。");
         }
     }
 
@@ -343,7 +353,7 @@ public sealed partial class AuthPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog($"✘ 后端未运行, 无法刷新源列表 ({why})。");
+            ViewModel.AppendLog($"[失败] 后端未运行, 无法刷新源列表 ({why})。");
             return;
         }
 

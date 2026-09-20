@@ -99,7 +99,7 @@ def deep_search_one(s, *, stop, emit, keyword=DEEP_KEYWORD):
         hits, err = engine.search_one(s, keyword)
     except Exception as e:                     # 引擎层不该抛,兜底归因
         hits, err = [], "connect"
-        emit(("log", "⚠ 试搜异常(%s): %s"
+        emit(("log", "[注意] 试搜异常(%s): %s"
               % (s.get("bookSourceName", "?"), e)))
     return (err, len(hits), int((time.time() - t0) * 1000))
 
@@ -113,7 +113,7 @@ def deep_explore_one(s, *, stop, emit):
         items, err = engine.explore_first_page(s)
     except Exception as e:
         items, err = 0, "connect"
-        emit(("log", "⚠ 分类探测异常(%s): %s"
+        emit(("log", "[注意] 分类探测异常(%s): %s"
               % (s.get("bookSourceName", "?"), e)))
     return (err, items, int((time.time() - t0) * 1000))
 
@@ -247,10 +247,10 @@ def verify_run(files, *, emit, stop, deep=False, workers=None,
         try:
             srcs = engine.load_sources(str(origin))
         except Exception as e:
-            emit(("log", "✘ 文件 %s 读取失败,跳过: %s" % (fn, e)))
+            emit(("log", "[失败] 文件 %s 读取失败,跳过: %s" % (fn, e)))
             continue
         if not srcs:
-            emit(("log", "⚠ 文件 %s 无书源,跳过。" % fn))
+            emit(("log", "[注意] 文件 %s 无书源,跳过。" % fn))
             continue
         t0 = time.time()
         results, done = [], 0
@@ -311,7 +311,7 @@ def verify_run(files, *, emit, stop, deep=False, workers=None,
         if n_ok == 0:
             # 断网保护:全部失效时清掉旧产物,避免 offline 全灭被缓存成"没有可用源"。
             cleanup_verify_artifacts(fn, origin, log=lambda m: emit(("log", m)))
-            emit(("log", "⚠ 文件 %s 全部 %d 个源失效(耗时 %.0fs),已清理旧有效表。"
+            emit(("log", "[注意] 文件 %s 全部 %d 个源失效(耗时 %.0fs),已清理旧有效表。"
                   % (fn, n_bad, elapsed)))
         # 机器可读的失效记录(含原因分布)落盘,供 agent/脚本读取分析;
         # 全失效分支上面刚清过旧产物,这里写的是本次的新记录。
@@ -322,7 +322,7 @@ def verify_run(files, *, emit, stop, deep=False, workers=None,
                 emit(("log", "失效原因(%s): %s"
                       % (fn, _fmt_reason_summary(summary))))
         except Exception as e:
-            emit(("log", "✘ %s 失效记录写入失败: %s" % (fn, e)))
+            emit(("log", "[失败] %s 失效记录写入失败: %s" % (fn, e)))
         if n_ok == 0:
             continue
         seen, good = set(), []
@@ -341,7 +341,7 @@ def verify_run(files, *, emit, stop, deep=False, workers=None,
                            encoding="utf-8")
             os.replace(tmp, table)
         except Exception as e:
-            emit(("log", "✘ %s 有效表写入失败: %s" % (fn, e)))
+            emit(("log", "[失败] %s 有效表写入失败: %s" % (fn, e)))
             continue
         emit(("vfile_done", (fn, str(origin), n_ok, n_bad, elapsed)))
         # 深度校验阶段:活源试搜 + 分类探测 → deep.json(全失效文件不进入)
@@ -354,7 +354,7 @@ def verify_run(files, *, emit, stop, deep=False, workers=None,
                            emit=emit, stop=stop, workers=workers,
                            reload_files=reload_files)
             except Exception as e:
-                emit(("log", "✘ %s 深度校验异常: %s" % (fn, e)))
+                emit(("log", "[失败] %s 深度校验异常: %s" % (fn, e)))
             if stop.is_set():      # 深度阶段中途停止:后续文件不再开始
                 aborted = True
                 break

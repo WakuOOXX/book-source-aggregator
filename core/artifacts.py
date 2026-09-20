@@ -313,4 +313,4 @@ def cleanup_verify_artifacts(fn, origin, source_dir=None, log=None):
                     log("已清理: %s" % target.name)
             except Exception as e:
                 if log:
-                    log("⚠ 清理 %s 失败: %s" % (target.name, e))
+                    log("[注意] 清理 %s 失败: %s" % (target.name, e))

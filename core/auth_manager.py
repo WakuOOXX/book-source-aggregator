@@ -510,7 +510,7 @@ class AuthManager:
                     tmap = {}
                 if not tmap:
                     if not cdp_cookie.is_alive(handle):
-                        self._log("⚠ 并行登录: 抓取浏览器已关闭,剩余站点跳过。")
+                        self._log("[注意] 并行登录: 抓取浏览器已关闭,剩余站点跳过。")
                         for s in pool:
                             results[s["host"]] = ""
                             self.login_done += 1
@@ -589,7 +589,7 @@ class AuthManager:
                     else:
                         results[s["host"]] = ""
                         self.login_skip += 1
-                        why = ("超时未到站(⚠ 页面不符或打不开),已跳过"
+                        why = ("超时未到站(页面不符或打不开),已跳过"
                                if verdict == "timeout"
                                else "未抓到 Cookie,已跳过")
                         page = tmap.get(s["tid"]) or ""
@@ -604,7 +604,7 @@ class AuthManager:
                                          self.login_skip, self.cur_host,
                                          self.cur_idle)))
         except Exception as e:                 # 任何异常不许带走整个批量
-            self._log("⚠ 并行登录扫异常(已收尾): %s" % e)
+            self._log("[注意] 并行登录扫异常(已收尾): %s" % e)
             for s in pool:
                 cdp_cookie.close_tab(handle, s["tid"])
                 results.setdefault(s["host"], "")

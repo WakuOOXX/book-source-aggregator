@@ -311,7 +311,7 @@ public sealed class MainViewModel : ObservableObject
                 _downloadBookCount = dlbook.BookCount;
                 DownloadStatus = $"{dlbook.Name} ({dlbook.Source}) {dlbook.Message}";
                 OnPropertyChanged(nameof(DownloadButtonText));
-                AppendLog($"▼ 下载 [{dlbook.BookIndex + 1}/{dlbook.BookCount}] {dlbook.Name} · {dlbook.Source}");
+                AppendLog($"[开始] 下载 [{dlbook.BookIndex + 1}/{dlbook.BookCount}] {dlbook.Name} · {dlbook.Source}");
                 break;
 
             case DownloadProgressEvent dlprog:
@@ -329,7 +329,7 @@ public sealed class MainViewModel : ObservableObject
                     Path = dlone.Path,
                     Status = "完成",
                 });
-                AppendLog($"✔ [{dlone.BookIndex + 1}/{dlone.BookCount}] {dlone.Book.Title} → {dlone.Path}");
+                AppendLog($"[完成] [{dlone.BookIndex + 1}/{dlone.BookCount}] {dlone.Book.Title} → {dlone.Path}");
                 break;
 
             case DownloadDoneEvent dldone:
@@ -341,7 +341,7 @@ public sealed class MainViewModel : ObservableObject
                 break;
 
             case DownloadErrorEvent err:
-                AppendLog("✘ " + err.Message);
+                AppendLog("[失败] " + err.Message);
                 break;
 
             // vfile/vprog/vfile_done/vdeep/vdone: M1 不接, 由 EventParsed 出口旁路。
@@ -377,7 +377,7 @@ public sealed class MainViewModel : ObservableObject
         EngineHitCount = 0;
         SelectedCount = 0;
         SearchProgress = $"搜索中… ({_domain})";
-        AppendLog($"▶ 搜索「{keyword}」· 分组 {SourceGroup} · 域 {_domain} · 模糊 {(Fuzzy ? "开" : "关")}"
+        AppendLog($"[开始] 搜索「{keyword}」· 分组 {SourceGroup} · 域 {_domain} · 模糊 {(Fuzzy ? "开" : "关")}"
                   + $" · 只看相关 {(RelatedOnly ? "开" : "关")}"
                   + $" · 只搜试搜通过源 {(DeepOnly ? "开" : "关")}");
         IsSearching = true;
@@ -396,7 +396,7 @@ public sealed class MainViewModel : ObservableObject
             ? $" · 引擎全量 {sres.HitCount} 本"
             : "";
         SearchProgress = $"搜索结束: 命中 {Hits.Count} 本{suffix}{extra}";
-        AppendLog("■ " + SearchProgress);
+        AppendLog("[完成] " + SearchProgress);
     }
 
     /// <summary>搜索被后端拒绝 (busy) 或协议错误时回到空闲态。</summary>
@@ -404,7 +404,7 @@ public sealed class MainViewModel : ObservableObject
     {
         IsSearching = false;
         SearchProgress = reason;
-        AppendLog("✘ " + reason);
+        AppendLog("[失败] " + reason);
     }
 
     /// <summary>清空结果 (保留日志)。</summary>
@@ -520,7 +520,7 @@ public sealed class MainViewModel : ObservableObject
         var env = BackendEventParser.ParseEnvelope(jsonlLine, out var error);
         if (error is not null)
         {
-            AppendLog("✘ " + error);
+            AppendLog("[失败] " + error);
             return;
         }
 
@@ -537,14 +537,14 @@ public sealed class MainViewModel : ObservableObject
 
         if (!string.IsNullOrEmpty(env.Message) && env.Type == "error")
         {
-            AppendLog("✘ [后端] " + env.Message);
+            AppendLog("[失败] [后端] " + env.Message);
             return;
         }
 
         var ev = BackendEventParser.ParseEventFromEnvelope(env, out var evError);
         if (evError is not null)
         {
-            AppendLog("✘ " + evError);
+            AppendLog("[失败] " + evError);
             return;
         }
 
@@ -571,7 +571,7 @@ public sealed class MainViewModel : ObservableObject
         ExportFormat = fmt;
         DownloadStatus = $"准备下载 {bookCount} 本 ({mode}/{fmt})…";
         IsDownloading = true;
-        AppendLog($"▶ 开始下载: {bookCount} 本 · 模式 {mode} · 格式 {fmt}");
+        AppendLog($"[开始] 下载: {bookCount} 本 · 模式 {mode} · 格式 {fmt}");
     }
 
     /// <summary>下载完成: 退出下载态, 汇总结果。</summary>
@@ -583,11 +583,11 @@ public sealed class MainViewModel : ObservableObject
         var okCount = okList.Count;
         var failCount = failList.Count;
         DownloadStatus = $"下载结束: 成功 {okCount} 本, 失败 {failCount} 本";
-        AppendLog($"■ 下载结束: 成功 {okCount} 本, 失败 {failCount} 本");
+        AppendLog($"[完成] 下载结束: 成功 {okCount} 本, 失败 {failCount} 本");
 
         foreach (var f in failList)
         {
-            AppendLog($"  ✘ [{f.Index}] {f.Name} ({f.Source}): {f.Error}");
+            AppendLog($"  [失败] [{f.Index}] {f.Name} ({f.Source}): {f.Error}");
         }
     }
 
@@ -596,7 +596,7 @@ public sealed class MainViewModel : ObservableObject
     {
         IsDownloading = false;
         DownloadStatus = reason;
-        AppendLog("✘ " + reason);
+        AppendLog("[失败] " + reason);
     }
 }
 

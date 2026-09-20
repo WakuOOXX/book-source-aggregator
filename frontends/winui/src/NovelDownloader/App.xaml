@@ -16,6 +16,23 @@
             <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
             <converters:BlockedToForegroundConverter x:Key="BlockedToForegroundConverter" />
+
+            <!-- 破坏性操作按钮: 只改文字色, 保留系统按钮外观 (删掉数据/删除选中一类)。
+                 DangerBrush 来自 Themes/Colors.xaml 的 ThemeResource, 深浅主题自动适配。 -->
+            <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource DangerBrush}" />
+            </Style>
+
+            <!-- 导航面板选中指示条 (Win11 式 3×16 圆角竖条), 负 Margin 让它贴面板左缘 -->
+            <Style x:Key="NavPillStyle" TargetType="Border">
+                <Setter Property="Width" Value="3" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="CornerRadius" Value="1.5" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="-20,0,0,0" />
+                <Setter Property="Background" Value="{ThemeResource AccentBrush}" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

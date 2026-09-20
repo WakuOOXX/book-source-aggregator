@@ -5,8 +5,10 @@ using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Windowing;
 using NovelDownloader.ViewModels;
 using NovelDownloader.Views;
 
@@ -24,6 +26,7 @@ public sealed partial class MainWindow : Window
     private readonly ShellViewModel _shell = new();
     private bool _paneOpen;
     private bool _suppressNavEvent;
+    private Storyboard? _paneAnim;
 
     public MainWindow()
     {
@@ -34,6 +37,10 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleDrag);
 
         PaneVersionText.Text = "书源聚合下载器 " + AppVersionText();
+
+        // Escape 关导航面板: 键事件由焦点元素向上冒泡到根 Grid, handledEventsToo 才收得到
+        // 已被 TextBox 等控件吃掉的 Escape。
+        RootGrid.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnRootKeyDown), handledEventsToo: true);
 
         // 默认落在搜索页。
         SelectNavItem("search");
@@ -76,7 +83,38 @@ public sealed partial class MainWindow : Window
     private void OnContentFrameLoaded(object sender, RoutedEventArgs e)
     {
         ContentFrame.Loaded -= OnContentFrameLoaded;
+        EnforceMinimumSize();
         MaybeShowOnboarding();
+    }
+
+    // 页头 + 搜索框 + 表头 + 若干结果行的最低可读排版; 再小就把结果区挤没。
+    private const double MinWindowWidthDip = 960;
+    private const double MinWindowHeightDip = 600;
+
+    /// <summary>
+    /// 锁死窗口最小尺寸。PreferredMinimum* 收的是物理像素, 所以按 XamlRoot.RasterizationScale 换算;
+    /// 高 DPI 小屏 (150% × 1366 宽) 下换算结果会大于工作区, 那样窗口直接卡住拖不动,
+    /// 因此再按工作区的九成夹一次。
+    /// </summary>
+    private void EnforceMinimumSize()
+    {
+        if (this.AppWindow.Presenter is not OverlappedPresenter presenter)
+        {
+            return;
+        }
+
+        var scale = ContentFrame.XamlRoot?.RasterizationScale ?? 1.0;
+        if (scale <= 0)
+        {
+            scale = 1.0;
+        }
+        var work = DisplayArea.GetFromWindowId(this.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+
+        presenter.PreferredMinimumWidth = ToPhysical(MinWindowWidthDip, scale, work.Width);
+        presenter.PreferredMinimumHeight = ToPhysical(MinWindowHeightDip, scale, work.Height);
+
+        static int ToPhysical(double logical, double scale, int workspacePx)
+            => (int)Math.Ceiling(Math.Min(logical * scale, workspacePx * 0.9));
     }
 
     /// <summary>首次启动 (无「已见引导」标记) 用 ContentDialog 展示三连提示; 可手动关, 关后落标记。</summary>
@@ -165,6 +203,15 @@ public sealed partial class MainWindow : Window
 
     private void PaneMask_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e) => ClosePane();
 
+    private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Escape && _paneOpen)
+        {
+            ClosePane();
+            e.Handled = true;
+        }
+    }
+
     private void OpenPane()
     {
         if (_paneOpen)
@@ -173,10 +220,12 @@ public sealed partial class MainWindow : Window
         }
 
         _paneOpen = true;
+        PaneMask.Opacity = 0;
         PaneMask.Visibility = Visibility.Visible;
         NavPane.Visibility = Visibility.Visible;
         HamburgerButton.Visibility = Visibility.Collapsed;   // 面板顶栏 ☰ 原位接管
-        AnimatePane(-300, 0, 0, 1, null);
+        SyncNavPills();
+        AnimatePane(-300, 0, 0, 1, 300, EasingMode.EaseOut, null);
     }
 
     private void ClosePane()
@@ -187,34 +236,56 @@ public sealed partial class MainWindow : Window
         }
 
         _paneOpen = false;
-        PaneMask.Visibility = Visibility.Collapsed;
-        HamburgerButton.Visibility = Visibility.Visible;
-        AnimatePane(0, -300, 1, 0, () => NavPane.Visibility = Visibility.Collapsed);
+        AnimatePane(0, -300, 1, 0, 200, EasingMode.EaseIn, () =>
+        {
+            // 快速连点时可能又有 OpenPane 在跑: 只有仍处于关闭态才收尾。
+            if (_paneOpen)
+            {
+                return;
+            }
+
+            PaneMask.Visibility = Visibility.Collapsed;
+            NavPane.Visibility = Visibility.Collapsed;
+            HamburgerButton.Visibility = Visibility.Visible;
+        });
     }
 
-    /// <summary>面板滑入/滑出 + 淡入/淡出: TranslateTransform.X 与 Opacity 双关键帧 (200ms)。</summary>
-    private void AnimatePane(double xFrom, double xTo, double oFrom, double oTo, Action? onCompleted)
+    /// <summary>
+    /// 面板滑入/滑出 + 面板与遮罩同步淡入/淡出。
+    /// EasingFunction 必须显式赋值: 只加 EasingDoubleKeyFrame 而不给 EasingFunction,
+    /// 关键帧就按线性插值跑, 看着像没有动画。
+    /// </summary>
+    private void AnimatePane(
+        double xFrom, double xTo, double opacityFrom, double opacityTo,
+        int durationMs, EasingMode mode, Action? onCompleted)
     {
-        var slide = new DoubleAnimationUsingKeyFrames();
-        slide.KeyFrames.Add(new EasingDoubleKeyFrame { Value = xFrom, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
-        slide.KeyFrames.Add(new EasingDoubleKeyFrame { Value = xTo, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)) });
-        Storyboard.SetTarget(slide, NavPaneShift);
-        Storyboard.SetTargetProperty(slide, "X");
+        _paneAnim?.Stop();
+        NavPaneShift.X = xFrom;
+        NavPane.Opacity = opacityFrom;
 
-        var fade = new DoubleAnimationUsingKeyFrames();
-        fade.KeyFrames.Add(new EasingDoubleKeyFrame { Value = oFrom, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
-        fade.KeyFrames.Add(new EasingDoubleKeyFrame { Value = oTo, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)) });
-        Storyboard.SetTarget(fade, NavPane);
-        Storyboard.SetTargetProperty(fade, "Opacity");
+        var easing = new CubicEase { EasingMode = mode };
+        var span = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs));
+
+        DoubleAnimationUsingKeyFrames Track(DependencyObject target, string property, double from, double to)
+        {
+            var anim = new DoubleAnimationUsingKeyFrames();
+            anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = from, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), EasingFunction = easing });
+            anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = to, KeyTime = span, EasingFunction = easing });
+            Storyboard.SetTarget(anim, target);
+            Storyboard.SetTargetProperty(anim, property);
+            return anim;
+        }
 
         var sb = new Storyboard();
-        sb.Children.Add(slide);
-        sb.Children.Add(fade);
+        sb.Children.Add(Track(NavPaneShift, "X", xFrom, xTo));
+        sb.Children.Add(Track(NavPane, "Opacity", opacityFrom, opacityTo));
+        sb.Children.Add(Track(PaneMask, "Opacity", opacityFrom, opacityTo));
         if (onCompleted is not null)
         {
             sb.Completed += (_, _) => onCompleted();
         }
 
+        _paneAnim = sb;
         sb.Begin();
     }
 
@@ -246,7 +317,26 @@ public sealed partial class MainWindow : Window
         }
 
         _suppressNavEvent = false;
+        SyncNavPills();
     }
+
+    /// <summary>
+    /// 选中项左侧的 3×16 指示条, 只亮当前页那一条。
+    /// 按 Tag 匹配而非下标: 面板收起时容器还没 realized, 但条目内容元素随 XAML 一次性建好,
+    /// 直接置 Visibility 就行, 不需要等布局。
+    /// </summary>
+    private void SyncNavPills()
+    {
+        var current = (NavList.SelectedItem as ListBoxItem)?.Tag as string;
+        NavPillSearch.Visibility = PillOn(current, "search");
+        NavPillSources.Visibility = PillOn(current, "sources");
+        NavPillDownloads.Visibility = PillOn(current, "downloads");
+        NavPillAuth.Visibility = PillOn(current, "auth");
+        NavPillSettings.Visibility = PillOn(current, "settings");
+    }
+
+    private static Visibility PillOn(string? tag, string self)
+        => tag == self ? Visibility.Visible : Visibility.Collapsed;
 
     private void NavigateTo(string tag)
     {

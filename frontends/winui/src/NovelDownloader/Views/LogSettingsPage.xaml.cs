@@ -80,7 +80,7 @@ public sealed partial class LogSettingsPage : Page
         var dir = ViewModel.DataDir;
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
         {
-            Log("ℹ 数据目录还不存在, 先搜索或下载一次书就会建出来。");
+            Log("[提示] 数据目录还不存在, 先搜索或下载一次书就会建出来。");
             return;
         }
 
@@ -90,7 +90,7 @@ public sealed partial class LogSettingsPage : Page
         }
         catch (Exception ex)
         {
-            Log($"✘ 打开数据目录失败: {ex.Message}");
+            Log($"[失败] 打开数据目录失败: {ex.Message}");
         }
     }
 
@@ -99,7 +99,7 @@ public sealed partial class LogSettingsPage : Page
         var backend = App.Backend;
         if (backend is null || !backend.IsRunning)
         {
-            Log("✘ 后端未运行, 无法更改数据目录。");
+            Log("[失败] 后端未运行, 无法更改数据目录。");
             return;
         }
 
@@ -114,19 +114,20 @@ public sealed partial class LogSettingsPage : Page
             return;
         }
 
-        var ok = await ConfirmAsync(
+        var ok = await ConfirmDialog.ShowAsync(
             "更改数据存储目录",
             $"新目录: {target}\n\n" +
             "书源文件、下载的书、登录头和运行记录会一起搬过去; " +
             "新目录里已有同名内容的会留在原处不覆盖。\n\n" +
             "搬家期间请等待完成提示, 不要关闭应用。",
-            "开始搬家");
+            "开始搬家",
+            XamlRoot);
         if (!ok)
         {
             return;
         }
 
-        Log($"▶ 数据目录搬家 → {target}");
+        Log($"[开始] 数据目录搬家 → {target}");
         ViewModel.BeginCommand("data.setdir");
         await backend.DataSetDirAsync(target, migrate: true);
     }
@@ -154,7 +155,7 @@ public sealed partial class LogSettingsPage : Page
         var backend = App.Backend;
         if (backend is null || !backend.IsRunning)
         {
-            Log("✘ 后端未运行, 无法执行清理。");
+            Log("[失败] 后端未运行, 无法执行清理。");
             return;
         }
 
@@ -163,12 +164,12 @@ public sealed partial class LogSettingsPage : Page
             return;
         }
 
-        if (!await ConfirmAsync(title, detail, primaryText))
+        if (!await ConfirmDialog.ShowAsync(title, detail, primaryText, XamlRoot))
         {
             return;
         }
 
-        Log($"▶ {title}…");
+        Log($"[开始] {title}…");
         ViewModel.BeginCommand(cmd);
         if (cmd == "cache.clear")
         {
@@ -186,7 +187,7 @@ public sealed partial class LogSettingsPage : Page
     {
         if (result.Unchanged)
         {
-            Log("ℹ 新目录和当前目录相同, 没有搬家。");
+            Log("[提示] 新目录和当前目录相同, 没有搬家。");
             return;
         }
 
@@ -195,7 +196,7 @@ public sealed partial class LogSettingsPage : Page
         var kept = result.KeptOld.Count > 0
             ? $"; 新目录已有同名内容、保留在原处的: {string.Join("、", result.KeptOld)}"
             : "";
-        Log($"✔ 数据目录已切换到 {result.Paths.DataDir} · 搬走: {moved}{kept}");
+        Log($"[完成] 数据目录已切换到 {result.Paths.DataDir} · 搬走: {moved}{kept}");
     }
 
     private void OnClearFinished(string cmd, ClearResult result)
@@ -204,10 +205,10 @@ public sealed partial class LogSettingsPage : Page
         var freed = cmd == "cache.clear" && result.FreedBytes > 0
             ? $" · 释放 {FormatSize(result.FreedBytes)}"
             : "";
-        Log($"✔ 清除{what}完成: 删除 {result.Deleted.Count} 项{freed}。{result.Note}");
+        Log($"[完成] 清除{what}完成: 删除 {result.Deleted.Count} 项{freed}。{result.Note}");
         foreach (var f in result.Failed)
         {
-            Log($"  ✘ 未能删除: {f}");
+            Log($"  [失败] 未能删除: {f}");
         }
     }
 
@@ -240,24 +241,8 @@ public sealed partial class LogSettingsPage : Page
         }
         catch (Exception ex)
         {
-            Log($"✘ 文件夹选择器不可用: {ex.Message}");
+            Log($"[失败] 文件夹选择器不可用: {ex.Message}");
             return "";
         }
-    }
-
-    /// <summary>破坏性操作确认框: PrimaryButton=执行, 取消即放弃。</summary>
-    private async System.Threading.Tasks.Task<bool> ConfirmAsync(
-        string title, string detail, string primaryText)
-    {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = App.Window?.Content is FrameworkElement root ? root.XamlRoot : XamlRoot,
-            Title = title,
-            Content = new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = primaryText,
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-        };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 }

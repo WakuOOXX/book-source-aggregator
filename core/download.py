@@ -89,7 +89,7 @@ def download_run(hits, out, mode, fmt, *, emit, stop, hit_idx=None):
         _download_inner(hits, out, mode, fmt, emit=emit, stop=stop,
                         hit_idx=hit_idx)
     except Exception:
-        emit(("log", "✘ 下载线程异常: %s" % traceback.format_exc()[-500:]))
+        emit(("log", "[失败] 下载线程异常: %s" % traceback.format_exc()[-500:]))
         emit(("dlerr", "下载线程异常,已终止: %s" % traceback.format_exc()[-200:]))
 
 
@@ -111,7 +111,7 @@ def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None):
             book, path = try_one(h, prog, out, fmt, batch=(mode == "batch"),
                                  emit=emit, stop=stop)
         except Exception as e:
-            emit(("log", "✘ 跳过[%s]《%s》: %s" % (srcname, h["name"], e)))
+            emit(("log", "[失败] 跳过[%s]《%s》: %s" % (srcname, h["name"], e)))
             fail_list.append((hit_idx[bi], h["name"], srcname, str(e)))
             continue              # 被封/失败 → 单一模式换下一个,合并模式继续下一本
         ok_list.append((book, path))
