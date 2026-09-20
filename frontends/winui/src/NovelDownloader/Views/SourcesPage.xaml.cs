@@ -2,6 +2,7 @@ using System;
 using System.Collections.Specialized;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
 
@@ -62,13 +63,13 @@ public sealed partial class SourcesPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法校验。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法校验。");
             return;
         }
 
         if (ViewModel.SourceFiles.Count == 0)
         {
-            ViewModel.AppendLog("✘ 书源清单还没加载好, 无法校验。");
+            ViewModel.AppendLog("[失败] 书源清单还没加载好, 无法校验。");
             return;
         }
 
@@ -86,7 +87,7 @@ public sealed partial class SourcesPage : Page
             return;
         }
 
-        ViewModel.AppendLog("⌨ 已请求停止校验…");
+        ViewModel.AppendLog("[操作] 已请求停止校验…");
         await backend.StopAsync();
     }
 
@@ -99,11 +100,21 @@ public sealed partial class SourcesPage : Page
             var backend = Backend;
             if (backend is null || !backend.IsRunning)
             {
-                ViewModel.AppendLog("✘ 后端未运行, 无法移出清单。");
+                ViewModel.AppendLog("[失败] 后端未运行, 无法移出清单。");
                 return;
             }
 
-            ViewModel.AppendLog($"⌨ 移出清单: {item.Name}");
+            if (!await ConfirmDialog.ShowAsync(
+                    "移出清单",
+                    $"把「{item.Name}」从书源勾选清单里移出, 它不再参与校验和搜索。\n" +
+                    "磁盘上的书源文件不会删除, 想用回来点「添加书源文件」重新选它。",
+                    "移出清单",
+                    XamlRoot))
+            {
+                return;
+            }
+
+            ViewModel.AppendLog($"[操作] 移出清单: {item.Name}");
             await backend.SourcesRemoveAsync(item.Name);
             await RefreshSourcesListAsync("移出清单后");
         }
@@ -114,7 +125,7 @@ public sealed partial class SourcesPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法添加书源文件。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法添加书源文件。");
             return;
         }
 
@@ -124,7 +135,7 @@ public sealed partial class SourcesPage : Page
             return;
         }
 
-        ViewModel.AppendLog($"⌨ 添加书源文件: {string.Join(" · ", paths)}");
+        ViewModel.AppendLog($"[操作] 添加书源文件: {string.Join(" · ", paths)}");
         await backend.SourcesAddAsync(paths);
         await RefreshSourcesListAsync("添加后");
     }
@@ -154,7 +165,7 @@ public sealed partial class SourcesPage : Page
         }
         catch (Exception ex)
         {
-            ViewModel.AppendLog($"✘ 文件选择器不可用: {ex.Message}");
+            ViewModel.AppendLog($"[失败] 文件选择器不可用: {ex.Message}");
         }
 
         return result;
@@ -166,7 +177,7 @@ public sealed partial class SourcesPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog($"✘ 后端未运行, 无法刷新书源清单 ({why})。");
+            ViewModel.AppendLog($"[失败] 后端未运行, 无法刷新书源清单 ({why})。");
             return;
         }
 

@@ -63,8 +63,6 @@ public class AuthViewModelTests
         Assert.Equal(3, vm.FilteredSources.Count);
         Assert.True(vm.Sources[0].HasCookie);
         Assert.False(vm.Sources[1].HasCookie);
-        Assert.Equal("●", vm.Sources[0].Dot);
-        Assert.Equal("○", vm.Sources[1].Dot);
         Assert.Equal("a.com", vm.Sources[0].Name);
         Assert.Equal("c.com", vm.Sources[2].Name);
     }
@@ -123,7 +121,7 @@ public class AuthViewModelTests
 
         Assert.Equal(1, vm.SelectedUrls.Count);
         Assert.StartsWith("当前源", vm.DetailTitle);
-        Assert.Contains("●", vm.DetailTitle);
+        Assert.Contains("已配置", vm.DetailTitle);
         Assert.Equal("x=1", vm.EditCookie);
     }
 

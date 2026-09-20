@@ -159,7 +159,7 @@ public sealed class SourcesViewModel : ObservableObject
 
         IsVerifying = true;
         VerifyStatus = deep ? "深度校验准备中…" : "准备校验书源文件…";
-        AppendLog($"▶ 开始{(deep ? "深度" : "")}校验书源文件…");
+        AppendLog($"[开始] {(deep ? "深度校验" : "校验")}书源文件…");
     }
 
     /// <summary>校验事件路由: vfile/vprog/vfile_done/vdeep/vdone (EventRouter 只投 v* 到本 VM)。</summary>
@@ -206,7 +206,7 @@ public sealed class SourcesViewModel : ObservableObject
             }
         }
 
-        AppendLog("✘ " + reason);
+        AppendLog("[失败] " + reason);
     }
 
     // ------------------------------------------------------------ 校验事件处理 --
@@ -216,7 +216,7 @@ public sealed class SourcesViewModel : ObservableObject
         SetFileState(e.FileName, VerifyState.Verifying);
         VerifyPercent = 0;
         VerifyStatus = $"文件 {e.FileIndex}/{e.FileCount} · {e.FileName}";
-        AppendLog($"▶ 校验文件 [{e.FileIndex}/{e.FileCount}] {e.FileName}");
+        AppendLog($"[开始] 校验文件 [{e.FileIndex}/{e.FileCount}] {e.FileName}");
     }
 
     private void ApplyVProg(VerifyProgressEvent e)
@@ -268,7 +268,7 @@ public sealed class SourcesViewModel : ObservableObject
         }
 
         VerifyStatus = $"{e.FileName} 完成 · 有效 {e.OkCount} · 失效 {e.BadCount} (耗时 {e.ElapsedSeconds:0.0}s)";
-        AppendLog($"✔ {e.FileName} 校验完成: 有效 {e.OkCount} · 失效 {e.BadCount} (耗时 {e.ElapsedSeconds:0.0}s)");
+        AppendLog($"[完成] {e.FileName} 校验完成: 有效 {e.OkCount} · 失效 {e.BadCount} (耗时 {e.ElapsedSeconds:0.0}s)");
     }
 
     private void ApplyVDeep(VerifyDeepEvent e)
@@ -296,12 +296,12 @@ public sealed class SourcesViewModel : ObservableObject
         if (e.Aborted)
         {
             VerifyStatus = $"校验已停止 · {e.FileCount} 文件 · 有效 {e.TotalOk} · 失效 {e.TotalBad}";
-            AppendLog($"■ 校验已停止 · 有效 {e.TotalOk} · 失效 {e.TotalBad}");
+            AppendLog($"[注意] 校验已停止 · 有效 {e.TotalOk} · 失效 {e.TotalBad}");
         }
         else
         {
             VerifyStatus = $"校验结束 · {e.FileCount} 文件 · 有效 {e.TotalOk} · 失效 {e.TotalBad} (耗时 {e.ElapsedSeconds:0.0}s)";
-            AppendLog($"■ 校验结束 · 有效 {e.TotalOk} · 失效 {e.TotalBad} (耗时 {e.ElapsedSeconds:0.0}s)");
+            AppendLog($"[完成] 校验结束 · 有效 {e.TotalOk} · 失效 {e.TotalBad} (耗时 {e.ElapsedSeconds:0.0}s)");
         }
     }
 

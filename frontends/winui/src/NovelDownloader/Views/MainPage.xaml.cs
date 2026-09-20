@@ -68,7 +68,7 @@ public sealed partial class MainPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法搜索。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法搜索。");
             return;
         }
 
@@ -94,7 +94,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        ViewModel.AppendLog("⌨ 已请求停止搜索…");
+        ViewModel.AppendLog("[操作] 已请求停止搜索…");
         await backend.StopAsync();
     }
 
@@ -141,13 +141,13 @@ public sealed partial class MainPage : Page
     // ------------------------------------------------- 资源管理器式框选 (B3) --
     //
     // ListView(Extended) 原生已覆盖: 单击 / Ctrl 加选 / Shift 连选 / 在行上拖动连续选。
-    // 缺的只是「空白区按下拖动 → 画绿框 → 框内行入选」。实现要点:
+    // 缺的只是「空白区按下拖动 → 画选框 → 框内行入选」。实现要点:
     //   1) ListView 类处理会把 PointerPressed 标成 handled, 普通 += 收不到,
     //      必须 AddHandler(..., handledEventsToo: true) 挂在 ResultsView 上。
     //   2) 按下点若落在任一可见行容器上 → 完全不干预, 交给原生选择。
     //   3) 空白按下不立即捕获, 移动超过 4px 才激活 (CapturePointer) 并画框,
     //      保证普通空白点击不受影响。
-    //   4) 拖动中按 Ctrl = 与按下前的既有选择快照取并集; 否则绿框即全部选择。
+    //   4) 拖动中按 Ctrl = 与按下前的既有选择快照取并集; 否则选框即全部选择。
 
     private Windows.Foundation.Point? _marqueeStart;  // 按下点 (MarqueeCanvas 坐标系, 与列表重合); null=未在按下态
     private bool _marqueeActive;
@@ -310,7 +310,7 @@ public sealed partial class MainPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.AppendLog("✘ 后端未运行, 无法下载。");
+            ViewModel.AppendLog("[失败] 后端未运行, 无法下载。");
             return;
         }
 
@@ -333,7 +333,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        ViewModel.AppendLog("⌨ 已请求停止下载…");
+        ViewModel.AppendLog("[操作] 已请求停止下载…");
         await backend.StopAsync();
     }
 }

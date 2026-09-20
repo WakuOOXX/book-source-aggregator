@@ -6,7 +6,13 @@
 
   规则: 控件一律绑 {ThemeResource ...}, 禁硬编码色。
   用法:  <TextBlock Foreground="{ThemeResource TextPrimaryBrush}" />
-         <Border Background="{ThemeResource CardBrush}" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+         <Border Background="{ThemeResource CardBrush}" CornerRadius="{ThemeResource CardCornerRadius}" />
+
+  间距规则: PageMargin 只挂在页面根 Grid 上一次, 行间距离由根 Grid 的 RowSpacing 给。
+         子元素再挂一次 PageMargin 会让上下相邻两行的间距叠加成 40px。
+
+  ⚠ 防呆: Default 字典是 Light 的完整复制 (ThemeDictionaries 需要 Default 兜底)。
+         改 Light 任何键值必须同步 Default, 漏改会被 DesignTokenGuardTests 直接判红 —— 别删那个测试。
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -48,6 +54,7 @@
             <Color x:Key="AltRowColor">#f2f6fb</Color>
             <Color x:Key="SelectedRowColor">#e6f1fa</Color>
             <Color x:Key="RubberBandColor">#0067c0</Color>
+            <Color x:Key="RubberBandFillColor">#1F0067C0</Color>
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
             <Color x:Key="ScrollThumbHoverColor">#7b828d</Color>
             <Color x:Key="SelectionTextColor">#cfe3f5</Color>
@@ -84,6 +91,7 @@
             <Color x:Key="AltRowColor">#252a2f</Color>
             <Color x:Key="SelectedRowColor">#1a3a52</Color>
             <Color x:Key="RubberBandColor">#4c9fe0</Color>
+            <Color x:Key="RubberBandFillColor">#264C9FE0</Color>
             <Color x:Key="ScrollThumbColor">#5a5a5a</Color>
             <Color x:Key="ScrollThumbHoverColor">#7a7a7a</Color>
             <Color x:Key="SelectionTextColor">#2b5270</Color>
@@ -91,7 +99,7 @@
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#323232" TintOpacity="0.8" FallbackColor="#323232" />
         </ResourceDictionary>
 
-        <!-- Default 指向 Light -->
+        <!-- Default 指向 Light (⚠ 改 Light 必须同步这里, DesignTokenGuardTests 会校验两侧逐键一致) -->
         <ResourceDictionary x:Key="Default">
             <Color x:Key="AccentColor">#0067c0</Color>
             <Color x:Key="AccentHoverColor">#1975c5</Color>
@@ -120,6 +128,7 @@
             <Color x:Key="AltRowColor">#f2f6fb</Color>
             <Color x:Key="SelectedRowColor">#e6f1fa</Color>
             <Color x:Key="RubberBandColor">#0067c0</Color>
+            <Color x:Key="RubberBandFillColor">#1F0067C0</Color>
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
             <Color x:Key="ScrollThumbHoverColor">#7b828d</Color>
             <Color x:Key="SelectionTextColor">#cfe3f5</Color>
@@ -140,10 +149,9 @@
     <SolidColorBrush x:Key="CardBrush" Color="{ThemeResource CardColor}" />
     <SolidColorBrush x:Key="CardSoftBrush" Color="{ThemeResource CardSoftColor}" />
 
-    <!-- 导航面板毛玻璃: AcrylicBrush 默认即 HostBackdrop (采桌面背景), 随主题各配一套 Tint。
+    <!-- 导航面板毛玻璃 (PaneAcrylicBrush, 定义在上面三套 ThemeDictionary 里):
+         AcrylicBrush 默认即 HostBackdrop (采桌面背景), 随主题各配一套 Tint。
          注: 显式写 BackgroundSource="HostBackdrop" 会让 XamlCompiler 静默崩溃 (exit 1), 勿加回。 -->
-    <SolidColorBrush x:Key="MarqueeBrush" Color="#6CC04A" />
-    <SolidColorBrush x:Key="MarqueeFillBrush" Color="#1F6CC04A" />
 
     <SolidColorBrush x:Key="BorderBrush" Color="{ThemeResource BorderColor}" />
     <SolidColorBrush x:Key="BorderStrongBrush" Color="{ThemeResource BorderStrongColor}" />
@@ -162,6 +170,7 @@
     <SolidColorBrush x:Key="AltRowBrush" Color="{ThemeResource AltRowColor}" />
     <SolidColorBrush x:Key="SelectedRowBrush" Color="{ThemeResource SelectedRowColor}" />
     <SolidColorBrush x:Key="RubberBandBrush" Color="{ThemeResource RubberBandColor}" />
+    <SolidColorBrush x:Key="RubberBandFillBrush" Color="{ThemeResource RubberBandFillColor}" />
     <SolidColorBrush x:Key="SelectionTextBrush" Color="{ThemeResource SelectionTextColor}" />
 
     <!-- ===================== 字体 ===================== -->
@@ -188,7 +197,6 @@
 
     <Thickness x:Key="PageMargin">24,16,24,24</Thickness>
     <Thickness x:Key="CardPadding">16</Thickness>
-    <Thickness x:Key="ControlGap">0,0,0,12</Thickness>
 
     <!-- ===================== 形状 ===================== -->
     <!-- 卡片/弹层 8px, 按钮/输入框 4px —— 用系统默认令牌, 不另造轮子 -->
@@ -197,6 +205,5 @@
 
     <!-- 常用尺寸 -->
     <x:Double x:Key="SearchBoxHeight">32</x:Double>
-    <x:Double x:Key="ResultRowHeight">56</x:Double>
     <x:Double x:Key="TitleBarHeight">48</x:Double>
 </ResourceDictionary>

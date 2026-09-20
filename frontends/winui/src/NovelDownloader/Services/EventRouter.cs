@@ -168,7 +168,7 @@ public sealed class EventRouter : IDisposable
             PostOp(new ActionOp(() =>
             {
                 ParseError?.Invoke(error);
-                Vm()?.AppendLog("✘ " + error);
+                Vm()?.AppendLog("[失败] " + error);
             }));
             return;
         }
@@ -196,7 +196,7 @@ public sealed class EventRouter : IDisposable
             PostOp(new ActionOp(() =>
             {
                 StatusChanged?.Invoke("后端错误: " + msg);
-                Vm()?.AppendLog("✘ [后端] " + msg);
+                Vm()?.AppendLog("[失败] [后端] " + msg);
                 // auth 命令族错误路由到登录头页 (auth.fetch 失败要复位抓取态)。
                 if (errCmd.StartsWith("auth.", StringComparison.Ordinal))
                 {
@@ -266,7 +266,7 @@ public sealed class EventRouter : IDisposable
             PostOp(new ActionOp(() =>
             {
                 ParseError?.Invoke(evError);
-                Vm()?.AppendLog("✘ " + evError);
+                Vm()?.AppendLog("[失败] " + evError);
             }));
             return;
         }

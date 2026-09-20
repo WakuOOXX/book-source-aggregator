@@ -125,7 +125,7 @@ public partial class App : Application
             var ok = await backend.StartAsync();
             if (!ok)
             {
-                vm?.AppendLog("✘ 后端启动失败, 后续操作不可用。");
+                vm?.AppendLog("[失败] 后端启动失败, 后续操作不可用。");
                 return;
             }
 
@@ -133,7 +133,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            vm?.AppendLog($"✘ 后端启动异常: {ex.Message}");
+            vm?.AppendLog($"[失败] 后端启动异常: {ex.Message}");
         }
     }
 

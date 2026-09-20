@@ -349,7 +349,7 @@ public class MainViewModelTests
         Assert.Equal("万里挑一", vm.DownloadMode);
         Assert.Equal("自动", vm.ExportFormat);
         Assert.Contains("停止下载", vm.DownloadButtonText);
-        Assert.Contains(vm.LogSnapshot(), l => l.Contains("开始下载"));
+        Assert.Contains(vm.LogSnapshot(), l => l.Contains("[开始] 下载"));
     }
 
     [Fact]

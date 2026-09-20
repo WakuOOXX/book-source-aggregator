@@ -80,7 +80,7 @@ public sealed class AuthViewModel : ObservableObject
     private string _curHost = "";
     private int _curIdle = AutoIdleSecs;
 
-    /// <summary>源列表 (auth.list 全量; ● 配置状态点就地更新)。</summary>
+    /// <summary>源列表 (auth.list 全量; 配置状态点就地更新)。</summary>
     public ObservableCollection<AuthEntry> Sources { get; } = new();
 
     /// <summary>过滤后的显示列表 (ListView 数据源)。</summary>
@@ -353,7 +353,7 @@ public sealed class AuthViewModel : ObservableObject
             var e = Sources.FirstOrDefault(s => s.Url == _selectedUrls[0]);
             if (e is not null)
             {
-                DetailTitle = $"当前源: {e.Name}{(e.HasCookie ? "  ● 已配置" : "  ○ 未配置")}";
+                DetailTitle = $"当前源: {e.Name} · {(e.HasCookie ? "已配置" : "未配置")}";
                 EditCookie = e.Cookie;
                 EditHeaderJson = e.HeaderJson;
             }
@@ -389,7 +389,7 @@ public sealed class AuthViewModel : ObservableObject
     {
         if (_selectedUrls.Count == 0)
         {
-            AppendLog("✘ 未选中任何源, 无法保存。");
+            AppendLog("[失败] 未选中任何源, 无法保存。");
             return null;
         }
 
@@ -401,7 +401,7 @@ public sealed class AuthViewModel : ObservableObject
     {
         if (_selectedUrls.Count == 0)
         {
-            AppendLog("✘ 未选中任何源, 无法删除。");
+            AppendLog("[失败] 未选中任何源, 无法删除。");
             return null;
         }
 
@@ -411,10 +411,10 @@ public sealed class AuthViewModel : ObservableObject
     /// <summary>auth.save ack 落账 (count 为后端现有配置总数)。</summary>
     public void OnAuthSavedAck(int count)
     {
-        AppendLog($"✔ 已保存: 应用到所选 {_selectedUrls.Count} 个站点 · 现有配置共 {count} 条。");
+        AppendLog($"[完成] 已保存: 应用到所选 {_selectedUrls.Count} 个站点 · 现有配置共 {count} 条。");
     }
 
-    /// <summary>保存/删除命令发出后就地更新列表行 (● 状态点与已存值), 不必等重拉。</summary>
+    /// <summary>保存/删除命令发出后就地更新列表行 (配置状态点与已存值), 不必等重拉。</summary>
     public void ApplySavedPayload(AuthSavePayload payload)
     {
         foreach (var u in payload.Urls)
@@ -440,7 +440,7 @@ public sealed class AuthViewModel : ObservableObject
     {
         if (_selectedUrls.Count != 1)
         {
-            AppendLog($"✘ 浏览器登录抓取需选中单个站点（当前选中 {_selectedUrls.Count} 个）。");
+            AppendLog($"[失败] 浏览器登录抓取需选中单个站点（当前选中 {_selectedUrls.Count} 个）。");
             return null;
         }
 
@@ -554,7 +554,7 @@ public sealed class AuthViewModel : ObservableObject
             FetchStatus = message;
         }
 
-        AppendLog("✘ " + message);
+        AppendLog("[失败] " + message);
     }
 
     /// <summary>auth 命令被后端拒绝/报错 (cmd 区分语义)。</summary>
@@ -566,7 +566,7 @@ public sealed class AuthViewModel : ObservableObject
         }
         else
         {
-            AppendLog("✘ [后端] " + message);
+            AppendLog("[失败] [后端] " + message);
         }
     }
 
@@ -629,7 +629,7 @@ public sealed class AuthViewModel : ObservableObject
         return new BatchStartResult(targets.Keys.ToList(), targets, skipped, all.Count);
     }
 
-    /// <summary>该 URL 是否已配 Cookie (列表 ● 状态)。</summary>
+    /// <summary>该 URL 是否已配 Cookie (列表状态点)。</summary>
     public bool IsConfigured(string url)
         => Sources.Any(s => s.Url == url && s.HasCookie);
 
@@ -666,7 +666,7 @@ public sealed class AuthViewModel : ObservableObject
         }
 
         OnBatchStateChanged();
-        AppendLog($"▶ 批量抓取开始({(auto ? "自动" : "手动逐站")}): {_hosts.Count} 个站点 · 并行标签 {k}");
+        AppendLog($"[开始] 批量抓取({(auto ? "自动" : "手动逐站")}): {_hosts.Count} 个站点 · 并行标签 {k}");
     }
 
     /// <summary>推进到下一站 (镜像 core.next_site); 返回下一站 host, 越界返回 null 并收尾。</summary>
@@ -763,7 +763,7 @@ public sealed class AuthViewModel : ObservableObject
         BatchPercent = 0;
         BatchProgress = "批量抓取待命: 选中源后点「自动抓取」或「手动逐站」";
         OnBatchStateChanged();
-        AppendLog("■ " + summary);
+        AppendLog("[完成] " + summary);
     }
 
     /// <summary>后端进程退出 / 其它全局中止: 批量与单站一起复位。</summary>
@@ -796,7 +796,7 @@ public sealed class AuthViewModel : ObservableObject
         {
             var warn = info.Url.Length > 0 && info.GrabHost.Length > 0
                 && !HostOf(info.Url).Equals(info.GrabHost, StringComparison.OrdinalIgnoreCase)
-                ? $" ⚠ 打开页与目标站不符(页面在 {HostOf(info.Url)})"
+                ? $" [注意] 打开页与目标站不符(页面在 {HostOf(info.Url)})"
                 : "";
             BatchProgress = $"批量 {_batchIndex + 1}/{_hosts.Count}: {_curHost} —— 浏览器已打开{warn}。在浏览器里登录后点「抓取本站」, 或点「跳过该站」。";
         }
@@ -940,7 +940,7 @@ public sealed class AuthViewModel : ObservableObject
     }
 }
 
-/// <summary>登录头源列表行 (auth.list 条目; ● 配置状态点就地上屏)。</summary>
+/// <summary>登录头源列表行 (auth.list 条目; 配置状态点就地上屏)。</summary>
 public sealed class AuthEntry : ObservableObject
 {
     public string Url { get; init; } = "";
@@ -971,14 +971,11 @@ public sealed class AuthEntry : ObservableObject
         {
             if (SetProperty(ref _hasCookie, value))
             {
-                OnPropertyChanged(nameof(Dot));
                 OnPropertyChanged(nameof(ConfigText));
             }
         }
     }
 
-    /// <summary>配置状态点: ● 已配 / ○ 未配。</summary>
-    public string Dot => HasCookie ? "●" : "○";
 
     public string ConfigText => HasCookie ? "已配置" : "未配置";
 }

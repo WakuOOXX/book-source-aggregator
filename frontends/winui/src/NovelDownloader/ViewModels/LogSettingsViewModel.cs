@@ -149,7 +149,7 @@ public sealed class LogSettingsViewModel : ObservableObject
     public void ApplyHello(BackendHello hello)
     {
         BackendVersion = string.IsNullOrEmpty(hello.Version) ? "未知" : $"v{hello.Version}";
-        JsEngineStatus = hello.Js ? "可用 ✓" : "不可用 ✗";
+        JsEngineStatus = hello.Js ? "可用" : "不可用";
         BackendSummary = hello.Summary;
         if (!string.IsNullOrEmpty(hello.DataDir))
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
@@ -88,6 +89,83 @@ public class DownloadsViewModelTests
 
         Assert.False(vm.IsBusy);
         Assert.Contains("路径不在下载目录内", vm.Status);
+    }
+
+    // ------------------------------------------------------- 表头排序 --
+
+    /// <summary>三条: 时间上 大王(早) < 阿甘(中) < 诡秘(晚); 大小上 阿(1MB) < 诡(3.3MB) < 大(9MB);
+    /// 名称拼音序 阿 < 大 < 诡 —— 时间正序/大小倒序/名称序三种口径都能验证出差异。</summary>
+    private static DownloadsListResult SortResult() => new()
+    {
+        Dir = "D:/out",
+        Items = new[]
+        {
+            new DownloadItemDto("诡秘之主", "诡秘之主.epub", "D:/out/诡秘之主.epub", "epub", 3_500_000, 1_750_000_000),
+            new DownloadItemDto("大王饶命", "大王饶命.txt", "D:/out/大王饶命.txt", "txt", 9_000_000, 1_749_000_000),
+            new DownloadItemDto("阿甘正传", "阿甘正传.txt", "D:/out/阿甘正传.txt", "txt", 1_000_000, 1_748_000_000),
+        },
+    };
+
+    [Fact]
+    public void ApplyList_DefaultsToTimeDescending()
+    {
+        var vm = new DownloadsViewModel();
+
+        vm.ApplyList(SortResult());
+
+        Assert.Equal(["诡秘之主", "大王饶命", "阿甘正传"], vm.Files.Select(f => f.Name).ToArray());
+        Assert.Equal("\uE70D", vm.TimeSortGlyph);
+        Assert.Equal("", vm.NameSortGlyph);
+    }
+
+    [Fact]
+    public void ToggleSort_Name_OrdersByPinyinAndFlipsOnSecondClick()
+    {
+        var vm = new DownloadsViewModel();
+        vm.ApplyList(SortResult());
+
+        vm.ToggleSort("name");
+
+        Assert.Equal(["阿甘正传", "大王饶命", "诡秘之主"], vm.Files.Select(f => f.Name).ToArray());
+        Assert.Equal("\uE70E", vm.NameSortGlyph);
+        Assert.Equal("", vm.TimeSortGlyph);
+
+        vm.ToggleSort("name");
+
+        Assert.Equal(["诡秘之主", "大王饶命", "阿甘正传"], vm.Files.Select(f => f.Name).ToArray());
+        Assert.Equal("\uE70D", vm.NameSortGlyph);
+    }
+
+    [Fact]
+    public void ToggleSort_Size_OrdersByBytesNotText()
+    {
+        var vm = new DownloadsViewModel();
+        vm.ApplyList(SortResult());
+
+        // 文本排序会把 "9.0 MB" 排到 "879 KB" 附近; 按字节排序必须严格按数值 —— 换列默认降序, 大的在前
+        vm.ToggleSort("size");
+
+        Assert.Equal(["大王饶命", "诡秘之主", "阿甘正传"], vm.Files.Select(f => f.Name).ToArray());
+        Assert.Equal(9_000_000, vm.Files[0].SizeBytes);
+        Assert.Equal(1_000_000, vm.Files[2].SizeBytes);
+        Assert.Equal("\uE70D", vm.SizeSortGlyph);
+
+        // 再点翻转: 小的在前
+        vm.ToggleSort("size");
+
+        Assert.Equal(["阿甘正传", "诡秘之主", "大王饶命"], vm.Files.Select(f => f.Name).ToArray());
+    }
+
+    [Fact]
+    public void ApplyList_KeepsCurrentSortAfterRefresh()
+    {
+        var vm = new DownloadsViewModel();
+        vm.ApplyList(SortResult());
+        vm.ToggleSort("size");
+
+        vm.ApplyList(SortResult());
+
+        Assert.Equal(["大王饶命", "诡秘之主", "阿甘正传"], vm.Files.Select(f => f.Name).ToArray());
     }
 
     // ------------------------------------------------------- EventRouter 接线 --

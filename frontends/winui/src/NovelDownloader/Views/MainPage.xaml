@@ -10,8 +10,11 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <Grid>
+    <!-- PageMargin 只挂根 Grid 一次; 本页各行节奏刻意不等, 所以不用 RowSpacing,
+         子元素只留各自的下边距。 -->
+    <Grid Margin="{ThemeResource PageMargin}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -20,8 +23,17 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- ==================== 页头: 只有标题, 不带副标题 (副标题在最小窗口下要拿一行结果换) ==================== -->
+        <TextBlock Grid.Row="0"
+                   Text="搜索"
+                   Margin="0,0,0,8"
+                   FontFamily="{ThemeResource DisplayFontFamily}"
+                   FontSize="{ThemeResource FontSizeTitleLarge}"
+                   FontWeight="SemiBold"
+                   Foreground="{ThemeResource TextPrimaryBrush}" />
+
         <!-- ==================== 顶部: 大搜索框 + 搜索域 + 搜索/停止 ==================== -->
-        <Grid Grid.Row="0" Margin="24,16,24,8" ColumnSpacing="8">
+        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -57,15 +69,33 @@
                     Click="SearchButton_Click" />
         </Grid>
 
-        <!-- ==================== 选项行: 三个 CheckBox + 书源分组 ==================== -->
-        <Grid Grid.Row="1" Margin="24,0,24,8">
-            <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
-                <CheckBox x:Name="FuzzyCheck" Content="模糊搜索" MinWidth="0"
-                          IsChecked="{Binding Fuzzy, Mode=TwoWay}" />
-                <CheckBox x:Name="RelatedOnlyCheck" Content="只看相关" MinWidth="0"
-                          IsChecked="{Binding RelatedOnly, Mode=TwoWay}" />
-                <CheckBox x:Name="DeepOnlyCheck" Content="只搜试搜通过源" MinWidth="0"
-                          IsChecked="{Binding DeepOnly, Mode=TwoWay}" />
+        <!-- ==================== 搜索选项行: 只放三个 CheckBox (结果选择工具并到下一行的计数行) ==================== -->
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    Spacing="20"
+                    Margin="0,0,0,8"
+                    VerticalAlignment="Center">
+            <CheckBox x:Name="FuzzyCheck" Content="模糊搜索" MinWidth="0"
+                      IsChecked="{Binding Fuzzy, Mode=TwoWay}" />
+            <CheckBox x:Name="RelatedOnlyCheck" Content="只看相关" MinWidth="0"
+                      IsChecked="{Binding RelatedOnly, Mode=TwoWay}" />
+            <CheckBox x:Name="DeepOnlyCheck" Content="只搜试搜通过源" MinWidth="0"
+                      IsChecked="{Binding DeepOnly, Mode=TwoWay}" />
+        </StackPanel>
+
+        <!-- ==================== 计数行 + 结果选择工具 ==================== -->
+        <Grid Grid.Row="3" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Border Background="{ThemeResource AccentLightBrush}"
+                        CornerRadius="10"
+                        Padding="10,3">
+                    <TextBlock Text="{Binding HitBadgeText}"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource AccentTextBrush}" />
+                </Border>
+                <TextBlock Text="{Binding SelectedBadgeText}"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextTertiaryBrush}" />
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Spacing="8"
@@ -86,28 +116,18 @@
             </StackPanel>
         </Grid>
 
-        <!-- ==================== 结果计数行 ==================== -->
-        <Grid Grid.Row="2" Margin="24,0,24,8">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Border Background="{ThemeResource AccentLightBrush}"
-                        CornerRadius="10"
-                        Padding="10,3">
-                    <TextBlock Text="{Binding HitBadgeText}"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource AccentTextBrush}" />
-                </Border>
-                <TextBlock Text="{Binding SelectedBadgeText}"
-                           VerticalAlignment="Center"
-                           Foreground="{ThemeResource TextTertiaryBrush}" />
-            </StackPanel>
-        </Grid>
-
         <!-- ==================== 结果区: WinUI 表格 = 定宽表头 Grid + ListView(ItemTemplate 定宽 Grid) ====================
              注: 旧版误用了 WPF 的表格列 API, WinUI 3 (UWP XAML) 里根本没有那些类型, 这是 XamlCompiler 失败根因。
              WinUI 的表格做法: 用「与行模板列宽逐列对齐的表头 Grid」+「ListView 的 ItemTemplate 内嵌定宽 Grid」。
              表头与行的 Padding / ColumnSpacing / 各列宽度必须完全一致才能横平竖直;
-             通过 ItemContainerStyle 把 ListViewItem 默认内边距归零, 保证两者左起点一致。 -->
-        <Grid Grid.Row="3" Margin="24,0,24,0">
+             通过 ItemContainerStyle 把 ListViewItem 默认内边距归零, 保证两者左起点一致。
+             整块包进卡片, 与其余四页的列表容器同一套视觉语言 (表头 CardSoftBrush 当卡内表头)。 -->
+        <Border Grid.Row="4"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}">
+            <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -141,12 +161,6 @@
                     <TextBlock Grid.Column="4" Text="书源" FontWeight="SemiBold"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <!-- 框选提示: 三级色小字贴表头右侧 -->
-                    <TextBlock Grid.Column="0" Grid.ColumnSpan="5"
-                               HorizontalAlignment="Right" VerticalAlignment="Center"
-                               Text="Ctrl 加选 · Shift 连选 · 空白处拖动框选"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextTertiaryBrush}" />
                 </Grid>
             </Border>
 
@@ -156,8 +170,8 @@
                  虚拟化仍由默认 ItemsPanel (VirtualizingStackPanel) 负责, ItemTemplate
                  为 Border>Grid 不破坏回收。 -->
             <!-- 行区 + 框选覆盖层: ListView 自带 Extended 语义 (Ctrl/Shift/在行上拖动连续选),
-                 空白区按下拖动的「资源管理器式框选」由代码后置在 MarqueeCanvas 上画绿框,
-                 覆盖层 IsHitTestVisible=False 不吃命中, 只负责显示绿框。 -->
+                 空白区按下拖动的「资源管理器式框选」由代码后置在 MarqueeCanvas 上画框,
+                 覆盖层 IsHitTestVisible=False 不吃命中, 只负责显示选框。 -->
             <Grid Grid.Row="1">
                 <ListView x:Name="ResultsView"
                           Margin="0"
@@ -220,9 +234,9 @@
                 <Canvas x:Name="MarqueeCanvas" IsHitTestVisible="False">
                     <Rectangle x:Name="MarqueeRect"
                                Visibility="Collapsed"
-                               Stroke="{ThemeResource MarqueeBrush}"
+                               Stroke="{ThemeResource RubberBandBrush}"
                                StrokeThickness="2"
-                               Fill="{ThemeResource MarqueeFillBrush}"
+                               Fill="{ThemeResource RubberBandFillBrush}"
                                RadiusX="2" RadiusY="2" />
                 </Canvas>
             </Grid>
@@ -233,54 +247,50 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="{ThemeResource TextTertiaryBrush}"
                        Visibility="{Binding ShowEmptyHint, Converter={StaticResource BoolToVisibilityConverter}}" />
-        </Grid>
+            </Grid>
+        </Border>
 
-        <!-- ==================== 底部吸底操作栏 ==================== -->
-        <Border Grid.Row="4"
-                Margin="24,12,24,0"
+        <!-- ==================== 底部吸底操作栏: 主操作靠右, 与格式/模式两个下拉排在一起 ==================== -->
+        <Border Grid.Row="5"
+                Margin="0,12,0,0"
                 Padding="12"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
                 CornerRadius="{ThemeResource CardCornerRadius}">
-            <Grid>
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="DownloadButton"
-                            Content="{Binding DownloadButtonText}"
-                            Style="{StaticResource AccentButtonStyle}"
-                            IsEnabled="{Binding CanDownload}"
-                            Click="Download_Click" />
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Spacing="8"
-                            HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <!-- ComboBoxItem 的 Content 为字符串; 用 SelectedValuePath=Content + SelectedValue
-                         绑定, 让 VM 上的 ExportFormat / DownloadMode 收到的是字符串而非 ComboBoxItem 对象。 -->
-                    <ComboBox x:Name="FormatCombo"
-                              MinWidth="120"
-                              ToolTipService.ToolTip="自动: 先按 EPUB 导出, 书源不支持时改存 TXT。"
-                              AutomationProperties.Name="导出格式"
-                              SelectedValuePath="Content"
-                              SelectedValue="{Binding ExportFormat, Mode=TwoWay}">
-                        <ComboBoxItem Content="自动" />
-                        <ComboBoxItem Content="EPUB" />
-                        <ComboBoxItem Content="TXT" />
-                    </ComboBox>
-                    <ComboBox x:Name="CombineCombo"
-                              MinWidth="140"
-                              ToolTipService.ToolTip="万里挑一: 选中的书依次换源试下, 第一本成功即停。全部下载: 每本选中的书都各存一个文件。"
-                              AutomationProperties.Name="下载模式"
-                              SelectedValuePath="Content"
-                              SelectedValue="{Binding DownloadMode, Mode=TwoWay}">
-                        <ComboBoxItem Content="万里挑一" />
-                        <ComboBoxItem Content="全部下载" />
-                    </ComboBox>
-                </StackPanel>
-            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8"
+                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                <!-- ComboBoxItem 的 Content 为字符串; 用 SelectedValuePath=Content + SelectedValue
+                     绑定, 让 VM 上的 ExportFormat / DownloadMode 收到的是字符串而非 ComboBoxItem 对象。 -->
+                <ComboBox x:Name="FormatCombo"
+                          MinWidth="120"
+                          ToolTipService.ToolTip="自动: 先按 EPUB 导出, 书源不支持时改存 TXT。"
+                          AutomationProperties.Name="导出格式"
+                          SelectedValuePath="Content"
+                          SelectedValue="{Binding ExportFormat, Mode=TwoWay}">
+                    <ComboBoxItem Content="自动" />
+                    <ComboBoxItem Content="EPUB" />
+                    <ComboBoxItem Content="TXT" />
+                </ComboBox>
+                <ComboBox x:Name="CombineCombo"
+                          MinWidth="140"
+                          ToolTipService.ToolTip="万里挑一: 选中的书依次换源试下, 第一本成功即停。全部下载: 每本选中的书都各存一个文件。"
+                          AutomationProperties.Name="下载模式"
+                          SelectedValuePath="Content"
+                          SelectedValue="{Binding DownloadMode, Mode=TwoWay}">
+                    <ComboBoxItem Content="万里挑一" />
+                    <ComboBoxItem Content="全部下载" />
+                </ComboBox>
+                <Button x:Name="DownloadButton"
+                        Content="{Binding DownloadButtonText}"
+                        Style="{StaticResource AccentButtonStyle}"
+                        IsEnabled="{Binding CanDownload}"
+                        Click="Download_Click" />
+            </StackPanel>
         </Border>
 
         <!-- ==================== 状态栏 ==================== -->
-        <Grid Grid.Row="5" Margin="24,8,24,12" ColumnSpacing="12">
+        <Grid Grid.Row="6" Margin="0,8,0,0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

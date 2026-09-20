@@ -63,7 +63,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.31"
+VERSION = "1.32"
 
 # 重操作:同一时刻只允许一个(busy 语义)。
 HEAVY_CMDS = ("search", "verify", "download", "auth.fetch")
@@ -134,7 +134,7 @@ def _seed_source(log=None):
         return True
     except Exception as e:
         if log:
-            log("⚠ 内置书源播种失败: %s" % e)
+            log("[注意] 内置书源播种失败: %s" % e)
         return False
 
 
@@ -172,7 +172,7 @@ def _merge_sources(source_dir, files=None, log=None):
             srcs = engine.load_sources(str(p))
         except Exception as e:
             if log:
-                log("✘ 书源文件读取失败,已跳过: %s(%s)" % (p.name, e))
+                log("[失败] 书源文件读取失败,已跳过: %s(%s)" % (p.name, e))
             continue
         good = p.with_name(p.stem + ".good.json")
         use, use_good = srcs, False
@@ -673,7 +673,7 @@ class Server:
                 if p.exists():
                     fl.append((p.name, p))
                 else:
-                    self.emit_log("⚠ 校验跳过缺失文件: %s" % f)
+                    self.emit_log("[注意] 校验跳过缺失文件: %s" % f)
         else:
             fl = [(p.name, p) for p in _discover_files(self.source_dir)]
         if not fl:

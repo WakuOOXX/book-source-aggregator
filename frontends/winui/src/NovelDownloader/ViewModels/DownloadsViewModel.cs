@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using NovelDownloader.Services.Backend;
 
 namespace NovelDownloader.ViewModels;
@@ -18,9 +19,22 @@ public sealed class DownloadsViewModel : ObservableObject
     private string _dir = "";
     private bool _isBusy;
     private string _status = "就绪";
+    private SortKey _sortKey = SortKey.Modified;
+    private bool _sortDescending = true;
 
-    /// <summary>已下载文件行 (按下载时间倒序, 后端排好)。</summary>
+    /// <summary>排序维度 (表头点击切换)。</summary>
+    private enum SortKey { Modified, Name, Size }
+
+    /// <summary>已下载文件行 (初始为下载时间倒序, 表头可改排序)。</summary>
     public ObservableCollection<DownloadBookRow> Files { get; } = new();
+
+    /// <summary>表头箭头: 当前列显示 ↑/↓, 其余为空 (E70D=下三角, E70E=上三角)。</summary>
+    public string NameSortGlyph => SortGlyph(SortKey.Name);
+    public string SizeSortGlyph => SortGlyph(SortKey.Size);
+    public string TimeSortGlyph => SortGlyph(SortKey.Modified);
+
+    private string SortGlyph(SortKey key)
+        => key != _sortKey ? "" : _sortDescending ? "\uE70D" : "\uE70E";
 
     public DownloadsViewModel()
     {
@@ -85,8 +99,62 @@ public sealed class DownloadsViewModel : ObservableObject
             Files.Add(DownloadBookRow.From(dto));
         }
 
+        ApplySort();
         IsBusy = false;
         Status = Files.Count == 0 ? "下载目录里还没有书" : $"共 {Files.Count} 本";
+    }
+
+    /// <summary>表头点击: 同列翻转方向, 换列落到该列的默认方向 (名称升序 / 大小与时间降序)。</summary>
+    public void ToggleSort(string column)
+    {
+        SortKey key;
+        switch (column)
+        {
+            case "name": key = SortKey.Name; break;
+            case "size": key = SortKey.Size; break;
+            case "time": key = SortKey.Modified; break;
+            default: return;
+        }
+
+        if (key == _sortKey)
+        {
+            _sortDescending = !_sortDescending;
+        }
+        else
+        {
+            _sortKey = key;
+            _sortDescending = key != SortKey.Name;
+        }
+
+        ApplySort();
+        OnPropertyChanged(nameof(NameSortGlyph));
+        OnPropertyChanged(nameof(SizeSortGlyph));
+        OnPropertyChanged(nameof(TimeSortGlyph));
+    }
+
+    private void ApplySort()
+    {
+        // ObservableCollection 无 Sort: 按 LINQ 结果重建, 条数不大 (<下载过的书) 重建成本可忽略
+        var sorted = _sortKey switch
+        {
+            SortKey.Name => _sortDescending
+                ? Files.OrderByDescending(r => r.Name, StringComparer.CurrentCulture).ToList()
+                : Files.OrderBy(r => r.Name, StringComparer.CurrentCulture).ToList(),
+            SortKey.Size => _sortDescending
+                ? Files.OrderByDescending(r => r.SizeBytes).ToList()
+                : Files.OrderBy(r => r.SizeBytes).ToList(),
+            _ => _sortDescending
+                ? Files.OrderByDescending(r => r.ModifiedAt).ToList()
+                : Files.OrderBy(r => r.ModifiedAt).ToList(),
+        };
+
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            if (!ReferenceEquals(Files[i], sorted[i]))
+            {
+                Files.Move(Files.IndexOf(sorted[i]), i);
+            }
+        }
     }
 
     /// <summary>downloads.delete ack: 按路径移除对应行。</summary>
@@ -107,7 +175,7 @@ public sealed class DownloadsViewModel : ObservableObject
     public void OnBackendError(string cmd, string message)
     {
         IsBusy = false;
-        Status = $"✘ 操作失败: {message}";
+        Status = $"操作失败: {message}";
     }
 
     /// <summary>后端进程退出等全局中断: 复位忙碌态。</summary>
@@ -118,11 +186,11 @@ public sealed class DownloadsViewModel : ObservableObject
     }
 }
 
-/// <summary>下载页列表一行: 书名 / 格式徽标 / 大小 / 下载时间。</summary>
-public sealed record DownloadBookRow(string Name, string File, string Path, string Ext, string SizeText, string ModifiedText)
+/// <summary>下载页列表一行: 书名 / 格式徽标 / 大小 / 下载时间 (SizeBytes/ModifiedAt 供排序, 其余供显示)。</summary>
+public sealed record DownloadBookRow(string Name, string File, string Path, string Ext, long SizeBytes, DateTimeOffset ModifiedAt, string SizeText, string ModifiedText)
 {
     public static DownloadBookRow From(DownloadItemDto dto) => new(
-        dto.Name, dto.File, dto.Path, dto.Ext, FormatSize(dto.Size), dto.Modified.ToString("yyyy-MM-dd HH:mm"));
+        dto.Name, dto.File, dto.Path, dto.Ext, dto.Size, dto.Modified, FormatSize(dto.Size), dto.Modified.ToString("yyyy-MM-dd HH:mm"));
 
     private static string FormatSize(long bytes)
     {
