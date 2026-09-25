@@ -4,6 +4,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urljoin
 
@@ -15,6 +16,10 @@ from .normalize import (clean_author, clean_kind, clean_last_chapter,
                         clean_name, dedupe_hits, merge_hits)
 
 BOOK_SOURCE_FILE = "bookSource.json"
+
+# 单章抓取容错 (参照 legado CacheBookShared.onError): 失败/空正文隔 1s 重试至多 3 次。
+CHAPTER_RETRIES = 3
+CHAPTER_RETRY_DELAY = 1.0
 
 # ---------------------------------------------------------------- 登录头 ----
 # 每源用户登录态(Cookie/自定义 header),key = bookSourceUrl。
@@ -209,26 +214,42 @@ def explore_first_page(source, timeout=None):
         return 0, _err_reason(e)
 
 
+def norm_key(key: str) -> str:
+    """关键词/字段规范化:全角→半角(NFKC)+ 去空白与标点(密排)。
+
+    搜索词常带粘贴杂质("斗破 苍穹"、书名号、全角标点),站点标题也各有
+    写法;判定与变体生成统一用密排形式,消除这类假性不匹配。
+    """
+    s = unicodedata.normalize("NFKC", key or "").lower()
+    return re.sub(r"[\s\W_]+", "", s, flags=re.UNICODE)
+
+
 def make_key_variants(key: str):
-    """模糊搜索关键词变体:按分隔符取首段、去尾字、截前段。不含原词、至少 2 字。"""
+    """模糊搜索关键词变体:密排、逐段(≤3)、去尾字、截前段。不含原词、至少 2 字。"""
     key = (key or "").strip()
     if not key:
         return []
-    first = re.split(r"[\s,，。、;；/|·]+|[《》\"'“”()（）]", key, maxsplit=1)[0].strip() or key
-    cands = []
-    if first != key:
-        cands.append(first)
-    src = first if len(first) >= 2 else key
-    if len(src) >= 4:
-        cands.append(src[:-1])          # 去尾字(如 斗破苍 → 斗破苍穹)
-    if len(first) >= 6:
-        cands.append(first[:4])         # 超长时截前4字
-    out, seen = [], {key}
-    for s in cands:
-        s = s.strip()
+    dense = norm_key(key)
+    segs = [s for s in (p.strip() for p in
+                        re.split(r"[\s,，。、;；/|·]+|[《》\"'“”()（）]", key)) if s]
+    out, seen = [], {key, dense} if dense and dense != key else {key}
+
+    def add(s):
+        s = (s or "").strip()
         if len(s) >= 2 and s not in seen:
             seen.add(s)
             out.append(s)
+
+    if dense and len(dense) >= 2 and dense != key:
+        out.append(dense)                       # 密排(去空格/标点/全角)
+    for s in segs[:3]:                          # 逐段(兼容"书名 作者"两种粘贴序)
+        add(s)
+        add(norm_key(s))
+    base = norm_key(segs[0]) if segs else dense
+    if len(base) >= 4:
+        add(base[:-1])                          # 去尾字(如 斗破苍X → 斗破苍)
+    if len(base) >= 6:
+        add(base[:4])                           # 超长时截前4字
     return out
 
 
@@ -302,7 +323,7 @@ def _search_task(s, k, timeout=None):
 
 
 def search_sources(sources, key, on_progress=None, stop=None, workers=24,
-                   on_hit=None, fuzzy=False):
+                   on_hit=None, fuzzy=False, enough=None):
     """并发搜索。
 
     - 返回候选列表(同源同URL去重 + 跨源同书合并后)。每个候选为
@@ -315,13 +336,19 @@ def search_sources(sources, key, on_progress=None, stop=None, workers=24,
       无害;搜索结束事件里 GUI 必做 merge_hits(dedupe_hits(hits)) 整表
       重建,分组/相邻/排序以最终态为准。换来的是结果逐条即时可见,
       而非整轮结束才一次性上屏。
-    - fuzzy=True:直搜 0 命中时,自动用 make_key_variants 生成的变体,仅对
-      "本轮网络存活的源"重试,直到有命中或变体耗尽。
+    - fuzzy=True:直搜无"可接受"命中时,自动用 make_key_variants 生成的
+      变体,仅对"本轮网络存活的源"重试,直到有可接受命中或变体耗尽。
+      "可接受"由 enough 谓词判定(参照 legado SearchModel 的本地过滤
+      范式):enough=None 时任一命中即可(旧口径);传入相关判定(如
+      「只看相关结果」)时,站点无视搜索词回热门书充数也会触发兜底重试。
     """
     if stop is None:
         stop = threading.Event()
     usable = [s for s in sources if _searchable(s)]
     all_hits = []
+
+    def good_enough(hs):
+        return any(enough(h) for h in hs) if enough else bool(hs)
 
     def run_round(cands, k, label):
         total = len(cands)
@@ -364,8 +391,9 @@ def search_sources(sources, key, on_progress=None, stop=None, workers=24,
 
     alive = list(usable)
     all_hits, alive = run_round(alive, key, "")
-    # 模糊兜底:直搜无果 → 变体重试(仅对本轮存活源,每变体至多一轮)
-    if fuzzy and not all_hits and alive and not stop.is_set():
+    # 模糊兜底:直搜无可接受命中 → 变体重试(仅对本轮存活源,每变体至多一轮;
+    # 变体命中累加而非覆盖,直搜结果仍有价值)
+    if fuzzy and not good_enough(all_hits) and alive and not stop.is_set():
         for v in make_key_variants(key):
             if stop.is_set():
                 break
@@ -375,8 +403,8 @@ def search_sources(sources, key, on_progress=None, stop=None, workers=24,
                 except Exception:
                     pass
             vhits, alive = run_round(alive, v, "[模糊]")
-            all_hits = vhits
-            if all_hits:
+            all_hits += vhits
+            if good_enough(vhits):
                 break
     # 去重(同源同 URL) + 跨源同书合并(注记 _group_key/_src_count/_group_first)
     return merge_hits(dedupe_hits(all_hits))
@@ -479,6 +507,7 @@ def fetch_toc(source, book_url, on_progress=None, stop=None, timeout=None, deadl
         raise RuntimeError("缺少 ruleToc.chapterList")
     chapters = []
     seen = set()
+    seen_pages = {toc_url}           # 翻页去重: nextTocUrl 环直接断掉 (参照 legado BookChapterList)
     cur = toc_url
     guard = 0
     headers = source_headers(source)
@@ -528,9 +557,13 @@ def fetch_toc(source, book_url, on_progress=None, stop=None, timeout=None, deadl
             nxt_url = rules.extract_value(dom, nxt)
         except Exception:
             nxt_url = ""
-        if not nxt_url or nxt_url == cur or urljoin(url, nxt_url) in (toc_url, cur):
+        if not nxt_url:
             break
-        cur = urljoin(url, nxt_url)
+        nxt_page = urljoin(url, nxt_url)
+        if nxt_page == cur or nxt_page in seen_pages:
+            break
+        seen_pages.add(nxt_page)
+        cur = nxt_page
         if stop is not None and stop.is_set():
             break
     return chapters
@@ -563,6 +596,7 @@ def _fetch_chapter(source, url, base, headers):
     guard = 0
     cur_dom = dom
     cur_page = page_url
+    seen_pages = {page_url}          # 翻页去重: A↔B 互指的环直接断掉 (参照 legado BookChapterList)
     while guard < 20:
         guard += 1
         raw = rules.extract_value(cur_dom, content_rule)
@@ -582,8 +616,9 @@ def _fetch_chapter(source, url, base, headers):
         if not nx:
             break
         nurl = urljoin(cur_page, nx)
-        if nurl == cur_page:
+        if nurl == cur_page or nurl in seen_pages:
             break
+        seen_pages.add(nurl)
         cur_page, text = fetch(source.get("bookSourceName", "?"), nurl, "GET",
                                "", hd, _clamp_timeout(source))
         cur_dom = rules.parse_dom(text)
@@ -604,6 +639,8 @@ def load_book(hit, on_progress=None, stop=None, workers=8, toc=None):
     """下载整本书。on_progress(done, total, chapter_name)。返回 dict(title/author/chapters)。
 
     toc:已抓好的目录 [(name, url)]。传入则可跳过目录抓取(探测书源时用)。
+    单章失败隔 1s 重试至多 CHAPTER_RETRIES 次(空正文也算失败) —— 参照 legado
+    CacheBookShared.onError 的"失败重新入队"模式; 抖动章节能救回, 封死源 3 次后放弃。
     """
     if stop is None:
         stop = threading.Event()
@@ -620,11 +657,20 @@ def load_book(hit, on_progress=None, stop=None, workers=8, toc=None):
 
     def one(i):
         nm, cu = toc[i]
-        try:
-            body = _fetch_chapter(source, cu, base, headers)
-            return i, nm, body, None
-        except Exception as e:
-            return i, nm, "", str(e)
+        err = ""
+        for attempt in range(CHAPTER_RETRIES):
+            if stop.is_set():
+                break
+            try:
+                body = _fetch_chapter(source, cu, base, headers)
+                if not body.strip():
+                    raise RuntimeError("正文为空")
+                return i, nm, body, None
+            except Exception as e:
+                err = str(e)
+                if attempt < CHAPTER_RETRIES - 1:
+                    time.sleep(CHAPTER_RETRY_DELAY)
+        return i, nm, "", err
 
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:

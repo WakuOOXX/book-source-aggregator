@@ -33,17 +33,21 @@ def deep_table_path(origin: Path) -> Path:
     return origin.with_name(origin.stem + ".deep.json")
 
 
-def deep_classify(search_err, n_hits, explore_err, n_items):
+def deep_classify(search_err, n_hits, explore_err, n_items, content=None):
     """深度校验判定(纯函数,便于单测):
-    → (search_verdict, explore_verdict, level)。
+    → (search_verdict, explore_verdict, content_verdict, level)。
 
     search_verdict: ok(≥1 命中)/ no_result(HTTP 成功但书列表空)/
       error(网络/HTTP 失败)/ no_search(无法试搜,不判死)。
     explore_verdict: ok / no_result / error / none(无分类能力)/
       untested(中断未测)。
-    level(质量等级): 试搜 ok → 分类 ok=完整可用,其余=可搜(分类死≠源
-      不可用,只作附加字段);试搜空转→搜索空转;试搜失败→试搜失败;
-      无法试搜→无法试搜。"""
+    content(抽正文档, v1.38): None=未测(含中止/无书可抽) /
+      (err, ok_flag, ms),err ∈ ""(抓到正文) / "toc_empty"(目录为空) /
+      "content_empty"(正文空白) / 其他(网络失败);verdict = ok / error /
+      untested。
+    level(质量等级): 试搜 ok → 正文 ok=正文可用,目录/正文空=目录失效/
+      正文失效(判死),探测失败或未测=可搜(网络失败≠源死);试搜空转→
+      搜索空转;试搜失败→试搜失败;无法试搜→无法试搜。"""
     if search_err == "no_search":
         sv = "no_search"
     elif search_err:
@@ -62,27 +66,39 @@ def deep_classify(search_err, n_hits, explore_err, n_items):
         ev = "ok"
     else:
         ev = "no_result"
+    if content is None:
+        cv = "untested"
+    else:
+        cv = "ok" if content[0] == "" else "error"
     if sv == "ok":
-        level = "完整可用" if ev == "ok" else "可搜"
+        if cv == "ok":
+            level = "正文可用"
+        elif cv == "error" and content is not None \
+                and content[0] in ("toc_empty", "content_empty"):
+            # 目录空/正文空 = 规则层判死; 其他 error 是网络失败, 不判死
+            level = "目录失效" if content[0] == "toc_empty" else "正文失效"
+        else:
+            level = "可搜"
     elif sv == "no_result":
         level = "搜索空转"
     elif sv == "error":
         level = "试搜失败"
     else:
         level = "无法试搜"
-    return sv, ev, level
+    return sv, ev, cv, level
 
 
 def write_deep_table(origin: Path, fn, rows, keyword, interrupted=False):
     """写深度校验产物 <原名>.deep.json(原子写,与 error.json 同风格)。
 
     rows 每项 = {"name","url","level","search":{verdict,hits,ms,reason},
-    "explore":{verdict,items,ms,reason}}。与 good 表"停止不写"不同,
-    深度结果是分析产物,中断时已测源的结果照常落盘(_meta.interrupted=true)。
-    返回 _meta 计数 dict(供日志摘要)。"""
+    "explore":{verdict,items,ms,reason},"content":{verdict,ms,reason}}。
+    与 good 表"停止不写"不同,深度结果是分析产物,中断时已测源的结果
+    照常落盘(_meta.interrupted=true)。返回 _meta 计数 dict(供日志摘要)。"""
     counts = {"alive": len(rows), "search_ok": 0, "search_no_result": 0,
               "search_error": 0, "no_search": 0,
-              "explore_ok": 0, "explore_no_result": 0, "explore_error": 0}
+              "explore_ok": 0, "explore_no_result": 0, "explore_error": 0,
+              "content_ok": 0, "content_fail": 0}
     for r in rows:
         sv = (r.get("search") or {}).get("verdict")
         if sv == "ok":
@@ -100,6 +116,11 @@ def write_deep_table(origin: Path, fn, rows, keyword, interrupted=False):
             counts["explore_no_result"] += 1
         elif ev == "error":
             counts["explore_error"] += 1
+        cv = (r.get("content") or {}).get("verdict")
+        if cv == "ok":
+            counts["content_ok"] += 1
+        elif cv == "error":
+            counts["content_fail"] += 1
     meta = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "source_file": fn, "keyword": keyword,
             "interrupted": bool(interrupted)}
@@ -114,15 +135,18 @@ def write_deep_table(origin: Path, fn, rows, keyword, interrupted=False):
 
 
 def _fmt_deep_summary(counts: dict) -> str:
-    """深度校验分布 → 一行中文日志(试搜 + 分类)。分类分母 = 实测分类的源数
-    (无分类能力的源不计)。"""
+    """深度校验分布 → 一行中文日志(试搜 + 分类 + 抽正文)。
+    分类分母 = 实测分类的源数(无分类能力的源不计);正文档分母 = 实测
+    抽正文的源数(untested 不计)。"""
     tested = (counts.get("explore_ok", 0) + counts.get("explore_no_result", 0)
               + counts.get("explore_error", 0))
+    c_tested = counts.get("content_ok", 0) + counts.get("content_fail", 0)
     return ("试搜:可搜 %d · 空转 %d · 失败 %d · 无法试搜 %d;"
-            "分类:可用 %d / %d"
+            "分类:可用 %d / %d;正文:可用 %d / %d"
             % (counts.get("search_ok", 0), counts.get("search_no_result", 0),
                counts.get("search_error", 0), counts.get("no_search", 0),
-               counts.get("explore_ok", 0), tested))
+               counts.get("explore_ok", 0), tested,
+               counts.get("content_ok", 0), c_tested))
 
 
 def _fmt_reason_summary(summary: dict) -> str:
@@ -273,6 +297,34 @@ def save_auth_state(auth: dict) -> None:
 
 
 # --------------------------------------------------------- 校验产物缓存 -----
+
+
+def file_fingerprint(path) -> str:
+    """书源文件信任指纹 "mtime:size"(纯函数,便于单测)。
+    文件不存在返回空串 —— 调用方把空指纹视为"无法判定信任"。"""
+    try:
+        st = Path(path).stat()
+        return "%d:%d" % (int(st.st_mtime), st.st_size)
+    except Exception:
+        return ""
+
+
+def prune_good_by_deep(good, verdicts, tested):
+    """按深度试搜判定修剪 good 表(纯函数,便于单测)。
+
+    verdicts: {bookSourceUrl: search_verdict};tested: 深度已测的 url 集合。
+    只剔除"已测且 sv==error"(试搜网络/HTTP 失败)的源 —— 首页活着但搜索
+    接口已死的假阳性;no_result(无收录)与未测源保留。判死依据是网络层
+    失败,断网会造成大面积 error,调用方须先做大面积保护。
+    返回 (保留的 good 列表, 被剔除的 url 列表)。
+    """
+    removed = [g for g in good
+               if (g.get("bookSourceUrl") or "").strip() in tested
+               and verdicts.get((g.get("bookSourceUrl") or "").strip()) == "error"]
+    removed_urls = {(g.get("bookSourceUrl") or "").strip() for g in removed}
+    kept = [g for g in good
+            if (g.get("bookSourceUrl") or "").strip() not in removed_urls]
+    return kept, removed_urls
 
 
 def is_verify_artifact(name) -> bool:

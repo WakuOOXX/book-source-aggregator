@@ -24,7 +24,7 @@ namespace NovelDownloader;
 public sealed partial class MainWindow : Window
 {
     private readonly ShellViewModel _shell = new();
-    private bool _paneOpen;
+    private bool _paneExpanded = false;                 // 启动默认折叠 (窄条), 用户点汉堡再展开
     private bool _suppressNavEvent;
     private Storyboard? _paneAnim;
 
@@ -36,11 +36,15 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleDrag);
 
-        PaneVersionText.Text = "书源聚合下载器 " + AppVersionText();
+        // 窗格裁剪: 宽度动画期间把子元素始终裁在窗格内 (Border 不裁子元素, 不裁则文字溢出到内容区),
+        // 文字因此可以全程可见, 随宽度动画擦入/擦出。初始按折叠宽度占位, 首次布局后 SizeChanged 校正。
+        var paneClip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, PaneCompactWidth, 2000) };
+        NavPane.Clip = paneClip;
+        NavPane.SizeChanged += (s, e) =>
+            paneClip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
 
-        // Escape 关导航面板: 键事件由焦点元素向上冒泡到根 Grid, handledEventsToo 才收得到
-        // 已被 TextBox 等控件吃掉的 Escape。
-        RootGrid.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnRootKeyDown), handledEventsToo: true);
+        // 启动默认折叠: 藏文字 (窄条只留图标, 残边由裁剪吃掉), 与 XAML 的 Width=48 配对。
+        SetNavTexts(visible: false);
 
         // 默认落在搜索页。
         SelectNavItem("search");
@@ -55,12 +59,6 @@ public sealed partial class MainWindow : Window
 
         // 内容加载完成后再弹首启引导 (此时 XamlRoot 已可用)。
         ContentFrame.Loaded += OnContentFrameLoaded;
-    }
-
-    private static string AppVersionText()
-    {
-        var v = Assembly.GetExecutingAssembly().GetName().Version;
-        return v is null ? "v?" : $"v{v.Major}.{v.Minor}";
     }
 
     private void TrySetMicaBackdrop()
@@ -187,99 +185,87 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ------------------------------------------------------------ 导航面板 --
+    // ------------------------------------------------------------ 导航窗格 --
 
     private void Hamburger_Click(object sender, RoutedEventArgs e)
     {
-        if (_paneOpen)
+        if (_paneExpanded)
         {
-            ClosePane();
+            CollapsePane();
         }
         else
         {
-            OpenPane();
+            ExpandPane();
         }
     }
 
-    private void PaneMask_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e) => ClosePane();
+    /// <summary>窗格展开宽度 (DIP): 图标 + 文字完整态。</summary>
+    private const double PaneExpandedWidth = 300;
 
-    private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key == Windows.System.VirtualKey.Escape && _paneOpen)
-        {
-            ClosePane();
-            e.Handled = true;
-        }
-    }
+    /// <summary>窗格折叠宽度 (DIP): 窄条只留图标 (资源管理器导航栏式)。</summary>
+    private const double PaneCompactWidth = 48;
 
-    private void OpenPane()
+    private void ExpandPane()
     {
-        if (_paneOpen)
+        if (_paneExpanded)
         {
             return;
         }
 
-        _paneOpen = true;
-        PaneMask.Opacity = 0;
-        PaneMask.Visibility = Visibility.Visible;
-        NavPane.Visibility = Visibility.Visible;
-        HamburgerButton.Visibility = Visibility.Collapsed;   // 面板顶栏 ☰ 原位接管
-        SyncNavPills();
-        AnimatePane(-300, 0, 0, 1, 300, EasingMode.EaseOut, null);
+        _paneExpanded = true;
+        // 文字立即显示: 窗格裁剪把它压在宽度内, 随动画逐步"擦出", 无先消失再出现
+        SetNavTexts(visible: true);
+        AnimatePane(NavPane.ActualWidth, PaneExpandedWidth, 300, EasingMode.EaseOut, null);
     }
 
-    private void ClosePane()
+    private void CollapsePane()
     {
-        if (!_paneOpen)
+        if (!_paneExpanded)
         {
             return;
         }
 
-        _paneOpen = false;
-        AnimatePane(0, -300, 1, 0, 200, EasingMode.EaseIn, () =>
-        {
-            // 快速连点时可能又有 OpenPane 在跑: 只有仍处于关闭态才收尾。
-            if (_paneOpen)
-            {
-                return;
-            }
+        _paneExpanded = false;
+        // 文字保持可见, 被裁剪随动画逐步"擦掉", 到位后才置 Collapsed
+        AnimatePane(NavPane.ActualWidth, PaneCompactWidth, 200, EasingMode.EaseIn,
+            () => SetNavTexts(visible: false));
+    }
 
-            PaneMask.Visibility = Visibility.Collapsed;
-            NavPane.Visibility = Visibility.Collapsed;
-            HamburgerButton.Visibility = Visibility.Visible;
-        });
+    /// <summary>折叠/展开时只切换导航文字显隐; 图标原地不动, 不做居中切换。</summary>
+    private void SetNavTexts(bool visible)
+    {
+        var textVis = visible ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var row in new[] { NavRowSearch, NavRowSources, NavRowDownloads, NavRowAuth, NavRowSettings })
+        {
+            ((TextBlock)row.Children[1]).Visibility = textVis;
+        }
     }
 
     /// <summary>
-    /// 面板滑入/滑出 + 面板与遮罩同步淡入/淡出。
+    /// 窗格宽度动画 (资源管理器式折叠/展开, Auto 列随动推开内容)。
     /// EasingFunction 必须显式赋值: 只加 EasingDoubleKeyFrame 而不给 EasingFunction,
     /// 关键帧就按线性插值跑, 看着像没有动画。
     /// </summary>
-    private void AnimatePane(
-        double xFrom, double xTo, double opacityFrom, double opacityTo,
+    private void AnimatePane(double widthFrom, double widthTo,
         int durationMs, EasingMode mode, Action? onCompleted)
     {
         _paneAnim?.Stop();
-        NavPaneShift.X = xFrom;
-        NavPane.Opacity = opacityFrom;
+        NavPane.Width = widthFrom;
 
         var easing = new CubicEase { EasingMode = mode };
         var span = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs));
 
-        DoubleAnimationUsingKeyFrames Track(DependencyObject target, string property, double from, double to)
-        {
-            var anim = new DoubleAnimationUsingKeyFrames();
-            anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = from, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), EasingFunction = easing });
-            anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = to, KeyTime = span, EasingFunction = easing });
-            Storyboard.SetTarget(anim, target);
-            Storyboard.SetTargetProperty(anim, property);
-            return anim;
-        }
+        var anim = new DoubleAnimationUsingKeyFrames();
+        // Width 是影响布局的"依赖动画"(UI 线程逐帧重排), WinUI 默认静默不跑,
+        // 必须显式开启 —— 否则窗格永远停在初始宽度, 按钮看起来点了没反应。
+        anim.EnableDependentAnimation = true;
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = widthFrom, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), EasingFunction = easing });
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = widthTo, KeyTime = span, EasingFunction = easing });
+        Storyboard.SetTarget(anim, NavPane);
+        Storyboard.SetTargetProperty(anim, "Width");
 
         var sb = new Storyboard();
-        sb.Children.Add(Track(NavPaneShift, "X", xFrom, xTo));
-        sb.Children.Add(Track(NavPane, "Opacity", opacityFrom, opacityTo));
-        sb.Children.Add(Track(PaneMask, "Opacity", opacityFrom, opacityTo));
+        sb.Children.Add(anim);
         if (onCompleted is not null)
         {
             sb.Completed += (_, _) => onCompleted();
@@ -296,23 +282,33 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (NavList.SelectedItem is ListBoxItem item && item.Tag is string tag)
+        // 上下两个导航列表选中互斥: 一方选中就清空另一方 (设置项固定底部, 同属一 nav)
+        var changed = (ListBox)sender;
+        var other = changed == NavList ? NavListBottom : NavList;
+        if (changed.SelectedItem is ListBoxItem item && item.Tag is string tag)
         {
+            _suppressNavEvent = true;
+            other.SelectedItem = null;
+            _suppressNavEvent = false;
             NavigateTo(tag);
-            ClosePane();
         }
     }
 
-    /// <summary>把 NavList 选中项同步到指定 Tag (不触发导航回调)。</summary>
+    /// <summary>把导航选中项同步到指定 Tag (不触发导航回调); 上下两个列表按 tag 落位。</summary>
     private void SelectNavItem(string tag)
     {
         _suppressNavEvent = true;
-        foreach (object? obj in NavList.Items)
+        NavList.SelectedItem = null;
+        NavListBottom.SelectedItem = null;
+        foreach (var list in new[] { NavList, NavListBottom })
         {
-            if (obj is ListBoxItem item && item.Tag as string == tag)
+            foreach (object? obj in list.Items)
             {
-                NavList.SelectedItem = item;
-                break;
+                if (obj is ListBoxItem item && item.Tag as string == tag)
+                {
+                    list.SelectedItem = item;
+                    break;
+                }
             }
         }
 

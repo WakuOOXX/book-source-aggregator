@@ -1,9 +1,13 @@
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Navigation;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
@@ -25,6 +29,23 @@ public sealed partial class DownloadsPage : Page
         ViewModel = App.DownloadsVM ?? new DownloadsViewModel();
         DataContext = ViewModel;
         InitializeComponent();
+
+        // 列表落定 → 整卡淡入; 删除 ack → 单行滑出后再移除。页面销毁时退订 (VM 是单例)。
+        ViewModel.ListApplied += OnListApplied;
+        ViewModel.RowRemoving += OnRowRemoving;
+
+        // 桌面式框选 (与搜索页同一套行为): 卡片内按住拖动多选, 删除选中可批量。
+        _marquee = new MarqueeSelection(FilesView, ListCard, MarqueeCanvas, MarqueeRect);
+    }
+
+    private MarqueeSelection? _marquee;
+
+    protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        _marquee?.Dispose();
+        ViewModel.ListApplied -= OnListApplied;
+        ViewModel.RowRemoving -= OnRowRemoving;
     }
 
     private BackendClient? Backend => App.Backend;
@@ -120,7 +141,40 @@ public sealed partial class DownloadsPage : Page
     private async void RowDelete_Click(object sender, RoutedEventArgs e) => await DeleteRowAsync(RowOf(sender));
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
-        => await DeleteRowAsync(FilesView.SelectedItem as DownloadBookRow);
+    {
+        // 框选/Ctrl/Shift 可多选: 0 本提示, 1 本走单本确认, 多本一次确认后逐个删除。
+        var rows = FilesView.SelectedItems.OfType<DownloadBookRow>().ToList();
+        if (rows.Count == 0)
+        {
+            ViewModel.OnBackendError("downloads.delete", "先在列表里选中要删除的书。");
+            return;
+        }
+        if (rows.Count == 1)
+        {
+            await DeleteRowAsync(rows[0]);
+            return;
+        }
+
+        if (!await ConfirmDialog.ShowAsync(
+                $"删除这 {rows.Count} 本书?",
+                $"「{rows[0].File}」等 {rows.Count} 个文件将从下载目录永久删除, 无法恢复。",
+                "删除",
+                XamlRoot))
+        {
+            return;
+        }
+
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.OnBackendError("downloads.delete", "后端未运行, 无法删除。");
+            return;
+        }
+        foreach (var row in rows)
+        {
+            await backend.DownloadsDeleteAsync(row.Path);
+        }
+    }
 
     private async Task DeleteRowAsync(DownloadBookRow? row)
     {
@@ -147,5 +201,81 @@ public sealed partial class DownloadsPage : Page
         }
 
         await backend.DownloadsDeleteAsync(row.Path);
+    }
+
+    // ------------------------------------------------------- 列表动画 --
+    // ItemContainerTransitions 保持置空: 刷新是整表重建, 逐条入场动画正是当年
+    // 撞过的 UI 线程洪流 (见 MainPage 同名注释)。这里只做两次「单对象」动画。
+
+    private Storyboard? _listAnim;
+
+    /// <summary>一轮列表数据落定: 整卡淡入+上滑, 无论行数多少只有一次动画。</summary>
+    private void OnListApplied() => PlayListEntrance();
+
+    private void PlayListEntrance()
+    {
+        _listAnim?.Stop();
+
+        var tt = ListCard.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        ListCard.RenderTransform = tt;
+
+        var sb = new Storyboard();
+
+        var fade = new DoubleAnimationUsingKeyFrames();
+        Storyboard.SetTarget(fade, ListCard);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        fade.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 0, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
+        fade.KeyFrames.Add(new EasingDoubleKeyFrame
+            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)) });
+        sb.Children.Add(fade);
+
+        var rise = new DoubleAnimationUsingKeyFrames();
+        Storyboard.SetTarget(rise, tt);
+        Storyboard.SetTargetProperty(rise, "Y");
+        rise.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 14, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
+        rise.KeyFrames.Add(new EasingDoubleKeyFrame
+        {
+            Value = 0,
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(240)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
+        sb.Children.Add(rise);
+
+        _listAnim = sb;
+        ListCard.Opacity = 0;
+        sb.Begin();
+    }
+
+    /// <summary>删除 ack: 行容器淡出+左滑后再真正移除; 行未 realized (如已离开页面) 时直接移除兜底。</summary>
+    private void OnRowRemoving(DownloadBookRow row)
+    {
+        if (FilesView.ContainerFromItem(row) is not ListViewItem container)
+        {
+            ViewModel.RemoveRow(row);
+            return;
+        }
+
+        var tt = new TranslateTransform();
+        container.RenderTransform = tt;
+
+        var sb = new Storyboard();
+
+        var fade = new DoubleAnimation { To = 0, Duration = new Duration(TimeSpan.FromMilliseconds(160)) };
+        Storyboard.SetTarget(fade, container);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        sb.Children.Add(fade);
+
+        var slide = new DoubleAnimation
+        {
+            To = -28,
+            Duration = new Duration(TimeSpan.FromMilliseconds(180)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
+        };
+        Storyboard.SetTarget(slide, tt);
+        Storyboard.SetTargetProperty(slide, "X");
+        sb.Children.Add(slide);
+
+        sb.Completed += (_, _) => ViewModel.RemoveRow(row);
+        sb.Begin();
     }
 }

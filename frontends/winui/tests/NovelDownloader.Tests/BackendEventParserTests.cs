@@ -68,6 +68,23 @@ public class BackendEventParserTests
         var sres = Assert.IsType<SearchResultEvent>(ev);
         Assert.Equal(128, sres.HitCount);
         Assert.True(sres.Fuzzy);
+        Assert.Empty(sres.Order);       // 旧后端无第 3 元素 → 空表 = 保持到达序
+    }
+
+    [Fact]
+    public void ParseLine_SearchResult_WithOrder_ParsesHitOrderPairs()
+    {
+        const string line = """{"type":"event","kind":"sres","payload":[128,true,[["u1","源A"],["u2","源B"]]]}""";
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var sres = Assert.IsType<SearchResultEvent>(ev);
+        Assert.Equal(2, sres.Order.Count);
+        Assert.Equal("u1", sres.Order[0][0]);
+        Assert.Equal("源A", sres.Order[0][1]);
+        Assert.Equal("u2", sres.Order[1][0]);
+        Assert.Equal("源B", sres.Order[1][1]);
     }
 
     [Fact]

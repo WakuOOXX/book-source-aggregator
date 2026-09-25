@@ -34,6 +34,8 @@
             <Color x:Key="BackgroundDeepColor">#eef1f6</Color>
             <Color x:Key="CardColor">#ffffff</Color>
             <Color x:Key="CardSoftColor">#f9fbfd</Color>
+            <!-- 窗格/品牌顶栏底色: 与「运行日志」Expander 头部 (系统 SolidBackgroundFillColorDefault) 同值 -->
+            <Color x:Key="ChromeColor">#F3F3F3</Color>
             <Color x:Key="BorderColor">#e4e8ee</Color>
             <Color x:Key="BorderStrongColor">#d5d9e0</Color>
 
@@ -54,7 +56,7 @@
             <Color x:Key="AltRowColor">#f2f6fb</Color>
             <Color x:Key="SelectedRowColor">#e6f1fa</Color>
             <Color x:Key="RubberBandColor">#0067c0</Color>
-            <Color x:Key="RubberBandFillColor">#1F0067C0</Color>
+            <Color x:Key="RubberBandFillColor">#4D0067C0</Color>
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
             <Color x:Key="ScrollThumbHoverColor">#7b828d</Color>
             <Color x:Key="SelectionTextColor">#cfe3f5</Color>
@@ -74,6 +76,8 @@
             <Color x:Key="BackgroundDeepColor">#1a1a1a</Color>
             <Color x:Key="CardColor">#2b2b2b</Color>
             <Color x:Key="CardSoftColor">#323232</Color>
+            <!-- 窗格/品牌顶栏底色: 与「运行日志」Expander 头部 (系统 SolidBackgroundFillColorDefault) 同值 -->
+            <Color x:Key="ChromeColor">#202020</Color>
             <Color x:Key="BorderColor">#3d3d3d</Color>
             <Color x:Key="BorderStrongColor">#4a4a4a</Color>
 
@@ -91,7 +95,7 @@
             <Color x:Key="AltRowColor">#252a2f</Color>
             <Color x:Key="SelectedRowColor">#1a3a52</Color>
             <Color x:Key="RubberBandColor">#4c9fe0</Color>
-            <Color x:Key="RubberBandFillColor">#264C9FE0</Color>
+            <Color x:Key="RubberBandFillColor">#4D4C9FE0</Color>
             <Color x:Key="ScrollThumbColor">#5a5a5a</Color>
             <Color x:Key="ScrollThumbHoverColor">#7a7a7a</Color>
             <Color x:Key="SelectionTextColor">#2b5270</Color>
@@ -111,6 +115,8 @@
             <Color x:Key="BackgroundDeepColor">#eef1f6</Color>
             <Color x:Key="CardColor">#ffffff</Color>
             <Color x:Key="CardSoftColor">#f9fbfd</Color>
+            <!-- 窗格/品牌顶栏底色: 与「运行日志」Expander 头部 (系统 SolidBackgroundFillColorDefault) 同值 -->
+            <Color x:Key="ChromeColor">#F3F3F3</Color>
             <Color x:Key="BorderColor">#e4e8ee</Color>
             <Color x:Key="BorderStrongColor">#d5d9e0</Color>
 
@@ -128,7 +134,7 @@
             <Color x:Key="AltRowColor">#f2f6fb</Color>
             <Color x:Key="SelectedRowColor">#e6f1fa</Color>
             <Color x:Key="RubberBandColor">#0067c0</Color>
-            <Color x:Key="RubberBandFillColor">#1F0067C0</Color>
+            <Color x:Key="RubberBandFillColor">#4D0067C0</Color>
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
             <Color x:Key="ScrollThumbHoverColor">#7b828d</Color>
             <Color x:Key="SelectionTextColor">#cfe3f5</Color>
@@ -148,6 +154,8 @@
     <SolidColorBrush x:Key="BackgroundDeepBrush" Color="{ThemeResource BackgroundDeepColor}" />
     <SolidColorBrush x:Key="CardBrush" Color="{ThemeResource CardColor}" />
     <SolidColorBrush x:Key="CardSoftBrush" Color="{ThemeResource CardSoftColor}" />
+    <!-- 窗格/品牌顶栏底色 (与「运行日志」Expander 头部视觉同色的本地定义; 系统画刷键在本地主题字典下解析不到会崩, 勿直接引用) -->
+    <SolidColorBrush x:Key="ChromeBackgroundBrush" Color="{ThemeResource ChromeColor}" />
 
     <!-- 导航面板毛玻璃 (PaneAcrylicBrush, 定义在上面三套 ThemeDictionary 里):
          AcrylicBrush 默认即 HostBackdrop (采桌面背景), 随主题各配一套 Tint。

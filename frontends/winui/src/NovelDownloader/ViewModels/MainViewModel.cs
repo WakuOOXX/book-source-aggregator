@@ -39,6 +39,23 @@ public sealed class MainViewModel : ObservableObject
     private bool _fuzzy = true;
     private bool _relatedOnly = true;
     private bool _deepOnly;
+    private readonly SettingsStore? _settings;
+
+    /// <summary>settings 非空时, 搜索/下载选项的勾选状态跨启动记忆 (settings.json)。</summary>
+    public MainViewModel(SettingsStore? settings = null)
+    {
+        _settings = settings;
+        if (settings is null)
+        {
+            return;
+        }
+        _fuzzy = settings.GetOption(SettingsStore.OptFuzzy, true);
+        _relatedOnly = settings.GetOption(SettingsStore.OptRel, true);
+        _deepOnly = settings.GetOption(SettingsStore.OptDeepOnly, false);
+        _domain = settings.GetOption(SettingsStore.OptDomain, "自动");
+        _exportFormat = settings.GetOption(SettingsStore.OptFormat, "自动");
+        _downloadMode = settings.GetOption(SettingsStore.OptMode, "万里挑一");
+    }
 
     // 下载状态
     private bool _isDownloading;
@@ -50,6 +67,8 @@ public sealed class MainViewModel : ObservableObject
     private int _downloadChapterDone;
     private int _downloadChapterTotal;
     private string _downloadStatus = "";
+    private double _downloadProgress;
+    private bool _downloadIndeterminate = true;
 
     // 同书分组 (增量流不含引擎的 _group_key, 这里按"相邻同名"自建分组)。
     private string? _lastHitName;
@@ -100,7 +119,7 @@ public sealed class MainViewModel : ObservableObject
     public string Domain
     {
         get => _domain;
-        set => SetProperty(ref _domain, value);
+        set { if (SetProperty(ref _domain, value)) _settings?.SetOption(SettingsStore.OptDomain, value); }
     }
 
     /// <summary>书源分组候选: 「全部」+ 后端 hello/sources.list 回传的分组名。</summary>
@@ -196,21 +215,21 @@ public sealed class MainViewModel : ObservableObject
     public bool Fuzzy
     {
         get => _fuzzy;
-        set => SetProperty(ref _fuzzy, value);
+        set { if (SetProperty(ref _fuzzy, value)) _settings?.SetOption(SettingsStore.OptFuzzy, value); }
     }
 
     /// <summary>只看相关结果 (默认开)。</summary>
     public bool RelatedOnly
     {
         get => _relatedOnly;
-        set => SetProperty(ref _relatedOnly, value);
+        set { if (SetProperty(ref _relatedOnly, value)) _settings?.SetOption(SettingsStore.OptRel, value); }
     }
 
     /// <summary>只搜试搜通过源 (默认关)。</summary>
     public bool DeepOnly
     {
         get => _deepOnly;
-        set => SetProperty(ref _deepOnly, value);
+        set { if (SetProperty(ref _deepOnly, value)) _settings?.SetOption(SettingsStore.OptDeepOnly, value); }
     }
 
     // ------------------------------------------------------------- 下载属性 (M2) --
@@ -250,18 +269,41 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _downloadStatus, value);
     }
 
+    /// <summary>
+    /// 整轮下载进度 0-100: (已完成本数 + 当前本章节占比) / 总本数。
+    /// 供 ProgressBar 平滑走动; 章节总数未知时停在当前本起点并走不确定模式。
+    /// </summary>
+    public double DownloadProgress
+    {
+        get => _downloadProgress;
+        private set => SetProperty(ref _downloadProgress, value);
+    }
+
+    /// <summary>章节总数未知 (准备/换书阶段) 时进度条走不确定模式。</summary>
+    public bool IsDownloadIndeterminate
+    {
+        get => _downloadIndeterminate;
+        private set => SetProperty(ref _downloadIndeterminate, value);
+    }
+
+    /// <summary>
+    /// 整轮下载结束 (含取消), 参数 (成功本数, 失败本数)。
+    /// 供页面层做完成反馈动画; VM 保持不引用 WinUI 类型。
+    /// </summary>
+    public event Action<int, int>? DownloadFinished;
+
     /// <summary>导出格式: 自动 (书源能力检测, EPUB 优先降级 TXT) / EPUB / TXT。</summary>
     public string ExportFormat
     {
         get => _exportFormat;
-        set => SetProperty(ref _exportFormat, value);
+        set { if (SetProperty(ref _exportFormat, value)) _settings?.SetOption(SettingsStore.OptFormat, value); }
     }
 
     /// <summary>下载模式: 万里挑一 (换源试下, 一本成功即停) 或 全部下载 (每本选中各存一个文件)。</summary>
     public string DownloadMode
     {
         get => _downloadMode;
-        set => SetProperty(ref _downloadMode, value);
+        set { if (SetProperty(ref _downloadMode, value)) _settings?.SetOption(SettingsStore.OptMode, value); }
     }
 
     /// <summary>下载输出目录 (hello ack 的 default_out 灌入; 下载命令用它)。</summary>
@@ -280,7 +322,7 @@ public sealed class MainViewModel : ObservableObject
 
     public string SelectedBadgeText => $"已选 {_selectedCount} 本";
 
-    public bool CanDownload => _selectedCount > 0 && !_isDownloading;
+    public bool CanDownload => _isDownloading || _selectedCount > 0;
 
     // --------------------------------------------------------------- 事件入口 --
 
@@ -310,6 +352,9 @@ public sealed class MainViewModel : ObservableObject
                 _downloadBookIndex = dlbook.BookIndex;
                 _downloadBookCount = dlbook.BookCount;
                 DownloadStatus = $"{dlbook.Name} ({dlbook.Source}) {dlbook.Message}";
+                // 换书: 章节总数回到未知, 进度停在本书起点走不确定模式。
+                IsDownloadIndeterminate = true;
+                DownloadProgress = ComputeDownloadProgress(0, 0);
                 OnPropertyChanged(nameof(DownloadButtonText));
                 AppendLog($"[开始] 下载 [{dlbook.BookIndex + 1}/{dlbook.BookCount}] {dlbook.Name} · {dlbook.Source}");
                 break;
@@ -318,6 +363,8 @@ public sealed class MainViewModel : ObservableObject
                 _downloadChapterDone = dlprog.Done;
                 _downloadChapterTotal = dlprog.Total;
                 DownloadStatus = $"章节 {dlprog.Done}/{dlprog.Total} · {dlprog.Message}";
+                IsDownloadIndeterminate = dlprog.Total <= 0;
+                DownloadProgress = ComputeDownloadProgress(dlprog.Done, dlprog.Total);
                 break;
 
             case DownloadOneEvent dlone:
@@ -383,7 +430,7 @@ public sealed class MainViewModel : ObservableObject
         IsSearching = true;
     }
 
-    /// <summary>sres 结算: 退出搜索态, 落定计数。</summary>
+    /// <summary>sres 结算: 退出搜索态, 落定计数, 并按后端给出的相关度顺序重排结果。</summary>
     public void FinishSearch(SearchResultEvent sres)
     {
         TraceLog.Write($"sres: ui={Hits.Count} engine={sres.HitCount} fuzzy={sres.Fuzzy}");
@@ -397,6 +444,65 @@ public sealed class MainViewModel : ObservableObject
             : "";
         SearchProgress = $"搜索结束: 命中 {Hits.Count} 本{suffix}{extra}";
         AppendLog("[完成] " + SearchProgress);
+        ReorderHitsByRelevance(sres.Order);
+    }
+
+    /// <summary>
+    /// 按后端 merge_hits 口径的键序列重排结果表 (v1.39): 组间按组内最高相关度、
+    /// 同书相邻、组内按字段完整度 —— 打分与 CLI 收尾同源, 不在前端复刻。
+    /// 流式上屏期间保持到达序, 搜索结算时一次性重建 (无入场动画, 单次布局)。
+    /// order 为空 (旧后端/解析失败) 时保持到达序。重建会清空当前选中。
+    /// </summary>
+    public void ReorderHitsByRelevance(IReadOnlyList<IReadOnlyList<string>> order)
+    {
+        if (order.Count == 0 || Hits.Count == 0)
+        {
+            return;
+        }
+
+        var map = new Dictionary<string, HitItem>(Hits.Count);
+        foreach (var h in Hits)
+        {
+            map[$"{h.BookUrl}\n{h.SourceName}"] = h;
+        }
+
+        var reordered = new List<HitItem>(Hits.Count);
+        var taken = new HashSet<HitItem>();
+        foreach (var key in order)
+        {
+            if (map.TryGetValue($"{key[0]}\n{key[1]}", out var item)
+                && item is not null && taken.Add(item))
+            {
+                reordered.Add(item);
+            }
+        }
+
+        foreach (var h in Hits)                     // 键序列之外的按原顺序补尾
+        {
+            if (taken.Add(h))
+            {
+                reordered.Add(h);
+            }
+        }
+
+        if (reordered.Count == Hits.Count
+            && reordered.Zip(Hits, (a, b) => ReferenceEquals(a, b)).All(x => x))
+        {
+            return;                                 // 顺序未变, 不重建
+        }
+
+        Hits.Clear();
+        _lastHitName = null;
+        _groupIndex = -1;
+        _currentGroupAlt = false;
+        foreach (var item in reordered)
+        {
+            AddHitCore(item);                       // 重算同书分组注记 (相邻同名)
+        }
+
+        HitCount = Hits.Count;
+        OnPropertyChanged(nameof(ShowEmptyHint));
+        TraceLog.Write($"reorder: n={reordered.Count}");
     }
 
     /// <summary>搜索被后端拒绝 (busy) 或协议错误时回到空闲态。</summary>
@@ -476,6 +582,13 @@ public sealed class MainViewModel : ObservableObject
         if (string.IsNullOrEmpty(message))
         {
             return;
+        }
+
+        // [失败] 行落盘: 下载/搜索失败的原因此前只存在于内存日志面板,
+        // 关掉就丢, 排查全靠猜 (novel_ui_trace.log 只记计数不记文案)。
+        if (message.StartsWith("[失败]", StringComparison.Ordinal))
+        {
+            TraceLog.Write("fail: " + message);
         }
 
         _log.Add(message);
@@ -570,6 +683,8 @@ public sealed class MainViewModel : ObservableObject
         DownloadMode = mode;
         ExportFormat = fmt;
         DownloadStatus = $"准备下载 {bookCount} 本 ({mode}/{fmt})…";
+        DownloadProgress = 0;
+        IsDownloadIndeterminate = true;
         IsDownloading = true;
         AppendLog($"[开始] 下载: {bookCount} 本 · 模式 {mode} · 格式 {fmt}");
     }
@@ -583,6 +698,9 @@ public sealed class MainViewModel : ObservableObject
         var okCount = okList.Count;
         var failCount = failList.Count;
         DownloadStatus = $"下载结束: 成功 {okCount} 本, 失败 {failCount} 本";
+        DownloadProgress = 100;
+        IsDownloadIndeterminate = false;
+        DownloadFinished?.Invoke(okCount, failCount);
         AppendLog($"[完成] 下载结束: 成功 {okCount} 本, 失败 {failCount} 本");
 
         foreach (var f in failList)
@@ -595,8 +713,21 @@ public sealed class MainViewModel : ObservableObject
     public void AbortDownload(string reason)
     {
         IsDownloading = false;
+        IsDownloadIndeterminate = true;
         DownloadStatus = reason;
         AppendLog("[失败] " + reason);
+    }
+
+    /// <summary>整轮进度: (已完成本 + 当前本章节占比) / 总本数; 总本数未知时按当前本占比兜底。</summary>
+    private double ComputeDownloadProgress(int done, int total)
+    {
+        if (_downloadBookCount <= 0)
+        {
+            return total > 0 ? Math.Clamp(100.0 * done / total, 0, 100) : 0;
+        }
+
+        var bookFrac = total > 0 ? (double)done / total : 0;
+        return Math.Clamp(100.0 * (_downloadBookIndex + bookFrac) / _downloadBookCount, 0, 100);
     }
 }
 

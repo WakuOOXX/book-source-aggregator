@@ -5,6 +5,9 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Navigation;
 using NovelDownloader.Models;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
@@ -30,7 +33,17 @@ public sealed partial class MainPage : Page
         // Esc = 取消框选/清空选择 (沿用旧习惯)。
         KeyDown += OnPageKeyDown;
 
-        HookMarquee();
+        InitMarquee();
+
+        // 下载完成反馈: VM 在 UI 线程上发事件, 页面做徽标淡入淡出 (页面销毁时退订)。
+        ViewModel.DownloadFinished += OnDownloadFinished;
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        _marquee?.Dispose();
+        ViewModel.DownloadFinished -= OnDownloadFinished;
     }
 
     private BackendClient? Backend => App.Backend;
@@ -138,153 +151,14 @@ public sealed partial class MainPage : Page
         }
     }
 
-    // ------------------------------------------------- 资源管理器式框选 (B3) --
-    //
-    // ListView(Extended) 原生已覆盖: 单击 / Ctrl 加选 / Shift 连选 / 在行上拖动连续选。
-    // 缺的只是「空白区按下拖动 → 画选框 → 框内行入选」。实现要点:
-    //   1) ListView 类处理会把 PointerPressed 标成 handled, 普通 += 收不到,
-    //      必须 AddHandler(..., handledEventsToo: true) 挂在 ResultsView 上。
-    //   2) 按下点若落在任一可见行容器上 → 完全不干预, 交给原生选择。
-    //   3) 空白按下不立即捕获, 移动超过 4px 才激活 (CapturePointer) 并画框,
-    //      保证普通空白点击不受影响。
-    //   4) 拖动中按 Ctrl = 与按下前的既有选择快照取并集; 否则选框即全部选择。
+    // ------------------------------------------------- 桌面式框选 (B3) --
+    // 实现在 MarqueeSelection (搜索页/下载页共用): 行上/行间/卡片内空白按住
+    // 拖动起框、屏幕锚定选框、贴边自动滚动、Ctrl 并集、交互控件让路。
 
-    private Windows.Foundation.Point? _marqueeStart;  // 按下点 (MarqueeCanvas 坐标系, 与列表重合); null=未在按下态
-    private bool _marqueeActive;
-    private uint _marqueePointerId;
-    private HashSet<object> _marqueeBase = new();     // 按下瞬间的选择快照 (Ctrl 并集基)
+    private MarqueeSelection? _marquee;
 
-    private void HookMarquee()
-    {
-        ResultsView.AddHandler(UIElement.PointerPressedEvent,
-            new PointerEventHandler(Marquee_OnPressed), true);
-        ResultsView.AddHandler(UIElement.PointerMovedEvent,
-            new PointerEventHandler(Marquee_OnMoved), true);
-        ResultsView.AddHandler(UIElement.PointerReleasedEvent,
-            new PointerEventHandler(Marquee_OnEnded), true);
-        ResultsView.AddHandler(UIElement.PointerCanceledEvent,
-            new PointerEventHandler(Marquee_OnEnded), true);
-    }
-
-    private void Marquee_OnPressed(object sender, PointerRoutedEventArgs e)
-    {
-        _marqueeStart = null;
-        _marqueeActive = false;
-        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
-
-        var rel = e.GetCurrentPoint(ResultsView);
-        if (!rel.Properties.IsLeftButtonPressed) return;
-        if (PressHitsVisibleItem(rel.Position)) return;   // 行上 → 交给原生
-
-        _marqueePointerId = rel.PointerId;
-        _marqueeStart = e.GetCurrentPoint(MarqueeCanvas).Position;
-        _marqueeBase = ResultsView.SelectedItems.Cast<object>().ToHashSet();
-    }
-
-    private bool PressHitsVisibleItem(Windows.Foundation.Point p)
-    {
-        foreach (var b in VisibleItemBounds(ResultsView))
-        {
-            if (b.Contains(p)) return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// 已实现 (realized) 行容器在指定祖先坐标系中的矩形。WinUI 3 的 ListView 没有
-    /// FirstVisibleIndex/LastVisibleIndex, 只能全量遍历 —— 未实现行 ContainerFromIndex
-    /// 返回 null, 直接跳过。
-    /// </summary>
-    private IEnumerable<Windows.Foundation.Rect> VisibleItemBounds(UIElement reference)
-    {
-        for (int i = 0; i < ResultsView.Items.Count; i++)
-        {
-            if (ResultsView.ContainerFromIndex(i) is not ListViewItem c) continue;
-            yield return c.TransformToVisual(reference)
-                .TransformBounds(new Windows.Foundation.Rect(0, 0, c.ActualWidth, c.ActualHeight));
-        }
-    }
-
-    private static bool RectsIntersect(Windows.Foundation.Rect a, Windows.Foundation.Rect b) =>
-        a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
-
-    private static bool CtrlDown() =>
-        Microsoft.UI.Input.InputKeyboardSource
-            .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-
-    private void Marquee_OnMoved(object sender, PointerRoutedEventArgs e)
-    {
-        if (_marqueeStart is null || e.Pointer.PointerId != _marqueePointerId) return;
-        var start = _marqueeStart.Value;
-        var cur = e.GetCurrentPoint(MarqueeCanvas).Position;
-
-        if (!_marqueeActive)
-        {
-            if (Math.Abs(cur.X - start.X) < 4 && Math.Abs(cur.Y - start.Y) < 4) return;
-            _marqueeActive = true;
-            ResultsView.CapturePointer(e.Pointer);
-            MarqueeRect.Visibility = Visibility.Visible;
-        }
-
-        var rect = new Windows.Foundation.Rect(
-            Math.Min(cur.X, start.X), Math.Min(cur.Y, start.Y),
-            Math.Abs(cur.X - start.X), Math.Abs(cur.Y - start.Y));
-        Canvas.SetLeft(MarqueeRect, rect.X);
-        Canvas.SetTop(MarqueeRect, rect.Y);
-        MarqueeRect.Width = rect.Width;
-        MarqueeRect.Height = rect.Height;
-
-        var picked = ItemsInRect(rect);
-        var target = CtrlDown() ? new HashSet<object>(_marqueeBase) : new HashSet<object>();
-        target.UnionWith(picked);
-        if (!target.SetEquals(AppliedSelection()))
-        {
-            ApplySelection(target);
-        }
-    }
-
-    private HashSet<object> ItemsInRect(Windows.Foundation.Rect rect)
-    {
-        var picked = new HashSet<object>();
-        for (int i = 0; i < ResultsView.Items.Count; i++)
-        {
-            if (ResultsView.ContainerFromIndex(i) is not ListViewItem c || c.Content is null) continue;
-            var b = c.TransformToVisual(MarqueeCanvas)
-                     .TransformBounds(new Windows.Foundation.Rect(0, 0, c.ActualWidth, c.ActualHeight));
-            if (RectsIntersect(rect, b)) picked.Add(c.Content);
-        }
-        return picked;
-    }
-
-    private HashSet<object> AppliedSelection() =>
-        ResultsView.SelectedItems.Cast<object>().ToHashSet();
-
-    private void ApplySelection(HashSet<object> target)
-    {
-        // 按 Items 顺序重建, 保持选中列表稳定。
-        ResultsView.SelectedItems.Clear();
-        foreach (var item in ResultsView.Items)
-        {
-            if (item is not null && target.Contains(item))
-            {
-                ResultsView.SelectedItems.Add(item);
-            }
-        }
-    }
-
-    private void Marquee_OnEnded(object sender, PointerRoutedEventArgs e)
-    {
-        if (e.Pointer.PointerId != _marqueePointerId) return;
-        if (_marqueeActive)
-        {
-            ResultsView.ReleasePointerCapture(e.Pointer);
-            _marqueeActive = false;
-        }
-        MarqueeRect.Visibility = Visibility.Collapsed;
-        _marqueeStart = default;
-        _marqueeBase = new HashSet<object>();
-    }
+    private void InitMarquee() =>
+        _marquee = new MarqueeSelection(ResultsView, ResultsCard, MarqueeCanvas, MarqueeRect);
 
     // ------------------------------------------------------------- 下载 (M2) --
 
@@ -335,5 +209,76 @@ public sealed partial class MainPage : Page
 
         ViewModel.AppendLog("[操作] 已请求停止下载…");
         await backend.StopAsync();
+    }
+
+    // ------------------------------------------------- 下载完成徽标 (纯文字) --
+
+    private Storyboard? _doneBadgeAnim;
+
+    private void OnDownloadFinished(int okCount, int failCount)
+    {
+        DownloadDoneText.Text = failCount > 0
+            ? $"下载完成 · 成功 {okCount} 本, 失败 {failCount} 本"
+            : $"下载完成 · 成功 {okCount} 本";
+        DownloadDoneBadge.Background = (Brush)Application.Current.Resources[failCount > 0 ? "DangerLightBrush" : "AccentLightBrush"];
+        DownloadDoneText.Foreground = (Brush)Application.Current.Resources[failCount > 0 ? "DangerBrush" : "AccentTextBrush"];
+
+        ShowDoneBadge();
+    }
+
+    /// <summary>
+    /// 徽标淡入 → 停留 ~2.3s → 淡出收起。只动 Opacity/RenderTransform, 不碰布局属性。
+    /// </summary>
+    private void ShowDoneBadge()
+    {
+        _doneBadgeAnim?.Stop();
+
+        var tt = DownloadDoneBadge.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        DownloadDoneBadge.RenderTransform = tt;
+
+        var sb = new Storyboard();
+
+        var opacity = new DoubleAnimationUsingKeyFrames();
+        Storyboard.SetTarget(opacity, DownloadDoneBadge);
+        Storyboard.SetTargetProperty(opacity, "Opacity");
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 0, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)) });
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2500)) });
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+        {
+            Value = 0,
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2900)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
+        });
+        sb.Children.Add(opacity);
+
+        var rise = new DoubleAnimationUsingKeyFrames();
+        Storyboard.SetTarget(rise, tt);
+        Storyboard.SetTargetProperty(rise, "Y");
+        rise.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 8, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
+        rise.KeyFrames.Add(new EasingDoubleKeyFrame
+        {
+            Value = 0,
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
+        sb.Children.Add(rise);
+
+        var captured = sb;
+        sb.Completed += (_, _) =>
+        {
+            // 快速连发时只认当前这轮动画的收尾, 防止旧 Completed 把新徽标藏掉。
+            if (ReferenceEquals(_doneBadgeAnim, captured))
+            {
+                DownloadDoneBadge.Visibility = Visibility.Collapsed;
+            }
+        };
+
+        _doneBadgeAnim = sb;
+        DownloadDoneBadge.Opacity = 0;
+        DownloadDoneBadge.Visibility = Visibility.Visible;
+        sb.Begin();
     }
 }

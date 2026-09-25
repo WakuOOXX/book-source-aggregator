@@ -80,6 +80,40 @@ public class DownloadsViewModelTests
     }
 
     [Fact]
+    public void OnDeleteAck_WithRowRemovingSubscriber_DefersRemoval()
+    {
+        var vm = new DownloadsViewModel();
+        vm.ApplyList(ListResult());
+        DownloadBookRow? removing = null;
+        vm.RowRemoving += row => removing = row;
+
+        vm.OnDeleteAck("D:/out/诡秘之主.epub");
+
+        // 页面接管: 先发动画钩子, 行保留到 RemoveRow 才真正移除 (供单行滑出动画)。
+        Assert.NotNull(removing);
+        Assert.Equal("诡秘之主", removing!.Name);
+        Assert.Equal(2, vm.Files.Count);
+
+        vm.RemoveRow(removing);
+        Assert.Single(vm.Files);
+        Assert.Equal("大王饶命", vm.Files[0].Name);
+    }
+
+    [Fact]
+    public void ApplyList_RaisesListApplied()
+    {
+        var vm = new DownloadsViewModel();
+        var applied = 0;
+        vm.ListApplied += () => applied++;
+
+        vm.ApplyList(ListResult());
+        Assert.Equal(1, applied);
+
+        vm.ApplyList(ListResult());
+        Assert.Equal(2, applied);
+    }
+
+    [Fact]
     public void OnBackendError_UnlocksAndShowsReason()
     {
         var vm = new DownloadsViewModel();

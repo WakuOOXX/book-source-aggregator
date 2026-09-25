@@ -42,19 +42,7 @@ public sealed partial class SourcesPage : Page
         }
         else
         {
-            await StartVerifyAsync(deep: false);
-        }
-    }
-
-    private async void DeepVerifyButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel.IsVerifying)
-        {
-            await StopVerifyAsync();
-        }
-        else
-        {
-            await StartVerifyAsync(deep: true);
+            await StartVerifyAsync(deep: ViewModel.DeepVerifyChecked);
         }
     }
 
@@ -87,8 +75,36 @@ public sealed partial class SourcesPage : Page
             return;
         }
 
+        // 先立即给按钮反馈 (变「停止中…」并锁定), 再发后端; vdone 到达后复位。
+        ViewModel.RequestStop();
         ViewModel.AppendLog("[操作] 已请求停止校验…");
         await backend.StopAsync();
+    }
+
+    // ------------------------------------------------------- 清除校验结果 --
+
+    private async void ClearVerify_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.AppendLog("[失败] 后端未运行, 无法清除。");
+            return;
+        }
+
+        if (!await ConfirmDialog.ShowAsync(
+                "清除校验结果",
+                "删除校验产生的数据(有效表/失效表/深度判定), 搜索恢复使用你提供的原始书源文件。\n" +
+                "不影响书源文件本身、登录头和已下载的书; 想恢复统计需重新校验。",
+                "清除",
+                XamlRoot))
+        {
+            return;
+        }
+
+        ViewModel.AppendLog("[操作] 已清除校验结果, 书源恢复为原始全量文件。");
+        await backend.CacheClearAsync();
+        await RefreshSourcesListAsync("清除校验结果后");
     }
 
     // ------------------------------------------------------- 清单操作 --
