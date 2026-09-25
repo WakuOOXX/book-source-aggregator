@@ -120,6 +120,16 @@ public sealed class SourcesViewModel : ObservableObject
     }
     private bool _deepChecked;
 
+    /// <summary>校验并发档位覆盖 (null = 后端默认 384; 设置页配置)。</summary>
+    public int? VerifyWorkers => _settings?.GetOption<int?>(SettingsStore.OptVerifyWorkers, null);
+
+    /// <summary>
+    /// 清单内文件名 = 校验范围 (对齐"移出清单后不再参与校验"的承诺; v1.35 起随
+    /// verify.files 传后端)。清单为空时调用方回退 null = 整目录。
+    /// </summary>
+    public IReadOnlyList<string> CheckedFileNames
+        => SourceFiles.Where(f => f.IsChecked).Select(f => f.Name).ToList();
+
     /// <summary>是否显示进度区 (校验中或已有校验结果都显示)。</summary>
     public bool ShowVerifyingProgress => _isVerifying || VerifyFiles.Count > 0;
 

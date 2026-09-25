@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Specialized;
+using System.Linq;
 using System.Reflection;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -35,6 +36,7 @@ public sealed partial class MainWindow : Window
         TrySetMicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleDrag);
+        ApplyCaptionColors();
 
         // 窗格裁剪: 宽度动画期间把子元素始终裁在窗格内 (Border 不裁子元素, 不裁则文字溢出到内容区),
         // 文字因此可以全程可见, 随宽度动画擦入/擦出。初始按折叠宽度占位, 首次布局后 SizeChanged 校正。
@@ -76,6 +78,51 @@ public sealed partial class MainWindow : Window
         {
             // 不支持 Mica 时保持主题纯色底, 不致命。
         }
+    }
+
+    /// <summary>
+    /// 系统标题栏按钮(最小化/最大化/关闭)系统默认灰几乎看不清 —— 图标改淡蓝
+    /// (CaptionGlyphColor, 随主题), 悬停/按压为主题蓝底白字, 非激活淡灰;
+    /// 主题切换时由 App.ApplyTheme 重新套用。
+    /// Colors.xaml 的颜色键在 ThemeDictionaries 里, 代码取值须按当前主题显式取。
+    /// </summary>
+    public void ApplyCaptionColors()
+    {
+        var themeKey = string.Equals((Content as FrameworkElement)?.ActualTheme.ToString(),
+            "Dark", StringComparison.Ordinal) ? "Dark" : "Light";
+        // 遍历到真正定义 AccentColor 的字典为止 —— XamlControlsResources 也带
+        // ThemeDictionaries 且排在前面, FirstOrDefault 会误选它导致取色失败。
+        Windows.UI.Color glyph = default, hoverBg = default, inactive = default;
+        var resolved = false;
+        foreach (var dict in Application.Current.Resources.MergedDictionaries)
+        {
+            if (!dict.ThemeDictionaries.TryGetValue(themeKey, out var tdObj)
+                || tdObj is not ResourceDictionary td
+                || !td.TryGetValue("CaptionGlyphColor", out var gObj)
+                || gObj is not Windows.UI.Color g)
+            {
+                continue;
+            }
+            glyph = g;
+            hoverBg = td.TryGetValue("AccentColor", out var aObj)
+                      && aObj is Windows.UI.Color ac ? ac : glyph;
+            inactive = td.TryGetValue("TextTertiaryColor", out var t3Obj)
+                       && t3Obj is Windows.UI.Color tc ? tc : glyph;
+            resolved = true;
+            break;
+        }
+        if (!resolved)
+        {
+            return;   // 资源结构变化时静默放弃, 按钮回系统默认灰
+        }
+
+        var tb = this.AppWindow.TitleBar;
+        tb.ButtonForegroundColor = glyph;             // 淡蓝图标
+        tb.ButtonHoverForegroundColor = Microsoft.UI.Colors.White;
+        tb.ButtonHoverBackgroundColor = hoverBg;      // 悬停: 主题蓝底白字
+        tb.ButtonPressedForegroundColor = Microsoft.UI.Colors.White;
+        tb.ButtonPressedBackgroundColor = hoverBg;
+        tb.ButtonInactiveForegroundColor = inactive;
     }
 
     private void OnContentFrameLoaded(object sender, RoutedEventArgs e)

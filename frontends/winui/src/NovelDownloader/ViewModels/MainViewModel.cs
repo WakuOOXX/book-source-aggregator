@@ -313,6 +313,12 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _outDir, value);
     }
 
+    /// <summary>搜索并发档位覆盖 (null = 后端默认 384; 设置页配置)。</summary>
+    public int? SearchWorkers => _settings?.GetOption<int?>(SettingsStore.OptSearchWorkers, null);
+
+    /// <summary>下载并发档位覆盖 (null = 后端默认 10; 设置页配置)。</summary>
+    public int? DownloadWorkers => _settings?.GetOption<int?>(SettingsStore.OptDownloadWorkers, null);
+
     // ------------------------------------------------------------- 计算属性 --
 
     /// <summary>搜索按钮文案: 搜索中变「停止」。</summary>
@@ -364,7 +370,13 @@ public sealed class MainViewModel : ObservableObject
                 _downloadChapterTotal = dlprog.Total;
                 DownloadStatus = $"章节 {dlprog.Done}/{dlprog.Total} · {dlprog.Message}";
                 IsDownloadIndeterminate = dlprog.Total <= 0;
-                DownloadProgress = ComputeDownloadProgress(dlprog.Done, dlprog.Total);
+                // 章节级更新(数千次/本)会让 ProgressBar 自带的平滑动画永远追不上,
+                // 表现为进度条"到后面不走" —— 按整数百分比刷新, 结算时仍定格 100。
+                var p = ComputeDownloadProgress(dlprog.Done, dlprog.Total);
+                if ((int)p != (int)DownloadProgress)
+                {
+                    DownloadProgress = p;
+                }
                 break;
 
             case DownloadOneEvent dlone:

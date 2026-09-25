@@ -212,7 +212,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     public Task SearchAsync(
         string keyword, bool fuzzy = true, bool rel = true,
         string domain = "自动", bool deepOnly = false, string group = "全部",
-        CancellationToken ct = default)
+        int? workers = null, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "search",
@@ -222,6 +222,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["domain"] = domain,
             ["deep_only"] = deepOnly,
             ["group"] = group,
+            ["workers"] = workers,
         }), ct);
 
     /// <summary>stop: 等价旧 stop_all, 后端置当前重操作的 threading.Event。</summary>
@@ -237,12 +238,14 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// files=null 校验清单内全部; 传文件名数组 (如 "xx.json") 只校验所选。
     /// 进度经 vfile/vprog/vdeep/vfile_done/vdone 事件回流。
     /// </summary>
-    public Task VerifyAsync(bool deep = false, IReadOnlyList<string>? files = null, CancellationToken ct = default)
+    public Task VerifyAsync(bool deep = false, IReadOnlyList<string>? files = null,
+        int? workers = null, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "verify",
             ["deep"] = deep,
             ["files"] = files,
+            ["workers"] = workers,
         }), ct);
 
     /// <summary>sources.list: 书源文件清单 (ack 携带 files/checked/dir, 经 EventRouter 投递)。</summary>
@@ -356,6 +359,38 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["host"] = host,
         }), ct);
 
+    // ------------------------------------------ auth.batch (三段式批量) ----
+
+    /// <summary>
+    /// auth.batch.start: 三段式批量自动抓取 (v1.35 接入 core.AuthManager:
+    /// 秒过 → 并行扫 → 登录扫)。目标收集与 loginUrl 映射全在服务端;
+    /// skipConfigured=true 跳过已配 Cookie 站点; k = 并行标签数(2~20)。
+    /// 进度经 pprog/lprog/login_stage/auto_done 事件回流。
+    /// </summary>
+    public Task AuthBatchStartAsync(bool auto = true, int? k = null,
+        bool skipConfigured = false, IReadOnlyList<string>? urls = null,
+        CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "auth.batch.start",
+            ["auto"] = auto,
+            ["k"] = k,
+            ["skip_configured"] = skipConfigured,
+            ["urls"] = urls,
+        }), ct);
+
+    /// <summary>auth.batch.pause: 暂停/继续登录扫 (value=true 暂停, 倒计时冻结)。</summary>
+    public Task AuthBatchPauseAsync(bool value = true, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "auth.batch.pause",
+            ["value"] = value,
+        }), ct);
+
+    /// <summary>auth.batch.stop: 结束批量 (登录扫优雅收尾, 已抓到的保留; auto_done 收尾)。</summary>
+    public Task AuthBatchStopAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "auth.batch.stop" }), ct);
+
     /// <summary>
     /// auth.remove: 移除所选源的登录头配置。
     /// server.py 没有独立的 auth.remove 命令 —— 按 core.auth_manager.apply_to_urls 的
@@ -377,7 +412,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// </summary>
     public Task DownloadAsync(
         IReadOnlyList<Models.HitItem> hits, string mode, string fmt, string outDir,
-        CancellationToken ct = default)
+        int? workers = null, CancellationToken ct = default)
     {
         // 线协议: server._cmd_download 认 "single"/"merge" (内部再 merge→batch),
         // fmt 认 "txt"/"epub"/"auto"。UI 侧是中文文案, 这里统一映射, 兼容旧记忆值。
@@ -388,6 +423,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["mode"] = MapMode(mode),
             ["fmt"] = MapFormat(fmt),
             ["out"] = outDir,
+            ["workers"] = workers,
         }), ct);
     }
 

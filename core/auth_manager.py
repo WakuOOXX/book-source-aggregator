@@ -39,6 +39,14 @@ from core.config import AUTO_IDLE_SECS, AUTO_PARA_SETTLE, AUTO_PARA_TABS
 from core.artifacts import (_url_host, _merge_cookie_str, _host_match,
                             _para_idle, _tab_due, save_auth_state)
 
+# 本模块 emit 的全部 kind (v1.35 起 server 转发):白名单 5 种直通到前端事件契约,
+# 其余 6 种由 server._auth_batch_emit 转译成 log 文本(见 server.py)。
+EMIT_KINDS = frozenset({
+    "log", "pprog", "lprog", "login_stage", "auto_done",          # 直通
+    "stat", "launched", "captured", "error",                      # → log
+    "batch_opening", "batch_done",                                # → log
+})
+
 
 # ------------------------------------------------------------- 纯逻辑函数 ----
 

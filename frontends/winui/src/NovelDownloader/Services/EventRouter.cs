@@ -406,7 +406,108 @@ public sealed class EventRouter : IDisposable
             });
         }
 
+        if (env.Cmd == "sources.add")
+        {
+            // added/copied/skipped(校验产物被拒) → 即时日志, 不再只靠列表刷新兜底。
+            var added = ExtraStringArray(env, "added");
+            var skipped = ExtraStringArray(env, "skipped");
+            return new ActionOp(() =>
+            {
+                var svm = SourcesVm();
+                if (svm is null)
+                {
+                    return;
+                }
+                if (added is { Count: > 0 })
+                {
+                    svm.AppendLog($"已加入清单: {string.Join("、", added)}");
+                }
+                if (skipped is { Count: > 0 })
+                {
+                    svm.AppendLog($"[注意] 跳过校验产物(不能当书源输入): {string.Join("、", skipped)}");
+                }
+            });
+        }
+
+        if (env.Cmd == "sources.remove")
+        {
+            var note = ExtraString(env, "note");
+            var removed = ExtraString(env, "removed");
+            return new ActionOp(() =>
+            {
+                var svm = SourcesVm();
+                if (svm is null)
+                {
+                    return;
+                }
+                svm.AppendLog($"已移出清单: {removed}" + (note is null ? "" : $"({note})"));
+            });
+        }
+
+        if (env.Cmd == "auth.batch.start")
+        {
+            return new ActionOp(() =>
+                AuthVm()?.ApplyBatchStartAck(
+                    ExtraInt(env, "hosts") ?? 0,
+                    ExtraInt(env, "skipped") ?? 0,
+                    ExtraInt(env, "n_all") ?? 0,
+                    ExtraInt(env, "k") ?? 0));
+        }
+
+        if (env.Cmd == "auth.batch.pause")
+        {
+            return new ActionOp(() =>
+                AuthVm()?.OnBatchPauseAck(ExtraBool(env, "paused") ?? false));
+        }
+
         return NullOp;
+    }
+
+    /// <summary>ack 顶层扩展字段里的整数; 缺失/非数字返回 null。</summary>
+    private static int? ExtraInt(BackendEnvelope env, string key)
+    {
+        if (env.Extra is not null
+            && env.Extra.TryGetValue(key, out var el)
+            && el.ValueKind == JsonValueKind.Number)
+        {
+            return el.GetInt32();
+        }
+
+        return null;
+    }
+
+    /// <summary>ack 顶层扩展字段里的布尔; 缺失/非布尔返回 null。</summary>
+    private static bool? ExtraBool(BackendEnvelope env, string key)
+    {
+        if (env.Extra is not null
+            && env.Extra.TryGetValue(key, out var el)
+            && el.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            return el.GetBoolean();
+        }
+
+        return null;
+    }
+
+    /// <summary>ack 顶层扩展字段里的字符串数组; 缺失/非数组返回 null。</summary>
+    private static IReadOnlyList<string>? ExtraStringArray(BackendEnvelope env, string key)
+    {
+        if (env.Extra is not null
+            && env.Extra.TryGetValue(key, out var el)
+            && el.ValueKind == JsonValueKind.Array)
+        {
+            var list = new List<string>();
+            foreach (var item in el.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    list.Add(item.GetString() ?? "");
+                }
+            }
+            return list;
+        }
+
+        return null;
     }
 
     private static readonly ThrottleOp NullOp = new ActionOp(() => { });
@@ -566,6 +667,35 @@ public sealed class EventRouter : IDisposable
                         svm.ApplyEvent(op.Event);
                     }
 
+                    idx++;
+                    continue;
+                }
+
+                case EventOp op when op.Event is ParaProgressEvent pp:
+                {
+                    avm?.ApplyParaProgress(pp.Done, pp.Total, pp.K);
+                    idx++;
+                    continue;
+                }
+
+                case EventOp op when op.Event is LoginStageEvent ls:
+                {
+                    avm?.EnterLoginStage(ls.Instant, ls.Para, ls.Left, ls.K);
+                    idx++;
+                    continue;
+                }
+
+                case EventOp op when op.Event is LoginProgressEvent lp:
+                {
+                    avm?.ApplyLoginProgress(lp.Done, lp.Total, lp.K, lp.Got,
+                        lp.Skip, lp.CurHost, lp.Idle);
+                    idx++;
+                    continue;
+                }
+
+                case EventOp op when op.Event is AutoDoneEvent done:
+                {
+                    avm?.ApplyAutoDone(done);
                     idx++;
                     continue;
                 }

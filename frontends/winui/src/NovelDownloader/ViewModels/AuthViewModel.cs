@@ -99,6 +99,13 @@ public sealed class AuthViewModel : ObservableObject
     public event Action? FilterChanging;
     public event Action? FilterChanged;
 
+    /// <summary>auth.batch.start ack (hosts/skipped/n_all)。hosts=0 且勾了跳过 →
+    /// 页面弹旧版"忽略跳过、全部重抓?"询问。UI 线程触发。</summary>
+    public event Action<int, int, int>? BatchStartAck;
+
+    /// <summary>三段式批量收尾 (auto_done 到达; 页面借此刷新登录头列表)。UI 线程触发。</summary>
+    public event Action? BatchFinished;
+
     // ------------------------------------------------------------- 可绑定态 --
 
     /// <summary>过滤关键字 (名称/URL 子串, 不区分大小写)。</summary>
@@ -184,6 +191,9 @@ public sealed class AuthViewModel : ObservableObject
 
     /// <summary>批量模式: 自动 / 手动逐站。</summary>
     public bool IsBatchAuto => _batchAuto;
+
+    /// <summary>批量是否处于暂停 (暂停/继续按钮状态)。</summary>
+    public bool IsBatchPaused => _batchPaused;
 
     /// <summary>阶段文字: 待命 / 手动逐站 / 并行扫 / 并行登录扫。</summary>
     public string BatchStageText => _batchStage switch
@@ -825,7 +835,61 @@ public sealed class AuthViewModel : ObservableObject
         }
     }
 
-    /// <summary>pprog 事件 (后端补齐三段式后挂载; 当前批量以两段式近似, 不经此路径)。</summary>
+    // ------------------------------------------- auth.batch 三段式 (v1.35) --
+    // 后端 core.AuthManager 驱动, 前端只落状态; 自动批量不再走两段式串行近似。
+
+    /// <summary>auth.batch.start ack: hosts>0 落位批量态; hosts=0 只上报页面
+    /// (勾了「跳过已配站」且全空时由页面弹旧版确认框)。</summary>
+    public void ApplyBatchStartAck(int hosts, int skipped, int nAll, int k)
+    {
+        if (hosts > 0)
+        {
+            BeginServerBatch(hosts, skipped, nAll, k);
+        }
+        BatchStartAck?.Invoke(hosts, skipped, nAll);
+    }
+
+    /// <summary>三段式批量启动: 后端 AuthManager 驱动, 前端只落可绑定状态。</summary>
+    public void BeginServerBatch(int hosts, int skipped, int nAll, int k)
+    {
+        _batchActive = true;
+        _batchAuto = true;
+        _batchPaused = false;
+        _batchStage = "para";
+        _paraDone = 0;
+        _paraTotal = hosts;
+        ParaTabs = k;
+        OnBatchStateChanged();
+        AppendLog($"[开始] 批量抓取(三段式·后端驱动): {hosts}/{nAll} 个站点"
+                  + (skipped > 0 ? $"(跳过已配 {skipped})" : "") + $" · 并行标签 {k}");
+    }
+
+    /// <summary>auto_done: 批量收尾 (与「结束批量」按钮双路径收尾, 幂等)。</summary>
+    public void ApplyAutoDone(AutoDoneEvent e)
+    {
+        if (!_batchActive)
+        {
+            return;
+        }
+        var s = e.Summary;
+        var summary = s.Stopped
+            ? $"批量已结束(手动停止): 秒过 {s.Instant} · 并行扫抓到 {s.Para} · 登录扫抓到 {s.LoginGot}/{s.Login}。"
+            : $"全自动完成: 秒过 {s.Instant} · 并行扫抓到 {s.Para} · 登录扫抓到 {s.LoginGot}/{s.Login}。";
+        FinishBatch(summary);
+        BatchFinished?.Invoke();
+    }
+
+    /// <summary>auth.batch.pause ack: 与后端实际状态同步 (页面已乐观翻转, 此处校正)。</summary>
+    public void OnBatchPauseAck(bool paused)
+    {
+        if (!_batchActive || paused == _batchPaused)
+        {
+            return;
+        }
+        TogglePause();
+    }
+
+    /// <summary>pprog 事件 (并行扫进度; v1.35 起后端 AuthManager 实发)。</summary>
     public void ApplyParaProgress(int done, int total, int k)
     {
         _paraDone = done;

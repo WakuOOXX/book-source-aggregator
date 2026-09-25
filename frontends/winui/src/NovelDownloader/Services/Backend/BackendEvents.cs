@@ -45,13 +45,7 @@ public sealed record HitDto
     [JsonPropertyName("last_chapter")] public string LastChapter { get; init; } = "";
     [JsonPropertyName("intro")] public string Intro { get; init; } = "";
 
-    /// <summary>
-    /// 是否被封源 (深度判定表里试搜未通过)。
-    /// 注意: 截至 M1, server.py 的 hit payload **不含** blocked 字段
-    /// (blocked 由 Python 侧 engine.deep_search_ok 才能判定, 见 cli._hit_blocked),
-    /// 因此该字段缺省 false —— 卡片右侧 InfoBadge 在 M1 恒不显示。
-    /// 待后端在 hit payload 里补 "blocked" (或前端自带深度表) 后自动生效, 无需改 XAML。
-    /// </summary>
+    /// <summary>是否被封源 (深度判定表里试搜未通过)。v1.35 起后端 hit 投影补发该字段。</summary>
     [JsonPropertyName("blocked")] public bool Blocked { get; init; }
 
     /// <summary>完整书源对象 (原样透传)。</summary>
@@ -154,6 +148,30 @@ public sealed record DownloadCancelEvent(
 
 /// <summary>dlerr —— 业务级错误 (区别于协议级 error)。</summary>
 public sealed record DownloadErrorEvent(string Message) : BackendEvent("dlerr");
+
+// ------ auth.batch 三段式批量事件 (v1.35, 经 server 转发 core.AuthManager) ------
+
+/// <summary>pprog — 并行扫进度 (秒过/并行扫阶段)。</summary>
+public sealed record ParaProgressEvent(int Done, int Total, int K) : BackendEvent("pprog");
+
+/// <summary>login_stage — 并行扫完成, 剩余站进入并行登录扫。</summary>
+public sealed record LoginStageEvent(int Instant, int Para, int Left, int K)
+    : BackendEvent("login_stage");
+
+/// <summary>lprog — 并行登录扫进度 (1s 节流; 暂停时停发)。</summary>
+public sealed record LoginProgressEvent(int Done, int Total, int K, int Got, int Skip,
+    string CurHost, int Idle) : BackendEvent("lprog");
+
+/// <summary>auto_done 的汇总字段。</summary>
+public sealed record AutoDoneDto(
+    [property: JsonPropertyName("n_instant")] int Instant,
+    [property: JsonPropertyName("n_para")] int Para,
+    [property: JsonPropertyName("n_login")] int Login,
+    [property: JsonPropertyName("n_login_got")] int LoginGot,
+    [property: JsonPropertyName("stopped")] bool Stopped);
+
+/// <summary>auto_done — 批量抓取收尾汇总 (自然完成或手动停止)。</summary>
+public sealed record AutoDoneEvent(AutoDoneDto Summary) : BackendEvent("auto_done");
 
 // ---------------------------------- 线协议解析 ----------------------------------
 
@@ -448,6 +466,13 @@ public static class BackendEventParser
             AtString(p, 0), AtString(p, 1), ParseOkList(p[2]), ParseFailList(p[3])),
         "dlcancel" => new DownloadCancelEvent(ParseOkList(p[0]), ParseFailList(p[1])),
         "dlerr" => new DownloadErrorEvent(p.GetString() ?? ""),
+        "pprog" => new ParaProgressEvent(AtInt(p, 0), AtInt(p, 1), AtInt(p, 2)),
+        "login_stage" => new LoginStageEvent(
+            AtInt(p, 0), AtInt(p, 1), AtInt(p, 2), AtInt(p, 3)),
+        "lprog" => new LoginProgressEvent(
+            AtInt(p, 0), AtInt(p, 1), AtInt(p, 2), AtInt(p, 3),
+            AtInt(p, 4), AtString(p, 5), AtInt(p, 6)),
+        "auto_done" => new AutoDoneEvent(Deserialize<AutoDoneDto>(p)),
         _ => throw new NotSupportedException($"未知事件 kind: {kind}"),
     };
 

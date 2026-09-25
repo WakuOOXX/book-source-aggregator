@@ -55,6 +55,7 @@
             <!-- 行/选中/其它 -->
             <Color x:Key="AltRowColor">#f2f6fb</Color>
             <Color x:Key="SelectedRowColor">#e6f1fa</Color>
+            <Color x:Key="CaptionGlyphColor">#86B9EA</Color>
             <Color x:Key="RubberBandColor">#0067c0</Color>
             <Color x:Key="RubberBandFillColor">#4D0067C0</Color>
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
@@ -94,6 +95,7 @@
 
             <Color x:Key="AltRowColor">#252a2f</Color>
             <Color x:Key="SelectedRowColor">#1a3a52</Color>
+            <Color x:Key="CaptionGlyphColor">#9CC7F0</Color>
             <Color x:Key="RubberBandColor">#4c9fe0</Color>
             <Color x:Key="RubberBandFillColor">#4D4C9FE0</Color>
             <Color x:Key="ScrollThumbColor">#5a5a5a</Color>
@@ -133,6 +135,7 @@
 
             <Color x:Key="AltRowColor">#f2f6fb</Color>
             <Color x:Key="SelectedRowColor">#e6f1fa</Color>
+            <Color x:Key="CaptionGlyphColor">#86B9EA</Color>
             <Color x:Key="RubberBandColor">#0067c0</Color>
             <Color x:Key="RubberBandFillColor">#4D0067C0</Color>
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>

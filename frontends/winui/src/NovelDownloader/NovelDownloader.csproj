@@ -18,7 +18,7 @@
     <LangVersion>latest</LangVersion>
 
     <!-- 版本号与 server.py 的 VERSION 同步 (需求 12): 改版本必须两处一起改。 -->
-    <Version>1.40.0</Version>
+    <Version>1.41.0</Version>
     <AssemblyVersion>1.37.0.0</AssemblyVersion>
     <FileVersion>1.37.0.0</FileVersion>
 

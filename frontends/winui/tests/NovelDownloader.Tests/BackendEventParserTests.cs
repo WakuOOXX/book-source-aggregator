@@ -88,6 +88,51 @@ public class BackendEventParserTests
     }
 
     [Fact]
+    public void ParseLine_Hit_ReadsBlockedFlag()
+    {
+        const string line = """
+        {"type":"event","kind":"hit","payload":{"source":{"bookSourceName":"源A"},"name":"某某书","book_url":"https://a/b","blocked":true}}
+        """;
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var hit = Assert.IsType<HitEvent>(ev);
+        Assert.True(hit.Hit.Blocked);
+    }
+
+    [Fact]
+    public void ParseLine_AuthBatchEvents_MapPayloadsInOrder()
+    {
+        var pp = BackendEventParser.ParseLine(
+            """{"type":"event","kind":"pprog","payload":[3,12,8]}""", out _);
+        var para = Assert.IsType<ParaProgressEvent>(pp);
+        Assert.Equal((3, 12, 8), (para.Done, para.Total, para.K));
+
+        var ls = BackendEventParser.ParseLine(
+            """{"type":"event","kind":"login_stage","payload":[5,9,10,8]}""", out _);
+        var stage = Assert.IsType<LoginStageEvent>(ls);
+        Assert.Equal((5, 9, 10, 8),
+            (stage.Instant, stage.Para, stage.Left, stage.K));
+
+        var lp = BackendEventParser.ParseLine(
+            """{"type":"event","kind":"lprog","payload":[2,10,8,3,1,"xx.com",5]}""", out _);
+        var login = Assert.IsType<LoginProgressEvent>(lp);
+        Assert.Equal((2, 10, 8, 3, 1),
+            (login.Done, login.Total, login.K, login.Got, login.Skip));
+        Assert.Equal("xx.com", login.CurHost);
+        Assert.Equal(5, login.Idle);
+
+        var ad = BackendEventParser.ParseLine(
+            """{"type":"event","kind":"auto_done","payload":{"n_instant":4,"n_para":7,"n_login":9,"n_login_got":6,"stopped":false}}""",
+            out _);
+        var done = Assert.IsType<AutoDoneEvent>(ad);
+        Assert.Equal((4, 7, 9, 6, false),
+            (done.Summary.Instant, done.Summary.Para, done.Summary.Login,
+             done.Summary.LoginGot, done.Summary.Stopped));
+    }
+
+    [Fact]
     public void ParseLine_DownloadDone_ProjectsOkAndFailLists()
     {
         const string line = """

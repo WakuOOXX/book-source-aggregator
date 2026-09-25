@@ -62,7 +62,13 @@ public sealed partial class SourcesPage : Page
         }
 
         ViewModel.BeginVerify(deep);
-        await backend.VerifyAsync(deep: deep);
+
+        // 校验范围 = 清单内文件 (对齐"移出清单后不再参与校验"的承诺);
+        // 清单为空/未定 → null = 整目录(兼容旧行为)。
+        var files = ViewModel.CheckedFileNames;
+        await backend.VerifyAsync(deep: deep,
+            files: files.Count > 0 ? files : null,
+            workers: ViewModel.VerifyWorkers);
 
         // 后续 vfile/vprog/vfile_done/vdeep/vdone 由 EventRouter 驱动 VM 上屏。
     }

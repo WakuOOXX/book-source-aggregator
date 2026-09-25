@@ -94,7 +94,8 @@ public sealed partial class MainPage : Page
             rel: ViewModel.RelatedOnly,
             domain: ViewModel.Domain,
             deepOnly: ViewModel.DeepOnly,
-            group: ViewModel.SourceGroup);
+            group: ViewModel.SourceGroup,
+            workers: ViewModel.SearchWorkers);
 
         // 后续进度/命中/结算全部由 EventRouter 的 hit / sprog / sres 事件驱动。
     }
@@ -196,7 +197,8 @@ public sealed partial class MainPage : Page
             : ViewModel.OutDir;
 
         ViewModel.BeginDownload(selectedHits.Count, mode, fmt);
-        _ = backend.DownloadAsync(selectedHits, mode, fmt, outDir);
+        _ = backend.DownloadAsync(selectedHits, mode, fmt, outDir,
+            workers: ViewModel.DownloadWorkers);
     }
 
     private async System.Threading.Tasks.Task StopDownloadAsync()

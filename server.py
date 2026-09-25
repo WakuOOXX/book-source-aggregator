@@ -63,7 +63,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.40"
+VERSION = "1.41"
 
 # 重操作:同一时刻只允许一个(busy 语义)。
 HEAVY_CMDS = ("search", "verify", "download", "auth.fetch")
@@ -89,6 +89,17 @@ def _project_book(book):
     return book
 
 
+def _clamp_workers(v):
+    """前端并发档位:None/缺省/非法 → None(core 用各自默认);否则 2~512。"""
+    if v is None or v == "":
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return max(2, min(512, n))
+
+
 def _project_payload(kind, payload):
     """事件 payload 的 JSON 投影。除 dlone/dldone 去正文外一律原样。
 
@@ -102,6 +113,12 @@ def _project_payload(kind, payload):
         mode, fmt, ok_list, fail_list = payload
         ok2 = [(_project_book(b), p) for b, p in ok_list]
         return (mode, fmt, ok2, fail_list)
+    if kind == "hit":
+        # 补 blocked 标记:该命中所属源"试搜未通过"(深度判定表有记录且未通过)
+        # → 前端红徽标标红。判定表缺失时为 None,不算 blocked。
+        h = dict(payload)
+        h["blocked"] = engine.deep_search_ok(h.get("source") or {}) is False
+        return h
     return payload
 
 
@@ -226,7 +243,8 @@ class Server:
         self._busy_cmd = ""
         self._stop = None
         self._thread = None
-        self._auth_handle = None            # CDP 抓取浏览器句柄
+        self._auth_handle = None            # CDP 抓取浏览器句柄(单站两段式)
+        self._auth_mgr = None               # 登录头批量三段式状态机(AuthManager)
         self.checked_files = self._load_checked()   # None = 清单未定(用全部)
         self._groups = None                     # 分组名缓存(sources 变更后置 None 重算)
 
@@ -417,7 +435,7 @@ class Server:
         标注;任何一项搬失败 → 已搬项原路移回后回 error(半迁移不留)。
         完成切换后按新目录重新播种并重跑引擎注入(auth/deep 表)。
         """
-        if self._guard_idle("data.setdir"):
+        if self._guard_idle("data.setdir") or self._reject_auth_batch("data.setdir"):
             return
         raw = (msg.get("path") or "").strip()
         if not raw:
@@ -491,13 +509,20 @@ class Server:
         _init_engine(self.source_dir, log=self.emit_log)
 
     # --------------------------------------------------- 清理命令族 ---------
+    def _reject_auth_batch(self, cmd):
+        """批量抓取进行中时拒绝目录/清理/单站抓取类命令(浏览器句柄与路径一致性)。"""
+        if self._auth_mgr is not None:
+            self.error("批量抓取进行中, 请先结束批量再执行该操作", cmd=cmd)
+            return True
+        return False
+
     def _cmd_cache_clear(self, msg):
         """清缓存:只删可再生的校验产物 + 校验记忆,选项回默认。
 
         保留:书源勾选清单、登录头(auth_state.json)、cookie 库、书源文件、
         已下载的书。语义与旧版 app._cache_clear 同口径。
         """
-        if self._guard_idle("cache.clear"):
+        if self._guard_idle("cache.clear") or self._reject_auth_batch("cache.clear"):
             return
         sd = Path(self.source_dir)
         deleted, failed, freed = [], [], 0
@@ -532,7 +557,7 @@ class Server:
 
         清完从 seed/ 重新播种内置书源,应用仍可开箱使用。
         """
-        if self._guard_idle("data.clear"):
+        if self._guard_idle("data.clear") or self._reject_auth_batch("data.clear"):
             return
         from legado import cookie_store
         sd = Path(self.source_dir)
@@ -651,9 +676,11 @@ class Server:
         deep_only = bool(msg.get("deep_only", False))
         group = (msg.get("group") or "全部").strip()
         self._start_heavy("search", lambda stop: self._run_search(
-            key, fuzzy, rel, domain, deep_only, group, stop))
+            key, fuzzy, rel, domain, deep_only, group, stop,
+            workers=_clamp_workers(msg.get("workers"))))
 
-    def _run_search(self, key, fuzzy, rel, domain, deep_only, group, stop):
+    def _run_search(self, key, fuzzy, rel, domain, deep_only, group, stop,
+                    workers=None):
         srcs = _merge_sources(self.source_dir, self._checked(), log=self.emit_log,
                             state_file=self._state_file)
         if group and group != "全部":
@@ -670,7 +697,8 @@ class Server:
             self.emit(("sres", (0, fuzzy, [])))  # 仍需收尾信号给前端解锁
             return
         keep = (lambda h: relevant(h, key, domain)) if rel else None
-        search_run(srcs, key, emit=self.emit, stop=stop, fuzzy=fuzzy, keep=keep)
+        search_run(srcs, key, emit=self.emit, stop=stop, fuzzy=fuzzy, keep=keep,
+                   workers=workers)
 
     def _cmd_verify(self, msg):
         deep = bool(msg.get("deep", False))
@@ -679,9 +707,9 @@ class Server:
             self.error("verify 的 files 必须是数组", cmd="verify")
             return
         self._start_heavy("verify", lambda stop: self._run_verify(
-            deep, files, stop))
+            deep, files, stop, workers=_clamp_workers(msg.get("workers"))))
 
-    def _run_verify(self, deep, files, stop):
+    def _run_verify(self, deep, files, stop, workers=None):
         if files:
             fl = []
             for f in files:
@@ -700,7 +728,12 @@ class Server:
             return
         verify_run(fl, emit=self.emit, stop=stop, deep=deep,
                    reload_files=[fn for fn, _ in fl],
-                   state_file=self._state_file)
+                   state_file=self._state_file, workers=workers)
+        if deep:
+            # 深度校验写了新的 .deep.json → 重载判定表,搜索的 blocked 标记/深度
+            # 过滤立即生效(与启动注入同口径)。
+            core.set_deep(load_deep_tables([fn for fn, _ in fl]))
+            self.emit_log("深度判定表已重载。")
 
     def _cmd_download(self, msg):
         hits = msg.get("hits")
@@ -714,15 +747,16 @@ class Server:
             fmt = "auto"
         out = str(msg.get("out") or _config.DEFAULT_OUT)
         self._start_heavy("download", lambda stop: self._run_download(
-            hits, out, mode, fmt, stop))
+            hits, out, mode, fmt, stop, workers=_clamp_workers(msg.get("workers"))))
 
-    def _run_download(self, hits, out, mode, fmt, stop):
+    def _run_download(self, hits, out, mode, fmt, stop, workers=None):
         try:
             Path(out).mkdir(parents=True, exist_ok=True)
         except Exception as e:
             self.emit(("dlerr", "导出目录创建失败: %s" % e))
             return
-        download_run(hits, out, mode, fmt, emit=self.emit, stop=stop)
+        download_run(hits, out, mode, fmt, emit=self.emit, stop=stop,
+                     workers=workers)
 
     def _cmd_stop(self, msg):
         with self._lock:
@@ -883,11 +917,11 @@ class Server:
 
         {"cmd":"auth.fetch","url":"https://…"}         → 拉起浏览器打开登录页
         {"cmd":"auth.fetch","grab":true,"host":"xx.com"} → 抓取该主机 Cookie 并关浏览器
-        TODO: 批量/并行(三段式)抓取未接入,后续按需把 core.auth_manager 状态机
-        包成独立命令族;当前接口先行,满足单站语义。
         """
         if cdp_cookie is None:
             self.error("cdp_cookie 不可用,无法抓取", cmd="auth.fetch")
+            return
+        if self._reject_auth_batch("auth.fetch"):
             return
         if msg.get("grab"):
             self._start_heavy("auth.fetch", lambda stop: self._run_auth_grab(msg))
@@ -928,6 +962,110 @@ class Server:
         self._auth_handle = None
         self.ack("auth.fetch", phase="captured", host=host,
                  cookie=cookie or "")
+
+    # ------------------------------------------------ 登录头批量三段式 -----
+    # 批量不进 HEAVY_CMDS:三段式是长驻操作(登录扫可能持续几十分钟),锁 busy
+    # 会把搜索/校验/下载全堵死。与 _start_heavy 线程互不干扰;代价是批量期间
+    # 再跑 384 并发搜索/校验会与 K 路浏览器标签叠加站点压力(文档已注明)。
+    _AUTH_BATCH_PASSTHROUGH = ("pprog", "lprog", "login_stage", "auto_done",
+                               "log")
+
+    def _auth_batch_emit(self, ev):
+        """AuthManager 事件 → 协议事件:白名单直通,其余转成 log 文本。
+
+        stat/launched/captured/batch_opening/batch_done/error 不上事件契约
+        (避免扩契约面,且事件形态 error 会与协议级 error 撞名);captured 的
+        payload 是 Cookie 本体,严禁原样进日志,只报长度。
+        """
+        kind, payload = ev
+        if kind in self._AUTH_BATCH_PASSTHROUGH:
+            self.emit(ev)
+            if kind == "auto_done":
+                self._auth_mgr = None     # 状态机收尾(线程内赋值,GIL 安全)
+            return
+        if kind == "error":
+            self.emit(("log", "[失败] %s" % payload))
+        elif kind == "captured":
+            self.emit(("log", "[已抓取] Cookie 已写入登录头(长度 %d)。"
+                       % len(payload or "")))
+        elif kind == "launched":
+            self.emit(("log", payload or "浏览器已打开。"))
+        elif kind == "stat":
+            self.emit(("log", str(payload[0] if isinstance(payload, tuple)
+                                  else payload)))
+        elif kind == "batch_opening":
+            idx, total, host = payload
+            self.emit(("log", "批量 (%d/%d) 打开 %s" % (idx, total, host)))
+        elif kind == "batch_done":
+            self.emit(("log", str(payload)))
+
+    def _cmd_auth_batch_start(self, msg):
+        """批量自动抓取(三段式):秒过 → 并行扫 → 登录扫。
+
+        目标收集在服务端:工作源全集的 bookSourceUrl 按主机去重,可跳过已配
+        Cookie 站点;loginUrl 映射也只有服务端能建(前端拿不到 loginUrl)。
+        """
+        if cdp_cookie is None:
+            self.error("cdp_cookie 不可用,无法批量抓取", cmd="auth.batch.start")
+            return
+        if self._auth_mgr is not None:
+            self.error("已有批量抓取在进行, 先「结束批量」再重新开始",
+                       cmd="auth.batch.start")
+            return
+        if self.busy:
+            self.error("当前正忙(%s), 稍后再启动批量抓取" % self._busy_cmd,
+                       cmd="auth.batch.start")
+            return
+        try:
+            k = int(msg.get("k"))
+        except (TypeError, ValueError):
+            k = _config.AUTO_PARA_TABS
+        k = max(2, min(20, k))
+        skip = bool(msg.get("skip_configured", False))
+        srcs = _merge_sources(self.source_dir, self._checked(),
+                              log=self.emit_log, state_file=self._state_file)
+        # 前端传了 urls(用户勾选的源) → 只抓这些; 否则 = 工作源全集。
+        urls_msg = msg.get("urls")
+        if isinstance(urls_msg, list) and urls_msg:
+            urls = [str(u) for u in urls_msg if u]
+        else:
+            urls = [s["bookSourceUrl"] for s in srcs if s.get("bookSourceUrl")]
+        auth = load_auth_state()
+        targets, skipped, n_all = core_auth.collect_targets(urls, auth, skip)
+        if not targets:
+            self.ack("auth.batch.start", hosts=0, skipped=skipped, n_all=n_all)
+            return
+        mgr = core_auth.AuthManager(auth, self._auth_batch_emit,
+                                    profile_dir=_config.AUTH_PROFILE_DIR)
+        mgr.begin(list(targets), targets, core_auth.build_login_map(srcs),
+                  k, auto=True)
+        self._auth_mgr = mgr
+        mgr.launch()
+        self.emit_log("批量抓取启动:%d/%d 站(跳过已配 %d)· 并行标签 %d。"
+                      % (len(targets), n_all, skipped, k))
+        self.ack("auth.batch.start", hosts=len(targets), skipped=skipped,
+                 n_all=n_all, k=k)
+
+    def _cmd_auth_batch_pause(self, msg):
+        mgr = self._auth_mgr
+        if mgr is None:
+            self.error("当前没有进行中的批量抓取", cmd="auth.batch.pause")
+            return
+        want = bool(msg.get("value", True))
+        if mgr.paused != want:
+            mgr.toggle_pause()
+        self.ack("auth.batch.pause", paused=mgr.paused)
+
+    def _cmd_auth_batch_stop(self, msg):
+        mgr = self._auth_mgr
+        if mgr is None:
+            self.error("当前没有进行中的批量抓取", cmd="auth.batch.stop")
+            return
+        mgr.request_stop()                    # 登录扫:优雅收尾, 已抓到的保留
+        if mgr.stage != "login":
+            mgr.active = False                # 秒过/并行扫阶段:立即止损
+            mgr.close_browser()
+        self.ack("auth.batch.stop", stopping=True)
 
 
 # ------------------------------------------------------------- 自检 ----------
