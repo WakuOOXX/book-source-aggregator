@@ -165,6 +165,7 @@ public partial class App : Application
         if ((Application.Current as App)?._window?.Content is FrameworkElement root)
         {
             root.RequestedTheme = theme;
+            (((App)Application.Current)._window as MainWindow)?.ApplyCaptionColors();
         }
     }
 }

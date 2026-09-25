@@ -26,7 +26,7 @@ public sealed class HitItem
     /// </summary>
     public JsonElement Source { get; init; }
 
-    /// <summary>被封源 (深度判定试搜未通过)。M1 后端 hit payload 无该字段, 恒 false。</summary>
+    /// <summary>被封源 (深度判定试搜未通过)。v1.35 起后端 hit 投影补发, 徽标生效。</summary>
     public bool Blocked { get; init; }
 
     /// <summary>是否为同书分组的非首项 (左侧加色条 + 缩进)。</summary>

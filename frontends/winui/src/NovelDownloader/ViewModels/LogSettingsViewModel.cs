@@ -29,12 +29,20 @@ public sealed class LogSettingsViewModel : ObservableObject
     private bool _isBusy;
     private string _busyCmd = "";
 
+    private double? _searchWorkers;
+    private double? _verifyWorkers;
+    private double? _downloadWorkers;
+
     public LogSettingsViewModel(SettingsStore? store = null)
     {
         _store = store;
         _theme = store?.Theme ?? ThemeMode.System;
         _dataDir = store?.DataDir ?? "";
         _appVersion = ResolveAppVersion();
+        // 并发档位: null = NumberBox 留空 = 后端默认。
+        _searchWorkers = store?.GetOption<int?>(SettingsStore.OptSearchWorkers, null);
+        _verifyWorkers = store?.GetOption<int?>(SettingsStore.OptVerifyWorkers, null);
+        _downloadWorkers = store?.GetOption<int?>(SettingsStore.OptDownloadWorkers, null);
     }
 
     // ------------------------------------------------------------- 可绑定态 --
@@ -144,6 +152,33 @@ public sealed class LogSettingsViewModel : ObservableObject
 
     /// <summary>把 data.setdir 成功结果持久化到本地 settings.json (页面 ack 回调里调)。</summary>
     public void SaveDataDir(string? dataDir) => _store?.SetDataDir(dataDir);
+
+    // ------------------------------------------------------------- 并发档位 --
+    // NumberBox.Value 是 double?, 空框 = null = 后端默认; 落盘转 int。
+
+    private void SaveWorkers(string key, double? v) =>
+        _store?.SetOption(key, v is > 1 ? (int)double.Round(v.Value) : null);
+
+    /// <summary>搜索并发 (NumberBox 绑定; 留空 = 后端默认 384)。</summary>
+    public double? SearchWorkers
+    {
+        get => _searchWorkers;
+        set { if (SetProperty(ref _searchWorkers, value)) SaveWorkers(SettingsStore.OptSearchWorkers, value); }
+    }
+
+    /// <summary>校验并发 (NumberBox 绑定; 留空 = 后端默认 384)。</summary>
+    public double? VerifyWorkers
+    {
+        get => _verifyWorkers;
+        set { if (SetProperty(ref _verifyWorkers, value)) SaveWorkers(SettingsStore.OptVerifyWorkers, value); }
+    }
+
+    /// <summary>下载并发 (NumberBox 绑定; 留空 = 后端默认 10)。</summary>
+    public double? DownloadWorkers
+    {
+        get => _downloadWorkers;
+        set { if (SetProperty(ref _downloadWorkers, value)) SaveWorkers(SettingsStore.OptDownloadWorkers, value); }
+    }
 
     /// <summary>hello 到达: 关于区刷新后端版本 / JS 引擎状态, 数据区刷新目录。</summary>
     public void ApplyHello(BackendHello hello)

@@ -43,7 +43,7 @@ def export_one(book, out, fmt, batch, emit=None):
         return _do("txt")
 
 
-def try_one(h, prog, out, fmt, batch, *, emit, stop):
+def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None):
     """探测并下载一本书。返回 (book, path) 或抛异常。被封源直接抛 RuntimeError。
 
     探测(目录)阶段限时:单请求 6s、总 15s——半死源快速失败,
@@ -66,7 +66,7 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop):
     if not toc:
         raise RuntimeError("目录为空(书源被封或需登录)")
     book = engine.load_book(h, toc=toc, on_progress=prog, stop=stop,
-                            workers=DOWNLOAD_WORKERS)
+                            workers=workers or DOWNLOAD_WORKERS)
     if stop.is_set():
         raise RuntimeError("已取消")
     if book["ok"] == 0:
@@ -78,22 +78,25 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop):
 
 
 # ------------------------------------------------------------- 下载主循环 ---
-def download_run(hits, out, mode, fmt, *, emit, stop, hit_idx=None):
+def download_run(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
+                 workers=None):
     """逐本下载循环(前台编排入口,工作线程中调用)。
 
     hit_idx:hits 各元素在 UI self.hits 中的真实下标(用于标红失败行)。
+    workers:章节抓取并发(None = core.config.DOWNLOAD_WORKERS 默认)。
     任何异常都必须可见(pythonw 下 stderr 不可见,否则表现为"永远停在
     准备下载"),经 dlerr 事件上报。
     """
     try:
         _download_inner(hits, out, mode, fmt, emit=emit, stop=stop,
-                        hit_idx=hit_idx)
+                        hit_idx=hit_idx, workers=workers)
     except Exception:
         emit(("log", "[失败] 下载线程异常: %s" % traceback.format_exc()[-500:]))
         emit(("dlerr", "下载线程异常,已终止: %s" % traceback.format_exc()[-200:]))
 
 
-def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None):
+def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
+                    workers=None):
     n = len(hits)
     hit_idx = hit_idx or list(range(n))
 
@@ -109,7 +112,7 @@ def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None):
                          "探测目录(超时 6s,失败自动换源)…")))
         try:
             book, path = try_one(h, prog, out, fmt, batch=(mode == "batch"),
-                                 emit=emit, stop=stop)
+                                 emit=emit, stop=stop, workers=workers)
         except Exception as e:
             emit(("log", "[失败] 跳过[%s]《%s》: %s" % (srcname, h["name"], e)))
             fail_list.append((hit_idx[bi], h["name"], srcname, str(e)))

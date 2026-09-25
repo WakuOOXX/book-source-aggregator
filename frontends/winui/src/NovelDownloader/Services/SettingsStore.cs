@@ -120,11 +120,16 @@ public sealed class SettingsStore
     public const string OptDomain = "domain";           // 搜索域
     public const string OptFormat = "fmt";              // 导出格式
     public const string OptMode = "mode";               // 下载模式
+    public const string OptSearchWorkers = "search_workers";    // 搜索并发(null=默认)
+    public const string OptVerifyWorkers = "verify_workers";    // 校验并发(null=默认)
+    public const string OptDownloadWorkers = "download_workers"; // 下载并发(null=默认)
 
     private static readonly string[] KnownBoolKeys =
         { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify };
     private static readonly string[] KnownStringKeys =
         { OptDomain, OptFormat, OptMode };
+    private static readonly string[] KnownIntKeys =
+        { OptSearchWorkers, OptVerifyWorkers, OptDownloadWorkers };
 
     private readonly Dictionary<string, object?> _options = new();
 
@@ -190,13 +195,21 @@ public sealed class SettingsStore
                     }
                 }
 
-                foreach (var key in KnownStringKeys)
+            foreach (var key in KnownStringKeys)
+            {
+                if (root.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.String)
                 {
-                    if (opts.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.String)
-                    {
-                        _options[key] = el.GetString();
-                    }
+                    _options[key] = el.GetString();
                 }
+            }
+
+            foreach (var key in KnownIntKeys)
+            {
+                if (root.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number)
+                {
+                    _options[key] = el.GetInt32();
+                }
+            }
             }
         }
         catch

@@ -3,6 +3,7 @@
     x:Class="NovelDownloader.Views.LogSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
@@ -214,6 +215,61 @@
                                     IsEnabled="{Binding CanEdit}"
                                     AutomationProperties.Name="清除数据"
                                     Click="ClearDataButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 高级: 并发档位 ============ -->
+                <Border Background="{ThemeResource CardBrush}"
+                        BorderBrush="{ThemeResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{ThemeResource CardCornerRadius}"
+                        Padding="{ThemeResource CardPadding}">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE9D5;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                            <TextBlock Text="并发档位"
+                                       VerticalAlignment="Center"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="同时向站点发出的请求数上限。留空 = 默认(搜索/校验 384, 下载 10)。并发越大越快, 也越容易触发站点限流; 被大量封源时可先调小。"
+                                   TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="搜索并发"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextTertiaryBrush}" />
+                                <muxc:NumberBox Value="{Binding SearchWorkers, Mode=TwoWay}"
+                                                Minimum="2" Maximum="512"
+                                                SpinButtonPlacementMode="Compact"
+                                                SmallChange="16" LargeChange="64"
+                                                MinWidth="110"
+                                                AutomationProperties.Name="搜索并发" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="校验并发"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextTertiaryBrush}" />
+                                <muxc:NumberBox Value="{Binding VerifyWorkers, Mode=TwoWay}"
+                                                Minimum="2" Maximum="512"
+                                                SpinButtonPlacementMode="Compact"
+                                                SmallChange="16" LargeChange="64"
+                                                MinWidth="110"
+                                                AutomationProperties.Name="校验并发" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="下载并发"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextTertiaryBrush}" />
+                                <muxc:NumberBox Value="{Binding DownloadWorkers, Mode=TwoWay}"
+                                                Minimum="2" Maximum="512"
+                                                SpinButtonPlacementMode="Compact"
+                                                SmallChange="2" LargeChange="10"
+                                                MinWidth="110"
+                                                AutomationProperties.Name="下载并发" />
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
                 </Border>

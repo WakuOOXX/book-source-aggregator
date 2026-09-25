@@ -37,7 +37,12 @@ public sealed partial class AuthPage : Page
         ViewModel.FilterChanged += OnFilterChanged;
         ViewModel.ListRefreshed += OnListRefreshed;
         ViewModel.FetchAck += OnFetchAck;
+        ViewModel.BatchStartAck += OnBatchStartAck;
+        ViewModel.BatchFinished += OnBatchFinished;
     }
+
+    /// <summary>最近一次批量启动是否勾了「跳过已配站」(全空时询问忽略跳过用)。</summary>
+    private bool _lastBatchSkip;
 
     private BackendClient? Backend => App.Backend;
 
@@ -227,6 +232,17 @@ public sealed partial class AuthPage : Page
             ViewModel.AppendLog($"批量: 未选中任何源, 按全部 {urls.Count} 个源按站点去重抓取。");
         }
 
+        // 自动批量走后端三段式 (v1.35): 目标收集/去重/跳过全在服务端做, 前端
+        // 只传原始 URL 集; 勾了「跳过已配站」且全空时由 start ack 触发旧版确认框。
+        if (auto)
+        {
+            _lastBatchSkip = ViewModel.SkipConfigured;
+            await backend.AuthBatchStartAsync(auto: true,
+                k: ViewModel.ParaTabs, skipConfigured: ViewModel.SkipConfigured,
+                urls: urls);
+            return;
+        }
+
         var result = ViewModel.BuildBatchTargets(urls, ViewModel.SkipConfigured);
         if (result.TotalHosts == 0)
         {
@@ -248,6 +264,50 @@ public sealed partial class AuthPage : Page
         ViewModel.BeginBatch(auto, result.Hosts, result.Targets, ViewModel.ParaTabs);
         await LaunchHostAsync(ViewModel.NextSite());
     }
+
+    /// <summary>
+    /// auth.batch.start ack: 正常启动由 ApplyBatchStartAck 落位; 这里只处理
+    /// "勾了跳过已配站且全空" → 弹旧版 v1.6.6 语义确认框 (要忽略跳过、全部重抓吗?)。
+    /// </summary>
+    private async void OnBatchStartAck(int hosts, int skipped, int nAll)
+    {
+        if (hosts > 0)
+        {
+            return;   // 已正常启动
+        }
+
+        ViewModel.FinishBatch(
+            nAll == 0
+                ? "批量未开始: 没有可抓取的站点。"
+                : "批量未开始: 选中的站点全都配过 Cookie(勾选了「跳过已配站」)。");
+
+        if (!_lastBatchSkip || nAll == 0)
+        {
+            return;
+        }
+
+        if (!await ConfirmDialog.ShowAsync(
+                "选中的站点全都配过 Cookie",
+                "「跳过已配站」把它们全部跳过了。要忽略跳过、全部重抓一遍吗?",
+                "全部重抓",
+                XamlRoot))
+        {
+            return;
+        }
+
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+        _lastBatchSkip = false;
+        await backend.AuthBatchStartAsync(auto: true, k: ViewModel.ParaTabs,
+            skipConfigured: false);
+    }
+
+    /// <summary>批量收尾 (auto_done): 刷新登录头列表状态点。</summary>
+    private async void OnBatchFinished()
+        => await RefreshAuthListAsync("批量完成");
 
     /// <summary>打开下一站的抓取浏览器 (auth.fetch 两段式第一步)。</summary>
     private async System.Threading.Tasks.Task LaunchHostAsync(string? host)
@@ -300,11 +360,33 @@ public sealed partial class AuthPage : Page
         }
     }
 
-    private void PauseButton_Click(object sender, RoutedEventArgs e)
-        => ViewModel.TogglePause();
+    private async void PauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.TogglePause();   // 立即反馈
+        var backend = Backend;
+        if (backend is not null && backend.IsRunning
+            && ViewModel.IsBatchRunning && ViewModel.IsBatchAuto)
+        {
+            // 三段式: 后端冻结并行登录扫全部倒计时 (暂停时长顺延)。
+            await backend.AuthBatchPauseAsync(value: ViewModel.IsBatchPaused);
+        }
+    }
 
-    private void StopBatch_Click(object sender, RoutedEventArgs e)
-        => ViewModel.StopBatch();
+    private async void StopBatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.IsBatchRunning && ViewModel.IsBatchAuto)
+        {
+            // 三段式: 交后端收尾 (登录扫优雅停止, 已抓到的保留), auto_done 事件结算。
+            ViewModel.AppendLog("[操作] 已请求结束批量…");
+            var backend = Backend;
+            if (backend is not null && backend.IsRunning)
+            {
+                await backend.AuthBatchStopAsync();
+                return;
+            }
+        }
+        ViewModel.StopBatch();
+    }
 
     /// <summary>
     /// VM.FetchAck → 批量推进驱动: captured 保存该站全部源并推下一站;
