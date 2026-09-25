@@ -42,7 +42,8 @@ def _discover_files(source_dir):
 
 def _init_engine(source_dir):
     """启动注入:登录头 + 深度判定表(对应 App.__init__/_load_deep_tables 路径逻辑)。"""
-    _config.SOURCE_DIR = Path(source_dir)          # CLI 可用 --dir 指向其他书源目录
+    if source_dir:
+        _config.SOURCE_DIR = Path(source_dir)      # CLI 可用 --dir 指向其他书源目录; 缺省用 core 的 shuyuan/
     auth = load_auth_state()
     core.set_auth(auth)
     fns = [p.name for p in _discover_files(_config.SOURCE_DIR)]
@@ -118,7 +119,7 @@ def report(ev, _state={"line": False}):
     elif kind == "hit":
         pass                                    # 结束后统一打命中表(sres)
     elif kind == "sres":
-        n_hits, fuzzy = p
+        n_hits, fuzzy = p[0], p[1]              # 第 3 元素为 UI 重排键序列, CLI 不用
         print("\r搜索结束:命中 %d 本%s" % (n_hits, "" if fuzzy else "(精确模式)"))
     elif kind == "dlbook":
         bi, n, name, src, msg = p

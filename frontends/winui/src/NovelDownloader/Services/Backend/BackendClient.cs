@@ -379,27 +379,41 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
         IReadOnlyList<Models.HitItem> hits, string mode, string fmt, string outDir,
         CancellationToken ct = default)
     {
-        var hitsPayload = hits.Select(h => new Dictionary<string, object?>
-        {
-            ["name"] = h.Name,
-            ["author"] = h.Author,
-            ["kind"] = h.Kind,
-            ["book_url"] = h.BookUrl,
-            ["last_chapter"] = h.LastChapter,
-            ["source"] = new Dictionary<string, string> { ["bookSourceName"] = h.SourceName },
-        }).ToList();
-
         // 线协议: server._cmd_download 认 "single"/"merge" (内部再 merge→batch),
         // fmt 认 "txt"/"epub"/"auto"。UI 侧是中文文案, 这里统一映射, 兼容旧记忆值。
         return SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "download",
-            ["hits"] = hitsPayload,
+            ["hits"] = BuildDownloadHits(hits),
             ["mode"] = MapMode(mode),
             ["fmt"] = MapFormat(fmt),
             ["out"] = outDir,
         }), ct);
     }
+
+    /// <summary>
+    /// 选中行 → download 线协议 hits。source 必须**原样回传** hit 事件带来的完整
+    /// 书源对象 (含 ruleToc/ruleContent/bookSourceUrl 等) —— 后端不做按名回填,
+    /// 规则缺失时每本书都会在 fetch_toc 秒挂 "缺少 ruleToc.chapterList"。
+    /// (v1.35 前只回传 bookSourceName, 18 本命中全部秒失败的根因。)
+    /// </summary>
+    public static List<Dictionary<string, object?>> BuildDownloadHits(
+        IEnumerable<Models.HitItem> hits)
+        => hits.Select(h =>
+        {
+            object? source = h.Source.ValueKind == JsonValueKind.Object
+                ? h.Source
+                : new Dictionary<string, string> { ["bookSourceName"] = h.SourceName };
+            return new Dictionary<string, object?>
+            {
+                ["name"] = h.Name,
+                ["author"] = h.Author,
+                ["kind"] = h.Kind,
+                ["book_url"] = h.BookUrl,
+                ["last_chapter"] = h.LastChapter,
+                ["source"] = source,
+            };
+        }).ToList();
 
     /// <summary>UI 下载模式 → server 线协议: 全部下载/合并/merge → "merge", 其余 (含旧值"单一") → "single"。</summary>
     public static string MapMode(string? mode)

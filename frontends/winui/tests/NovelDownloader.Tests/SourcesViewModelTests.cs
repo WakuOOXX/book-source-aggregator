@@ -1,3 +1,4 @@
+using System.Text.Json;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
@@ -64,6 +65,67 @@ public class SourcesViewModelTests
         vm.FinishListLoad();
 
         Assert.True(vm.IsListLoaded);
+    }
+
+    // ------------------------------------------------- 校验产物摘要 (v1.38) --
+
+    [Fact]
+    public void ApplySourcesList_WithVerifySummary_ShowsDoneStateDetailAndStale()
+    {
+        var vm = new SourcesViewModel();
+        var summary = JsonSerializer.Deserialize<JsonElement>(
+            """{"good":1,"total":10,"failed":9,"reasons":{"connect":5,"http_403":4},"stale":true}""");
+
+        vm.ApplySourcesList(new SourcesListResult
+        {
+            Files = new[] { new SourceFileDto("a.json", true, true, summary) },
+            Checked = new[] { "a.json" },
+            Dir = "D:\\s",
+        });
+
+        var f = vm.SourceFiles[0];
+        Assert.Equal(VerifyState.Done, f.State);
+        Assert.Equal("有效 1 · 失效 9 · 已过期", f.StatusText);
+        Assert.True(f.Stale);
+        Assert.NotNull(f.DetailText);
+        Assert.Contains("失效原因: 连不上 5 · http_403 4", f.DetailText);
+    }
+
+    [Fact]
+    public void ApplySourcesList_WithoutSummary_StaysIdle()
+    {
+        var vm = new SourcesViewModel();
+
+        vm.ApplySourcesList(new SourcesListResult
+        {
+            Files = new[] { new SourceFileDto("a.json", true, true) },
+            Checked = new[] { "a.json" },
+            Dir = "D:\\s",
+        });
+
+        Assert.Equal(VerifyState.Idle, vm.SourceFiles[0].State);
+        Assert.Equal("未校验", vm.SourceFiles[0].StatusText);
+        Assert.Null(vm.SourceFiles[0].DetailText);
+    }
+
+    [Fact]
+    public void ApplySourcesList_WithDeepSummary_DetailContainsLevels()
+    {
+        var vm = new SourcesViewModel();
+        var summary = JsonSerializer.Deserialize<JsonElement>(
+            """{"good":50,"failed":30,"total":80,"deep":{"search_ok":40,"search_no_result":5,"content_ok":30,"content_fail":6}}""");
+
+        vm.ApplySourcesList(new SourcesListResult
+        {
+            Files = new[] { new SourceFileDto("a.json", true, true, summary) },
+            Checked = new[] { "a.json" },
+            Dir = "D:\\s",
+        });
+
+        var f = vm.SourceFiles[0];
+        Assert.Equal(VerifyState.Done, f.State);
+        Assert.False(f.Stale);
+        Assert.Contains("深度: 可搜 40 · 空转 5 · 正文可用 30 · 正文失效 6", f.DetailText);
     }
 
     // ------------------------------------------------------------ 校验状态机 --

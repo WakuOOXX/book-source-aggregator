@@ -96,6 +96,12 @@
                 <TextBlock Text="{Binding SelectedBadgeText}"
                            VerticalAlignment="Center"
                            Foreground="{ThemeResource TextTertiaryBrush}" />
+                <!-- 选择操作提示内联在徽标旁 (原挂在 ListView 上的悬停气泡已去) -->
+                <TextBlock Text="按住拖动框选 · Ctrl 加选 · Shift 连选 · Esc 清空"
+                           Margin="8,0,0,0"
+                           VerticalAlignment="Center"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextTertiaryBrush}" />
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Spacing="8"
@@ -123,6 +129,7 @@
              通过 ItemContainerStyle 把 ListViewItem 默认内边距归零, 保证两者左起点一致。
              整块包进卡片, 与其余四页的列表容器同一套视觉语言 (表头 CardSoftBrush 当卡内表头)。 -->
         <Border Grid.Row="4"
+                x:Name="ResultsCard"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
@@ -169,18 +176,17 @@
                  命中洪流时每条 Add 都开一个入场动画 → UI 线程被动画合成占满。
                  虚拟化仍由默认 ItemsPanel (VirtualizingStackPanel) 负责, ItemTemplate
                  为 Border>Grid 不破坏回收。 -->
-            <!-- 行区 + 框选覆盖层: ListView 自带 Extended 语义 (Ctrl/Shift/在行上拖动连续选),
-                 空白区按下拖动的「资源管理器式框选」由代码后置在 MarqueeCanvas 上画框,
-                 覆盖层 IsHitTestVisible=False 不吃命中, 只负责显示选框。 -->
-            <Grid Grid.Row="1">
-                <ListView x:Name="ResultsView"
-                          Margin="0"
-                          SelectionMode="Extended"
-                          HorizontalContentAlignment="Stretch"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                          ItemsSource="{Binding Hits}"
-                          ToolTipService.ToolTip="Ctrl 加选 · Shift 连选 · 空白处拖动框选"
-                          SelectionChanged="ResultsView_SelectionChanged">
+            <!-- 行区: ListView 自带 Extended 语义 (Ctrl/Shift/在行上点击选);
+                 按住任意位置(含行上/行外空白)拖动的「桌面式框选」由代码后置在
+                 页面级 MarqueeCanvas 上画框, 行区 Grid 背景透明让行外空白可命中。 -->
+            <Grid Grid.Row="1" Background="Transparent">
+            <ListView x:Name="ResultsView"
+                      Margin="0"
+                      SelectionMode="Extended"
+                      HorizontalContentAlignment="Stretch"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      ItemsSource="{Binding Hits}"
+                      SelectionChanged="ResultsView_SelectionChanged">
                 <ListView.ItemContainerTransitions>
                     <TransitionCollection />
                 </ListView.ItemContainerTransitions>
@@ -230,15 +236,6 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
                 </ListView>
-
-                <Canvas x:Name="MarqueeCanvas" IsHitTestVisible="False">
-                    <Rectangle x:Name="MarqueeRect"
-                               Visibility="Collapsed"
-                               Stroke="{ThemeResource RubberBandBrush}"
-                               StrokeThickness="2"
-                               Fill="{ThemeResource RubberBandFillBrush}"
-                               RadiusX="2" RadiusY="2" />
-                </Canvas>
             </Grid>
 
             <!-- 空结果占位 (仅空闲且无结果时浮在行区中央) -->
@@ -304,6 +301,27 @@
                            Text="{Binding SearchProgress}"
                            VerticalAlignment="Center"
                            Foreground="{ThemeResource TextSecondaryBrush}" />
+                <!-- 下载进度段: ProgressBar 值变化自带平滑动画; 章节总数未知时走不确定模式 -->
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                            Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <muxc:ProgressBar x:Name="DownloadProgressBar"
+                                      Width="240" VerticalAlignment="Center"
+                                      Value="{Binding DownloadProgress}"
+                                      IsIndeterminate="{Binding IsDownloadIndeterminate}" />
+                    <TextBlock Text="{Binding DownloadStatus}"
+                               VerticalAlignment="Center"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                </StackPanel>
+                <!-- 下载完成徽标: 纯文字, 淡入停留后淡出 (动画在代码后置) -->
+                <Border x:Name="DownloadDoneBadge"
+                        CornerRadius="10"
+                        Padding="10,3"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="DownloadDoneText"
+                               FontSize="{ThemeResource FontSizeCaption}" />
+                </Border>
             </StackPanel>
 
             <TextBlock Grid.Column="1"
@@ -314,5 +332,16 @@
                        FontSize="{ThemeResource FontSizeCaption}"
                        Foreground="{ThemeResource TextTertiaryBrush}" />
         </Grid>
+
+        <!-- 桌面式框选覆盖层: 铺满整页 (行从卡内起框, 拖动中选框夹取在结果卡片内显示)。
+             IsHitTestVisible=False 不吃命中, 只负责显示选框。 -->
+        <Canvas x:Name="MarqueeCanvas" Grid.Row="0" Grid.RowSpan="7" IsHitTestVisible="False">
+            <Rectangle x:Name="MarqueeRect"
+                       Visibility="Collapsed"
+                       Stroke="{ThemeResource RubberBandBrush}"
+                       StrokeThickness="1"
+                       Fill="{ThemeResource RubberBandFillBrush}"
+                       RadiusX="4" RadiusY="4" />
+        </Canvas>
     </Grid>
 </Page>

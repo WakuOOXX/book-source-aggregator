@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.Json;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 
@@ -38,6 +39,17 @@ public sealed class SourcesViewModel : ObservableObject
     private bool _deep;
     private int _totalOk;
     private int _totalBad;
+    private readonly SettingsStore? _settings;
+
+    /// <summary>settings 非空时, 「深度校验」勾选跨启动记忆 (settings.json)。</summary>
+    public SourcesViewModel(SettingsStore? settings = null)
+    {
+        _settings = settings;
+        if (settings is not null)
+        {
+            _deepChecked = settings.GetOption(SettingsStore.OptDeepVerify, false);
+        }
+    }
 
     /// <summary>书源文件清单 (sources.list ack 上屏; 校验时状态点/计数就地更新)。</summary>
     public ObservableCollection<SourceFileItem> SourceFiles { get; } = new();
@@ -60,7 +72,6 @@ public sealed class SourcesViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(IsIdle));
                 OnPropertyChanged(nameof(VerifyButtonText));
-                OnPropertyChanged(nameof(DeepVerifyButtonText));
                 OnPropertyChanged(nameof(ShowVerifyingProgress));
             }
         }
@@ -69,11 +80,45 @@ public sealed class SourcesViewModel : ObservableObject
     /// <summary>空闲态 (与 IsVerifying 互补)。</summary>
     public bool IsIdle => !_isVerifying;
 
-    /// <summary>校验/停止按钮文案 (校验中统一变「停止」)。</summary>
-    public string VerifyButtonText => _isVerifying ? "停止" : "校验书源";
+    /// <summary>校验/停止按钮文案 (校验中变「停止」, 已请求停止收尾中变「停止中…」)。</summary>
+    public string VerifyButtonText => _isVerifying
+        ? (_stopRequested ? "停止中…" : "停止")
+        : "校验书源";
 
-    /// <summary>深度校验/停止按钮文案。</summary>
-    public string DeepVerifyButtonText => _isVerifying ? "停止" : "深度校验";
+    /// <summary>已点击停止、等待后端 vdone 收尾: 按钮立即变字并锁定, 防连点。</summary>
+    public bool StopRequested
+    {
+        get => _stopRequested;
+        private set
+        {
+            if (SetProperty(ref _stopRequested, value))
+            {
+                OnPropertyChanged(nameof(VerifyButtonText));
+                OnPropertyChanged(nameof(CanToggleVerify));
+            }
+        }
+    }
+    private bool _stopRequested;
+
+    /// <summary>停止请求已受理期间禁用按钮 (vdone/异常复位)。</summary>
+    public bool CanToggleVerify => !_stopRequested;
+
+    /// <summary>点击停止: 立即给按钮反馈, 后端 vdone 到达后由 FinishVerify 复位。</summary>
+    public void RequestStop()
+    {
+        if (_isVerifying)
+        {
+            StopRequested = true;
+        }
+    }
+
+    /// <summary>深度校验勾选项 (勾上后点「校验书源」走深度校验; 与搜索页 DeepOnly 同为会话内记忆)。</summary>
+    public bool DeepVerifyChecked
+    {
+        get => _deepChecked;
+        set { if (SetProperty(ref _deepChecked, value)) _settings?.SetOption(SettingsStore.OptDeepVerify, value); }
+    }
+    private bool _deepChecked;
 
     /// <summary>是否显示进度区 (校验中或已有校验结果都显示)。</summary>
     public bool ShowVerifyingProgress => _isVerifying || VerifyFiles.Count > 0;
@@ -116,13 +161,15 @@ public sealed class SourcesViewModel : ObservableObject
         SourceFiles.Clear();
         foreach (var dto in result.Files)
         {
-            SourceFiles.Add(new SourceFileItem
+            var item = new SourceFileItem
             {
                 Name = dto.Name,
                 IsChecked = dto.Checked,
                 Exists = dto.Exists,
                 State = VerifyState.Idle,
-            });
+            };
+            ApplyVerifySummary(item, dto.Summary);
+            SourceFiles.Add(item);
         }
 
         IsListLoaded = true;
@@ -130,6 +177,95 @@ public sealed class SourcesViewModel : ObservableObject
         TraceLog.Write($"sources.list: {result.Files.Count} files, checked={result.Checked.Count}, dir={result.Dir}");
         AppendLog($"· 书源清单: {result.Files.Count} 个文件 · 勾选 {result.Checked.Count} · 目录 {result.Dir}");
     }
+
+    /// <summary>
+    /// sources.list 附带的校验产物摘要 (后端 _verify_summary) → 清单行初值:
+    /// 有效/失效计数与「已校验」态 (重启后仍能看到上次校验统计), 悬停明细
+    /// 带失效原因分布、深度等级分布与过期提示。无产物 (null) 不动, 保持「未校验」。
+    /// </summary>
+    private static void ApplyVerifySummary(SourceFileItem item, JsonElement sum)
+    {
+        if (sum.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        var good = GetInt(sum, "good");
+        var failed = GetInt(sum, "failed");
+        var total = GetInt(sum, "total");
+        var stale = sum.TryGetProperty("stale", out var st)
+                    && st.ValueKind == JsonValueKind.True;
+
+        if (good + failed > 0)
+        {
+            item.SourceCount = total;
+            item.GoodCount = good;
+            item.BadCount = failed;
+            item.State = VerifyState.Done;
+        }
+
+        var parts = new List<string>();
+        if (sum.TryGetProperty("reasons", out var reasons)
+            && reasons.ValueKind == JsonValueKind.Object)
+        {
+            var seg = new List<string>();
+            foreach (var p in reasons.EnumerateObject())
+            {
+                if (p.Value.TryGetInt32(out var n) && n > 0)
+                {
+                    seg.Add($"{ReasonText(p.Name)} {n}");
+                }
+            }
+
+            if (seg.Count > 0)
+            {
+                parts.Add("失效原因: " + string.Join(" · ", seg));
+            }
+        }
+
+        if (sum.TryGetProperty("deep", out var deep)
+            && deep.ValueKind == JsonValueKind.Object)
+        {
+            var seg = new List<string>();
+            foreach (var (key, label) in new[]
+                     {
+                         ("search_ok", "可搜"), ("search_no_result", "空转"),
+                         ("search_error", "试搜失败"), ("content_ok", "正文可用"),
+                         ("content_fail", "正文失效"),
+                     })
+            {
+                var v = GetInt(deep, key);
+                if (v > 0)
+                {
+                    seg.Add($"{label} {v}");
+                }
+            }
+
+            if (seg.Count > 0)
+            {
+                parts.Add("深度: " + string.Join(" · ", seg));
+            }
+        }
+
+        if (stale)
+        {
+            parts.Add("书源文件已变更, 此校验结果已过期: 搜索正在使用全量表, 重校验后恢复有效表。");
+        }
+
+        item.DetailText = parts.Count > 0 ? string.Join("\n", parts) : null;
+        item.Stale = stale;
+    }
+
+    private static int GetInt(JsonElement obj, string key)
+        => obj.TryGetProperty(key, out var v) && v.TryGetInt32(out var n) ? n : 0;
+
+    private static string ReasonText(string key) => key switch
+    {
+        "connect" => "连不上",
+        "timeout" => "超时",
+        "invalid_url" => "无URL",
+        _ => key,                       // http_403 等保持原样
+    };
 
     /// <summary>sources.list ack 无数据 (解析失败/形状不符): 保持旧列表, 仅解锁加载态。</summary>
     public void FinishListLoad()
@@ -146,6 +282,7 @@ public sealed class SourcesViewModel : ObservableObject
         _deep = deep;
         _totalOk = 0;
         _totalBad = 0;
+        StopRequested = false;
         VerifyFiles.Clear();
         VerifyPercent = 0;
         foreach (var f in SourceFiles)
@@ -195,6 +332,7 @@ public sealed class SourcesViewModel : ObservableObject
     /// <summary>校验被后端拒绝 (busy) / 进程退出: 回到空闲态并解锁按钮。</summary>
     public void AbortVerify(string reason)
     {
+        StopRequested = false;
         IsVerifying = false;
         VerifyPercent = 0;
         VerifyStatus = reason;
@@ -283,6 +421,7 @@ public sealed class SourcesViewModel : ObservableObject
         _totalOk = e.TotalOk;
         _totalBad = e.TotalBad;
         VerifyPercent = 0;
+        StopRequested = false;
         IsVerifying = false;
 
         foreach (var f in SourceFiles)
@@ -401,8 +540,33 @@ public sealed class SourceFileItem : ObservableObject
     private int _badCount;
     private double _elapsedSeconds;
     private VerifyState _state = VerifyState.Idle;
+    private string? _detailText;
+    private bool _stale;
 
     public string Name { get; init; } = "";
+
+    /// <summary>
+    /// 悬停明细 (失效原因分布 / 深度等级分布 / 过期提示); null = 无明细,
+    /// ToolTip 不显示。
+    /// </summary>
+    public string? DetailText
+    {
+        get => _detailText;
+        set => SetProperty(ref _detailText, value);
+    }
+
+    /// <summary>校验结果已过期 (源文件变更后): 状态文字加「已过期」标记。</summary>
+    public bool Stale
+    {
+        get => _stale;
+        set
+        {
+            if (SetProperty(ref _stale, value))
+            {
+                OnPropertyChanged(nameof(StatusText));
+            }
+        }
+    }
 
     /// <summary>是否在搜索/校验清单内 (sources.list 的 checked)。</summary>
     public bool IsChecked
@@ -513,7 +677,8 @@ public sealed class SourceFileItem : ObservableObject
             {
                 VerifyState.Verifying => "校验中…",
                 VerifyState.Done => $"有效 {GoodCount} · 失效 {BadCount}"
-                                    + (ElapsedSeconds > 0 ? $" · {ElapsedSeconds:0.0}s" : ""),
+                                    + (ElapsedSeconds > 0 ? $" · {ElapsedSeconds:0.0}s" : "")
+                                    + (Stale ? " · 已过期" : ""),
                 VerifyState.Aborted => "已中止",
                 VerifyState.Failed => "校验失败",
                 _ => "未校验",
@@ -521,13 +686,15 @@ public sealed class SourceFileItem : ObservableObject
         }
     }
 
-    /// <summary>新一轮校验前重置计数 (保留存在性/清单标记)。</summary>
+    /// <summary>新一轮校验前重置计数 (保留存在性/清单标记; 明细与过期态一并清)。</summary>
     public void ResetProgress()
     {
         SourceCount = 0;
         GoodCount = 0;
         BadCount = 0;
         ElapsedSeconds = 0;
+        DetailText = null;
+        Stale = false;
     }
 }
 

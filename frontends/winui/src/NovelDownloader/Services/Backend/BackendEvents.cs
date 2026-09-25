@@ -16,7 +16,7 @@ namespace NovelDownloader.Services.Backend;
 //    log        string
 //    sprog      string
 //    hit        object {source,name,author,kind,book_url,last_chapter,intro}
-//    sres       [n_hits, fuzzy]
+//    sres       [n_hits, fuzzy, [[book_url, 书源名], ...]] (第 3 元素 v1.39 起, 相关度排序键)
 //    vfile      [file_index, file_count, file_name]                        (1-based)
 //    vprog      [file_index, file_count, file_name, done, total, ok, bad]  (1-based)
 //    vfile_done [file_name, origin, ok, bad, elapsed_seconds]
@@ -98,8 +98,11 @@ public sealed record SearchProgressEvent(string Text) : BackendEvent("sprog");
 /// <summary>hit —— 单条命中 (增量上屏, 边搜边显示)。</summary>
 public sealed record HitEvent(HitDto Hit) : BackendEvent("hit");
 
-/// <summary>sres —— 搜索结束: 命中数以引擎返回为准, fuzzy 表示是否模糊模式。</summary>
-public sealed record SearchResultEvent(int HitCount, bool Fuzzy) : BackendEvent("sres");
+/// <summary>sres —— 搜索结束: 命中数以引擎返回为准, fuzzy 表示是否模糊模式;
+/// Order = 已上屏命中按 merge_hits 口径(相关度/同书相邻)排好的键序列
+/// (v1.39), 空表 = 保持到达序。</summary>
+public sealed record SearchResultEvent(
+    int HitCount, bool Fuzzy, IReadOnlyList<IReadOnlyList<string>> Order) : BackendEvent("sres");
 
 /// <summary>vfile —— 开始校验某文件。file_index 为 1-based。</summary>
 public sealed record VerifyFileEvent(int FileIndex, int FileCount, string FileName) : BackendEvent("vfile");
@@ -240,7 +243,10 @@ public sealed class BackendEnvelope
 public sealed record SourceFileDto(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("checked")] bool Checked,
-    [property: JsonPropertyName("exists")] bool Exists);
+    [property: JsonPropertyName("exists")] bool Exists,
+    [property: JsonPropertyName("summary")] JsonElement Summary = default);
+// summary = 后端 _verify_summary: good/total/failed/reasons/deep 计数与
+// stale(源文件变更后校验结果过期);无校验产物时为 null (Undefined)。
 
 /// <summary>sources.list 命令的完整应答 (files + 生效清单 + 书源目录)。</summary>
 public sealed class SourcesListResult
@@ -422,7 +428,7 @@ public static class BackendEventParser
         "log" => new LogEvent(p.GetString() ?? ""),
         "sprog" => new SearchProgressEvent(p.GetString() ?? ""),
         "hit" => new HitEvent(Deserialize<HitDto>(p)),
-        "sres" => new SearchResultEvent(AtInt(p, 0), AtBool(p, 1)),
+        "sres" => new SearchResultEvent(AtInt(p, 0), AtBool(p, 1), ParseHitOrder(p)),
         "vfile" => new VerifyFileEvent(AtInt(p, 0), AtInt(p, 1), AtString(p, 2)),
         "vprog" => new VerifyProgressEvent(
             AtInt(p, 0), AtInt(p, 1), AtString(p, 2),
@@ -444,6 +450,32 @@ public static class BackendEventParser
         "dlerr" => new DownloadErrorEvent(p.GetString() ?? ""),
         _ => throw new NotSupportedException($"未知事件 kind: {kind}"),
     };
+
+    /// <summary>
+    /// sres payload 第 3 元素 → 相关度排序键序列 [[book_url, 书源名], ...]
+    /// (v1.39, 后端 merge_hits 口径)。旧后端/空表缺省为空 = 保持到达序。
+    /// </summary>
+    private static IReadOnlyList<IReadOnlyList<string>> ParseHitOrder(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() < 3
+            || p[2].ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<IReadOnlyList<string>>();
+        }
+
+        var order = new List<IReadOnlyList<string>>();
+        foreach (var pair in p[2].EnumerateArray())
+        {
+            if (pair.ValueKind == JsonValueKind.Array && pair.GetArrayLength() >= 2
+                && pair[0].ValueKind == JsonValueKind.String
+                && pair[1].ValueKind == JsonValueKind.String)
+            {
+                order.Add(new[] { pair[0].GetString() ?? "", pair[1].GetString() ?? "" });
+            }
+        }
+
+        return order;
+    }
 
     // -------- ack 数据读取 (sources.list) --------
 
@@ -469,7 +501,9 @@ public static class BackendEventParser
                     files.Add(new SourceFileDto(
                         RowString(row, "name"),
                         RowBool(row, "checked"),
-                        RowBool(row, "exists")));
+                        RowBool(row, "exists"),
+                        row.TryGetProperty("summary", out var sum)
+                            ? sum : default));
                 }
             }
 

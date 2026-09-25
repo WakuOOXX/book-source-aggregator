@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Text.Json;
 using NovelDownloader.Models;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
@@ -26,6 +28,43 @@ public class MainViewModelTests
 
     private static string SresLine(int n, bool fuzzy = true) =>
         $$$"""{"type":"event","kind":"sres","payload":[{{{n}}},{{{(fuzzy ? "true" : "false")}}}]}""";
+
+    private static IReadOnlyList<IReadOnlyList<string>> Order(params (string Url, string Src)[] keys)
+        => keys.Select(k => (IReadOnlyList<string>)new[] { k.Url, k.Src }).ToArray();
+
+    // ------------------------------------------------- 搜完相关度重排 (v1.39) --
+
+    [Fact]
+    public void SresWithOrder_ReordersHitsByRelevanceAndReannotatesGroups()
+    {
+        var vm = new MainViewModel();
+        vm.ApplyLine(HitLine("丙书"));
+        vm.ApplyLine(HitLine("甲书"));
+        vm.ApplyLine(HitLine("乙书"));
+        Assert.Equal("丙书", vm.Hits[0].Name);       // 到达序
+
+        vm.FinishSearch(new SearchResultEvent(3, true, Order(
+            ("https://a/甲书", "起点"),
+            ("https://a/乙书", "起点"),
+            ("https://a/丙书", "起点"))));
+
+        Assert.Equal(new[] { "甲书", "乙书", "丙书" },
+                     vm.Hits.Select(h => h.Name).ToArray());
+        // 分组注记按新顺序重算: 三本不同名 → 各自都是组首
+        Assert.All(vm.Hits, h => Assert.False(h.IsGroupContinuation));
+    }
+
+    [Fact]
+    public void SresWithEmptyOrder_KeepsArrivalOrder()
+    {
+        var vm = new MainViewModel();
+        vm.ApplyLine(HitLine("丙书"));
+        vm.ApplyLine(HitLine("甲书"));
+
+        vm.FinishSearch(new SearchResultEvent(2, true, Array.Empty<IReadOnlyList<string>>()));
+
+        Assert.Equal(new[] { "丙书", "甲书" }, vm.Hits.Select(h => h.Name).ToArray());
+    }
 
     // ---------------------------------------------------------------- 用例 --
 
@@ -373,6 +412,38 @@ public class MainViewModelTests
         vm.ApplyLine("""{"type":"event","kind":"dlprog","payload":[50,200,"第50章"]}""");
 
         Assert.Contains("50/200", vm.DownloadStatus);
+    }
+
+    [Fact]
+    public void DownloadProgress_UpdatesPercentAndIndeterminate()
+    {
+        var vm = new MainViewModel();
+        vm.BeginDownload(2, "batch", "自动");
+        Assert.True(vm.IsDownloadIndeterminate);
+        Assert.Equal(0, vm.DownloadProgress);
+
+        vm.ApplyLine("""{"type":"event","kind":"dlbook","payload":[0,2,"诡秘之主","起点","开始"]}""");
+        vm.ApplyLine("""{"type":"event","kind":"dlprog","payload":[50,200,"第50章"]}""");
+
+        // (第 1 本起点 0 + 本书章节占比 50/200) / 共 2 本 = 12.5%
+        Assert.False(vm.IsDownloadIndeterminate);
+        Assert.Equal(12.5, vm.DownloadProgress, 3);
+    }
+
+    [Fact]
+    public void DownloadDoneEvent_RaisesFinishedAndPinsProgress()
+    {
+        var vm = new MainViewModel();
+        vm.BeginDownload(1, "batch", "epub");
+        int? okCount = null, failCount = null;
+        vm.DownloadFinished += (ok, fail) => { okCount = ok; failCount = fail; };
+
+        vm.ApplyLine("""{"type":"event","kind":"dldone","payload":["batch","epub",[[{"title":"A","ok":9,"total":10},"out/A.epub"]],[]]}""");
+
+        Assert.Equal(1, okCount);
+        Assert.Equal(0, failCount);
+        Assert.Equal(100, vm.DownloadProgress);
+        Assert.False(vm.IsDownloadIndeterminate);
     }
 
     [Fact]

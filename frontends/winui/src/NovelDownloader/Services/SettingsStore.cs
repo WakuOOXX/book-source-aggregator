@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
@@ -107,6 +108,47 @@ public sealed class SettingsStore
     /// <summary>持久化文件的绝对路径 (诊断/展示用)。</summary>
     public string SettingsFilePath => _path;
 
+    // ------------------------------------------------- 选项记忆 (跨启动) --
+    //
+    // 搜索/书源页的开关与下拉 (键名与旧 sel_state.json 同名, 便于对照)。
+    // 放前端自己的 settings.json 而非后端 sel_state.json: 后端那份由 Python
+    // 侧读写 (书源清单/校验表), 前端只读不改写, 避免两个进程互踩。
+    public const string OptFuzzy = "fuzzy";             // 模糊搜索
+    public const string OptRel = "rel";                 // 只看相关结果
+    public const string OptDeepOnly = "deep_only";      // 只搜试搜通过源
+    public const string OptDeepVerify = "deep_verify";  // 书源页: 校验走深度
+    public const string OptDomain = "domain";           // 搜索域
+    public const string OptFormat = "fmt";              // 导出格式
+    public const string OptMode = "mode";               // 下载模式
+
+    private static readonly string[] KnownBoolKeys =
+        { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify };
+    private static readonly string[] KnownStringKeys =
+        { OptDomain, OptFormat, OptMode };
+
+    private readonly Dictionary<string, object?> _options = new();
+
+    /// <summary>读选项; 未存过/类型不符回 fallback。</summary>
+    public T GetOption<T>(string key, T fallback)
+    {
+        if (_options.TryGetValue(key, out var v) && v is T typed)
+        {
+            return typed;
+        }
+        return fallback;
+    }
+
+    /// <summary>写选项并立即持久化; 值未变化时不动文件。</summary>
+    public void SetOption(string key, object? value)
+    {
+        if (_options.TryGetValue(key, out var old) && Equals(old, value))
+        {
+            return;
+        }
+        _options[key] = value;
+        Save();
+    }
+
     // ------------------------------------------------------------ 读写 --
 
     private void Load()
@@ -137,6 +179,25 @@ public sealed class SettingsStore
                 var s = dirEl.GetString();
                 _dataDir = string.IsNullOrWhiteSpace(s) ? null : s!.Trim();
             }
+
+            if (root.TryGetProperty("options", out var opts) && opts.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var key in KnownBoolKeys)
+                {
+                    if (opts.TryGetProperty(key, out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    {
+                        _options[key] = el.GetBoolean();
+                    }
+                }
+
+                foreach (var key in KnownStringKeys)
+                {
+                    if (opts.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.String)
+                    {
+                        _options[key] = el.GetString();
+                    }
+                }
+            }
         }
         catch
         {
@@ -144,6 +205,7 @@ public sealed class SettingsStore
             _theme = ThemeMode.System;
             _seenOnboarding = false;
             _dataDir = null;
+            _options.Clear();
         }
     }
 
@@ -157,6 +219,7 @@ public sealed class SettingsStore
                 theme = (int)_theme,
                 seen_onboarding = _seenOnboarding,
                 data_dir = _dataDir,
+                options = _options,
             }, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(_path, json);
         }

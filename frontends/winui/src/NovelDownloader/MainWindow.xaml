@@ -9,133 +9,23 @@
     mc:Ignorable="d"
     Title="书源聚合下载器">
 
-    <!-- 根 Grid: 顶部自定义 TitleBar (Mica 延伸, 左上汉堡) + 内容区 (Frame + 全局日志);
-         遮罩与左侧滑入导航面板挂在根层 (RowSpan=2 盖住标题栏, 顶栏 ☰ 原位收回)。 -->
+    <!-- 根 Grid: 两列 —— 第 0 列为通高常驻导航窗格 (资源管理器式, 汉堡内嵌窗格顶部,
+         默认展开 300px, 可折叠为 48px 窄条); 第 1 列为右侧区 (品牌标题栏 + Frame + 全局日志)。 -->
     <Grid x:Name="RootGrid" Background="{ThemeResource PageBackgroundBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <!-- ============ 自定义 TitleBar: [汉堡+品牌][拖拽区] 两列, SetTitleBar 只指右列 ============ -->
-        <Grid x:Name="AppTitleBar"
-              Grid.Row="0"
-              Height="{ThemeResource TitleBarHeight}"
-              Background="Transparent">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center"
-                        Margin="4,0,0,0"
-                        Spacing="10">
-                <!-- 汉堡: 任务管理器式放最左; 面板展开时隐藏, 由面板顶栏 ☰ 接管 -->
-                <Button x:Name="HamburgerButton"
-                        Width="40"
-                        Height="32"
-                        VerticalAlignment="Center"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        ToolTipService.ToolTip="菜单"
-                        AutomationProperties.Name="打开导航菜单"
-                        Click="Hamburger_Click">
-                    <FontIcon Glyph="&#xE700;" FontSize="16" />
-                </Button>
-                <FontIcon Glyph="&#xE8F1;"
-                          FontSize="16"
-                          Margin="4,0,0,0"
-                          VerticalAlignment="Center"
-                          Foreground="{ThemeResource AccentBrush}" />
-                <TextBlock Text="书源聚合下载器"
-                           VerticalAlignment="Center"
-                           FontFamily="{ThemeResource BodyFontFamily}"
-                           FontSize="{ThemeResource FontSizeCaption}"
-                           Foreground="{ThemeResource TextPrimaryBrush}" />
-            </StackPanel>
-
-            <!-- 唯一可拖拽区 (标题按钮/汉堡都在这列之外) -->
-            <Border x:Name="AppTitleDrag" Grid.Column="1" Background="Transparent" />
-        </Grid>
-
-        <!-- ============ 内容区: Frame + 全局日志 (面板展开时被遮罩盖住, 布局不挤压) ============ -->
-        <Grid Grid.Row="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Frame x:Name="ContentFrame" Grid.Row="0" />
-            <!-- 日志面板默认收起: 展开态含外壳实占约 160px, 常态挤掉结果区行数。
-                 表头始终在, 有异常时点开即可。 -->
-            <muxc:Expander x:Name="LogExpander"
-                           Grid.Row="1"
-                           IsExpanded="False"
-                           HorizontalAlignment="Stretch"
-                           HorizontalContentAlignment="Stretch">
-                <muxc:Expander.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE9D9;" FontSize="14" />
-                        <TextBlock Text="运行日志" VerticalAlignment="Center" />
-                    </StackPanel>
-                </muxc:Expander.Header>
-                <Border Background="{ThemeResource BackgroundDeepBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="4">
-                    <ListView x:Name="GlobalLogList"
-                              Height="120"
-                              Margin="0,4,0,4"
-                              SelectionMode="None"
-                              IsItemClickEnabled="False">
-                        <ListView.ItemContainerTransitions>
-                            <TransitionCollection />
-                        </ListView.ItemContainerTransitions>
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                                <Setter Property="Padding" Value="12,3" />
-                                <Setter Property="MinHeight" Value="0" />
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}"
-                                           FontFamily="{ThemeResource MonoFontFamily}"
-                                           FontSize="{ThemeResource FontSizeMono}"
-                                           TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextSecondaryBrush}" />
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                </Border>
-            </muxc:Expander>
-        </Grid>
-
-        <!-- 遮罩: 点任意处关面板 (盖满整窗含标题栏)。
-             用系统 Smoke 画刷而非写死 #4D000000: 深浅色下取值相同, 但 High Contrast 主题会跟着走。 -->
-        <Border x:Name="PaneMask"
-                Grid.Row="0"
-                Grid.RowSpan="2"
-                Background="{ThemeResource SmokeFillColorDefaultBrush}"
-                Visibility="Collapsed"
-                Tapped="PaneMask_Tapped" />
-
-        <!-- 左侧滑入导航面板: Acrylic 毛玻璃, TranslateTransform 初始藏在屏外 -->
+        <!-- ============ 左列: 常驻导航窗格 (通高, 平铺占真实布局宽度) ============
+             背景 ChromeBackgroundBrush 与「运行日志」Expander 头部视觉同色 (任务管理器式, 只靠右侧 1px 分界线)。 -->
         <Border x:Name="NavPane"
-                Grid.Row="0"
-                Grid.RowSpan="2"
-                Width="300"
-                HorizontalAlignment="Left"
-                Opacity="0"
-                Background="{ThemeResource PaneAcrylicBrush}"
+                Grid.Column="0"
+                Width="48"
+                HorizontalAlignment="Stretch"
+                Background="{ThemeResource ChromeBackgroundBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
-                BorderThickness="0,0,1,0"
-                Visibility="Collapsed">
-            <Border.RenderTransform>
-                <TranslateTransform x:Name="NavPaneShift" X="-300" />
-            </Border.RenderTransform>
+                BorderThickness="0,0,1,0">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -143,7 +33,7 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- 面板顶栏: 与标题栏同高, 内嵌 ☰ —— 再点一下收回 (任务管理器式原位开关) -->
+                <!-- 窗格顶栏: 与标题栏同高, 汉堡内嵌于此 (任务管理器式) -->
                 <Grid Grid.Row="0"
                       Height="{ThemeResource TitleBarHeight}"
                       Margin="4,0,0,0">
@@ -154,26 +44,32 @@
                             VerticalAlignment="Center"
                             Background="Transparent"
                             BorderThickness="0"
-                            ToolTipService.ToolTip="收起菜单"
-                            AutomationProperties.Name="收起导航菜单"
+                            AutomationProperties.Name="展开或折叠导航菜单"
                             Click="Hamburger_Click">
                         <FontIcon Glyph="&#xE700;" FontSize="16" />
                     </Button>
                 </Grid>
 
-                <!-- 导航列表: ListBox 自带选中态 -->
+                <!-- 导航列表: ListBox 自带选中态。
+                     ItemContainerStyle 把内边距与 MinWidth 清零 —— 默认样式下 48px 窄条
+                     装不下图标 (列表 Margin + 项 Padding 就吃掉 ~38px, 图标被裁),
+                     行内留白改由 NavRow 自己的 Padding 给, 折叠时才居得下。 -->
                 <ListBox x:Name="NavList"
                          Grid.Row="1"
-                         Margin="8,0,8,8"
+                         Margin="0,0,0,8"
                          Background="Transparent"
                          BorderThickness="0"
                          SelectionChanged="NavList_SelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItemContainerStyle}" />
+                    </ListBox.ItemContainerStyle>
                     <!-- 每项 = 选中指示条 + 图标 + 文字。指示条由 MainWindow.xaml.cs 按当前选中项显隐
-                         (不用 FindAncestor 绑定: WinUI 3 对它支持不稳)。负 Margin 把它推到面板左缘。 -->
+                         (不用 FindAncestor 绑定: WinUI 3 对它支持不稳)。负 Margin 把它推到面板左缘。
+                         StackPanel 命名 (NavRow*): 折叠态隐藏文字并让图标居中。 -->
                     <ListBoxItem Tag="search" AutomationProperties.Name="搜索">
                         <Grid>
                             <Border x:Name="NavPillSearch" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
+                            <StackPanel x:Name="NavRowSearch" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
                                 <FontIcon Glyph="&#xE721;" FontSize="16" Width="20" />
                                 <TextBlock Text="搜索" VerticalAlignment="Center" />
                             </StackPanel>
@@ -182,7 +78,7 @@
                     <ListBoxItem Tag="sources" AutomationProperties.Name="书源">
                         <Grid>
                             <Border x:Name="NavPillSources" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
+                            <StackPanel x:Name="NavRowSources" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
                                 <FontIcon Glyph="&#xE8F1;" FontSize="16" Width="20" />
                                 <TextBlock Text="书源" VerticalAlignment="Center" />
                             </StackPanel>
@@ -191,7 +87,7 @@
                     <ListBoxItem Tag="downloads" AutomationProperties.Name="下载">
                         <Grid>
                             <Border x:Name="NavPillDownloads" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
+                            <StackPanel x:Name="NavRowDownloads" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
                                 <FontIcon Glyph="&#xE896;" FontSize="16" Width="20" />
                                 <TextBlock Text="下载" VerticalAlignment="Center" />
                             </StackPanel>
@@ -200,29 +96,123 @@
                     <ListBoxItem Tag="auth" AutomationProperties.Name="登录头">
                         <Grid>
                             <Border x:Name="NavPillAuth" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
+                            <StackPanel x:Name="NavRowAuth" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
                                 <FontIcon Glyph="&#xE72E;" FontSize="16" Width="20" />
                                 <TextBlock Text="登录头" VerticalAlignment="Center" />
                             </StackPanel>
                         </Grid>
                     </ListBoxItem>
+                </ListBox>
+
+                <!-- 底部设置项 (任务管理器式: 与上方导航隔开固定在窗格底部), 与 NavList 选中互斥 -->
+                <ListBox x:Name="NavListBottom"
+                         Grid.Row="2"
+                         Margin="0,4,0,8"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         SelectionChanged="NavList_SelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItemContainerStyle}" />
+                    </ListBox.ItemContainerStyle>
                     <ListBoxItem Tag="settings" AutomationProperties.Name="日志与设置">
                         <Grid>
                             <Border x:Name="NavPillSettings" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE7C3;" FontSize="16" Width="20" />
+                            <StackPanel x:Name="NavRowSettings" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
+                                <FontIcon Glyph="&#xE713;" FontSize="16" Width="20" />
                                 <TextBlock Text="日志与设置" VerticalAlignment="Center" />
                             </StackPanel>
                         </Grid>
                     </ListBoxItem>
                 </ListBox>
-
-                <TextBlock x:Name="PaneVersionText"
-                           Grid.Row="2"
-                           Margin="16,8,16,12"
-                           FontSize="{ThemeResource FontSizeCaption}"
-                           Foreground="{ThemeResource TextTertiaryBrush}" />
             </Grid>
         </Border>
+
+        <!-- ============ 右列: 品牌标题栏 + 内容区 (Frame + 全局日志) ============ -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 品牌标题栏: 汉堡已移入窗格顶栏, 这里只剩品牌 + 拖拽区; 背景与窗格/日志栏同色 -->
+            <Grid Grid.Row="0"
+                  Height="{ThemeResource TitleBarHeight}"
+                  Background="{ThemeResource ChromeBackgroundBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="8,0,0,0"
+                            Spacing="10">
+                    <FontIcon Glyph="&#xE8F1;"
+                              FontSize="16"
+                              VerticalAlignment="Center"
+                              Foreground="{ThemeResource AccentBrush}" />
+                    <TextBlock Text="书源聚合下载器"
+                               VerticalAlignment="Center"
+                               FontFamily="{ThemeResource BodyFontFamily}"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                </StackPanel>
+                <!-- 唯一可拖拽区 (品牌在拖拽列之外) -->
+                <Border x:Name="AppTitleDrag" Grid.Column="1" Background="Transparent" />
+            </Grid>
+
+            <!-- 内容区: Frame + 全局日志 -->
+            <Grid Grid.Row="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Frame x:Name="ContentFrame" Grid.Row="0" />
+                <!-- 日志面板默认收起: 展开态含外壳实占约 160px, 常态挤掉结果区行数。
+                     表头始终在, 有异常时点开即可。 -->
+                <muxc:Expander x:Name="LogExpander"
+                               Grid.Row="1"
+                               IsExpanded="False"
+                               HorizontalAlignment="Stretch"
+                               HorizontalContentAlignment="Stretch">
+                    <muxc:Expander.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE9D9;" FontSize="14" />
+                            <TextBlock Text="运行日志" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </muxc:Expander.Header>
+                    <Border Background="{ThemeResource BackgroundDeepBrush}"
+                            BorderBrush="{ThemeResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4">
+                        <ListView x:Name="GlobalLogList"
+                                  Height="120"
+                                  Margin="0,4,0,4"
+                                  SelectionMode="None"
+                                  IsItemClickEnabled="False">
+                            <ListView.ItemContainerTransitions>
+                                <TransitionCollection />
+                            </ListView.ItemContainerTransitions>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                    <Setter Property="Padding" Value="12,3" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}"
+                                               FontFamily="{ThemeResource MonoFontFamily}"
+                                               FontSize="{ThemeResource FontSizeMono}"
+                                               TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Border>
+                </muxc:Expander>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

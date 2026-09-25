@@ -51,7 +51,8 @@
         </StackPanel>
 
         <!-- 文件列表 -->
-        <Border Grid.Row="2"
+        <!-- ListCard: 入场淡入+上滑的动画对象 (代码后置, 一次性动画, 行数再多也只有一次) -->
+        <Border x:Name="ListCard" Grid.Row="2"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
@@ -62,12 +63,13 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- 表头: 与行模板列宽一致 -->
+                <!-- 表头: 与行模板列宽一致 (格式列定宽: Auto 会按表头文字/行徽标各自自适应,
+                     宽差会把后面的列推移错位) -->
                 <Grid Grid.Row="0" Padding="12,10" ColumnSpacing="8"
                       Background="{ThemeResource CardSoftBrush}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="3*" />
-                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="56" />
                         <ColumnDefinition Width="90" />
                         <ColumnDefinition Width="130" />
                     </Grid.ColumnDefinitions>
@@ -109,7 +111,7 @@
                 <ListView x:Name="FilesView"
                           Grid.Row="1"
                           Margin="0"
-                          SelectionMode="Single"
+                          SelectionMode="Extended"
                           HorizontalContentAlignment="Stretch"
                           ItemsSource="{Binding Files}"
                           DoubleTapped="FilesView_DoubleTapped">
@@ -140,7 +142,7 @@
                                 </Grid.ContextFlyout>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="3*" />
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="56" />
                                     <ColumnDefinition Width="90" />
                                     <ColumnDefinition Width="130" />
                                 </Grid.ColumnDefinitions>
@@ -181,5 +183,16 @@
                    Text="{Binding Status}"
                    FontSize="{ThemeResource FontSizeCaption}"
                    Foreground="{ThemeResource TextSecondaryBrush}" />
+
+        <!-- 桌面式框选覆盖层 (与搜索页同一套 MarqueeSelection): 铺满整页,
+             选框绘制夹取在文件列表卡片内。IsHitTestVisible=False 不吃命中。 -->
+        <Canvas x:Name="MarqueeCanvas" Grid.Row="0" Grid.RowSpan="4" IsHitTestVisible="False">
+            <Rectangle x:Name="MarqueeRect"
+                       Visibility="Collapsed"
+                       Stroke="{ThemeResource RubberBandBrush}"
+                       StrokeThickness="1"
+                       Fill="{ThemeResource RubberBandFillBrush}"
+                       RadiusX="4" RadiusY="4" />
+        </Canvas>
     </Grid>
 </Page>

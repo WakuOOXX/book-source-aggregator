@@ -65,10 +65,10 @@ public partial class App : Application
         Backend = new BackendClient();
         Router = new EventRouter(Backend, dispatcher);
 
-        MainVM = new MainViewModel();
+        MainVM = new MainViewModel(Settings);
         Router.Attach(MainVM);
 
-        SourcesVM = new SourcesViewModel();
+        SourcesVM = new SourcesViewModel(Settings);
         Router.Attach(SourcesVM);
 
         AuthVM = new AuthViewModel();

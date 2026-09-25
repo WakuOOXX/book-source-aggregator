@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using NovelDownloader.Services.Backend;
 
 namespace NovelDownloader.Models;
@@ -17,6 +18,13 @@ public sealed class HitItem
     public string BookUrl { get; init; } = "";
     public string LastChapter { get; init; } = "";
     public string SourceName { get; init; } = "";
+
+    /// <summary>
+    /// 完整书源对象 (hit 事件原样透传)。下载命令必须把它原样回传 —— 后端靠
+    /// ruleToc/ruleContent 等规则抓目录和正文, 丢了规则每本书都会在 fetch_toc
+    /// 秒挂 "缺少 ruleToc.chapterList" (v1.35 前的隐性全灭 bug)。
+    /// </summary>
+    public JsonElement Source { get; init; }
 
     /// <summary>被封源 (深度判定试搜未通过)。M1 后端 hit payload 无该字段, 恒 false。</summary>
     public bool Blocked { get; init; }
@@ -52,6 +60,7 @@ public sealed class HitItem
         BookUrl = dto.BookUrl,
         LastChapter = dto.LastChapter,
         SourceName = dto.SourceName,
+        Source = dto.Source,
         Blocked = dto.Blocked,
     };
 

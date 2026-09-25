@@ -44,6 +44,15 @@ public sealed class DownloadsViewModel : ObservableObject
     /// <summary>空目录提示 (列表为空时显示)。</summary>
     public bool IsEmpty => Files.Count == 0;
 
+    /// <summary>一轮 downloads.list 数据落定 (供页面做一次性列表入场动画; 无订阅者时无副作用)。</summary>
+    public event Action? ListApplied;
+
+    /// <summary>
+    /// 删除 ack 命中行、移除之前发出 (供页面先做单行滑出动画)。
+    /// 订阅者负责随后调用 <see cref="RemoveRow"/> 完成移除; 无订阅者时立即移除, 单测不受影响。
+    /// </summary>
+    public event Action<DownloadBookRow>? RowRemoving;
+
     /// <summary>下载目录 (downloads.list ack 的 dir)。</summary>
     public string Dir
     {
@@ -102,6 +111,7 @@ public sealed class DownloadsViewModel : ObservableObject
         ApplySort();
         IsBusy = false;
         Status = Files.Count == 0 ? "下载目录里还没有书" : $"共 {Files.Count} 本";
+        ListApplied?.Invoke();
     }
 
     /// <summary>表头点击: 同列翻转方向, 换列落到该列的默认方向 (名称升序 / 大小与时间降序)。</summary>
@@ -166,9 +176,28 @@ public sealed class DownloadsViewModel : ObservableObject
             if (string.Equals(Files[i].Path, path, StringComparison.OrdinalIgnoreCase))
             {
                 Status = $"已删除「{Files[i].Name}」";
-                Files.RemoveAt(i);
+                if (RowRemoving is not null)
+                {
+                    // 页面接管移除: 先做滑出动画, 动画完成后回调 RemoveRow。
+                    RowRemoving(Files[i]);
+                }
+                else
+                {
+                    Files.RemoveAt(i);
+                }
+
                 return;
             }
+        }
+    }
+
+    /// <summary>按行对象移除 (删除滑出动画的收尾回调; 行不存在时静默)。</summary>
+    public void RemoveRow(DownloadBookRow row)
+    {
+        var index = Files.IndexOf(row);
+        if (index >= 0)
+        {
+            Files.RemoveAt(index);
         }
     }
 

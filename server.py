@@ -53,7 +53,7 @@ from core import config as _config
 from core import mem as core_mem
 from core import auth_manager as core_auth
 from core.artifacts import (collect_groups, filter_by_group, is_verify_artifact,
-                            load_auth_state, _url_host)
+                            load_auth_state, _url_host, file_fingerprint)
 from core.download import download_run
 from core.search import relevant, search_run
 from core.verify import load_deep_tables, verify_run
@@ -63,7 +63,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.32"
+VERSION = "1.40"
 
 # 重操作:同一时刻只允许一个(busy 语义)。
 HEAVY_CMDS = ("search", "verify", "download", "auth.fetch")
@@ -155,15 +155,24 @@ def _init_engine(source_dir, log=None):
     return auth, deep
 
 
-def _merge_sources(source_dir, files=None, log=None):
+def _merge_sources(source_dir, files=None, log=None, state_file=None):
     """合并工作源(照抄 cli._merge_sources):有 .good.json 用有效表,否则全量表,
     跨文件按 (书源名, 站点 URL) 去重、有效表来源优先。
 
     files: 只加载这些文件名(服务端=sources 清单;None=目录下全部原始表,
     与 cli.py 语义一致)。
+    state_file: sel_state 路径(可选)。传入时校验信任记录 verify_dones[fn]
+    的 origin 指纹与当前文件不符 → 视为陈旧,该文件回退全量表(源文件被
+    替换后旧校验结果不再冒充有效表)。无记录的文件保持旧行为(兼容旧数据)。
     """
     source_dir = Path(source_dir)
     names = None if files is None else set(files)
+    dones = {}
+    if state_file:
+        try:
+            dones = core_mem.load_state(state_file).get("verify_dones") or {}
+        except Exception:
+            dones = {}
     merged = []
     for p in _discover_files(source_dir):
         if names is not None and p.name not in names:
@@ -176,7 +185,13 @@ def _merge_sources(source_dir, files=None, log=None):
             continue
         good = p.with_name(p.stem + ".good.json")
         use, use_good = srcs, False
-        if good.exists():
+        rec = dones.get(p.name) or {}
+        stale = bool(rec.get("origin")) and rec["origin"] != file_fingerprint(p)
+        if stale:
+            if log:
+                log("[注意] %s 的校验结果已过期(源文件已变更), 使用全量表; 重校验后恢复有效表。"
+                    % p.name)
+        elif good.exists():
             try:
                 use = engine.load_sources(str(good))
                 use_good = True
@@ -341,7 +356,8 @@ class Server:
     # ------------------------------------------------------- 命令实现 -------
     def _cmd_init(self, msg):
         files = self._all_files()
-        srcs = _merge_sources(self.source_dir, self._checked(), log=None)
+        srcs = _merge_sources(self.source_dir, self._checked(), log=None,
+                            state_file=self._state_file)
         auth = load_auth_state()
         self._groups = collect_groups(srcs)
         info = dict(self._paths_info())
@@ -354,7 +370,8 @@ class Server:
     def _get_groups(self):
         """分组名列表(缓存):hello 未发/清单变更后按需合并工作源重算。"""
         if self._groups is None:
-            srcs = _merge_sources(self.source_dir, self._checked(), log=None)
+            srcs = _merge_sources(self.source_dir, self._checked(), log=None,
+                            state_file=self._state_file)
             self._groups = collect_groups(srcs)
         return self._groups
 
@@ -637,7 +654,8 @@ class Server:
             key, fuzzy, rel, domain, deep_only, group, stop))
 
     def _run_search(self, key, fuzzy, rel, domain, deep_only, group, stop):
-        srcs = _merge_sources(self.source_dir, self._checked(), log=self.emit_log)
+        srcs = _merge_sources(self.source_dir, self._checked(), log=self.emit_log,
+                            state_file=self._state_file)
         if group and group != "全部":
             total = len(srcs)
             srcs = filter_by_group(srcs, group)
@@ -649,7 +667,7 @@ class Server:
                 self.emit_log("深度过滤:跳过 %d 个试搜未通过源" % len(skipped))
         if not srcs:
             self.emit_log("没有可用书源,无法搜索。")
-            self.emit(("sres", (0, fuzzy)))      # 仍需收尾信号给前端解锁
+            self.emit(("sres", (0, fuzzy, [])))  # 仍需收尾信号给前端解锁
             return
         keep = (lambda h: relevant(h, key, domain)) if rel else None
         search_run(srcs, key, emit=self.emit, stop=stop, fuzzy=fuzzy, keep=keep)
@@ -681,7 +699,8 @@ class Server:
             self.emit(("vdone", (0, 0, 0, 0.0, False)))
             return
         verify_run(fl, emit=self.emit, stop=stop, deep=deep,
-                   reload_files=[fn for fn, _ in fl])
+                   reload_files=[fn for fn, _ in fl],
+                   state_file=self._state_file)
 
     def _cmd_download(self, msg):
         hits = msg.get("hits")
@@ -715,12 +734,71 @@ class Server:
         self.ack("stop", stopped=bool(stop), busy=busy, running=running)
 
     # ---------------------------------------------------- sources 命令族 -----
+    def _verify_dones(self):
+        """信任记录表(读失败按空表)。"""
+        if not self._state_file:
+            return {}
+        try:
+            return core_mem.load_state(self._state_file).get("verify_dones") or {}
+        except Exception:
+            return {}
+
+    def _verify_summary(self, fn, dones=None):
+        """单文件的校验产物摘要(供清单展示,无产物返回 None):
+        good(有效表源数) / total+failed+reasons(error 表 _meta) /
+        deep(深度判定计数) / stale(源文件变更后校验结果过期)。"""
+        base = self.source_dir / fn
+        out = {}
+        try:
+            good = base.with_name(base.stem + ".good.json")
+            if good.exists():
+                data = json.loads(good.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    out["good"] = len(data)
+        except Exception:
+            pass
+        try:
+            err = base.with_name(base.stem + ".error.json")
+            if err.exists():
+                meta = (json.loads(err.read_text(encoding="utf-8"))
+                        .get("_meta") or {})
+                if meta.get("total"):
+                    out["total"] = meta.get("total")
+                if meta.get("failed") is not None:
+                    out["failed"] = meta.get("failed")
+                if meta.get("reason_summary"):
+                    out["reasons"] = meta.get("reason_summary")
+        except Exception:
+            pass
+        try:
+            deep = base.with_name(base.stem + ".deep.json")
+            if deep.exists():
+                meta = (json.loads(deep.read_text(encoding="utf-8"))
+                        .get("_meta") or {})
+                lv = {k: meta[k] for k in ("search_ok", "search_no_result",
+                                           "search_error", "no_search",
+                                           "content_ok", "content_fail")
+                      if meta.get(k)}
+                if lv:
+                    out["deep"] = lv
+        except Exception:
+            pass
+        try:
+            rec = (dones if dones is not None else self._verify_dones()).get(fn) or {}
+            if rec.get("origin") and rec["origin"] != file_fingerprint(base):
+                out["stale"] = True
+        except Exception:
+            pass
+        return out or None
+
     def _cmd_sources_list(self, msg):
         allf = self._all_files()
         checked = set(self._checked())
+        dones = self._verify_dones()
         self.ack("sources.list",
                  files=[{"name": fn, "checked": fn in checked,
-                         "exists": (self.source_dir / fn).exists()}
+                         "exists": (self.source_dir / fn).exists(),
+                         "summary": self._verify_summary(fn, dones)}
                         for fn in allf],
                  checked=self._checked(), dir=str(self.source_dir),
                  groups=self._get_groups())

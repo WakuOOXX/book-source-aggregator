@@ -24,11 +24,10 @@
 
         <!-- 顶栏 + 贴顶校验条 (StackPanel: 收起的 InfoBar 不占位, 不会多出间距) -->
         <StackPanel Grid.Row="0">
-        <!-- ==================== 顶栏: 标题 + 校验/深度校验按钮 ==================== -->
+        <!-- ==================== 顶栏: 标题 + [☑深度校验][校验书源] ==================== -->
         <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
@@ -43,38 +42,30 @@
                            Foreground="{ThemeResource TextSecondaryBrush}" />
             </StackPanel>
 
-            <Button Grid.Column="1"
-                    x:Name="VerifyButton"
-                    Style="{StaticResource AccentButtonStyle}"
-                    Content="{Binding VerifyButtonText}"
-                    MinWidth="110"
-                    AutomationProperties.Name="校验书源"
-                    Click="VerifyButton_Click" />
-            <Button Grid.Column="2"
-                    x:Name="DeepVerifyButton"
-                    Content="{Binding DeepVerifyButtonText}"
-                    MinWidth="110"
-                    AutomationProperties.Name="深度校验"
-                    Click="DeepVerifyButton_Click" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Button x:Name="ClearVerifyButton"
+                        Content="清除校验结果"
+                        IsEnabled="{Binding IsIdle}"
+                        ToolTipService.ToolTip="删除校验产生的有效/失效表与深度判定, 搜索恢复使用原始书源文件; 不影响书源文件、登录头和已下载的书。"
+                        AutomationProperties.Name="清除校验结果"
+                        Click="ClearVerify_Click" />
+                <CheckBox x:Name="DeepVerifyCheck"
+                          Content="深度校验"
+                          IsChecked="{Binding DeepVerifyChecked, Mode=TwoWay}"
+                          IsEnabled="{Binding IsIdle}"
+                          MinWidth="90"
+                          VerticalAlignment="Center"
+                          ToolTipService.ToolTip="勾选后校验会对有效源追加试搜+分类探测, 耗时明显更长"
+                          AutomationProperties.Name="深度校验选项" />
+                <Button x:Name="VerifyButton"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Content="{Binding VerifyButtonText}"
+                        IsEnabled="{Binding CanToggleVerify}"
+                        MinWidth="110"
+                        AutomationProperties.Name="校验书源"
+                        Click="VerifyButton_Click" />
+            </StackPanel>
         </Grid>
-
-        <!-- 校验进度贴顶常驻: 下方校验区在 ScrollViewer 里, 用户滚回文件清单就看不到进度了。
-             IsClosable=False —— 进度不是可忽略的通知, 校验结束自己收。
-             注: Severity 的枚举成员是 Informational, 写成 Information 会让 XamlCompiler 静默 exit 1。 -->
-        <muxc:InfoBar x:Name="VerifyInfoBar"
-                      Margin="0,12,0,0"
-                      IsOpen="{Binding IsVerifying, Mode=OneWay}"
-                      IsClosable="False"
-                      Severity="Informational"
-                      Title="校验进行中"
-                      Message="{Binding VerifyStatus}"
-                      AutomationProperties.Name="校验进度">
-            <ProgressBar x:Name="VerifyTopProgressBar"
-                         Value="{Binding VerifyPercent}"
-                         Maximum="100"
-                         MinWidth="240"
-                         VerticalAlignment="Center" />
-        </muxc:InfoBar>
         </StackPanel>
 
         <!-- ==================== 内容区 (可滚动) ==================== -->
@@ -114,13 +105,15 @@
                                    Foreground="{ThemeResource TextTertiaryBrush}"
                                    Visibility="{Binding IsListLoaded, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}" />
 
-                        <!-- 表头行: 列宽与行模板逐列一致 -->
+                        <!-- 表头行: 列宽与行模板逐列一致。
+                             注: 末列操作必须是定宽 —— Auto 列按内容自适应, 表头(文字 25px)
+                             与行(按钮 78px)宽差会整体推移前面的列, 造成表头/行错位。 -->
                         <Grid Padding="8,2" ColumnSpacing="8" Visibility="{Binding IsListLoaded, Converter={StaticResource BoolToVisibilityConverter}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="80" />
                                 <ColumnDefinition Width="220" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="90" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="文件名" FontWeight="SemiBold"
                                        FontSize="{ThemeResource FontSizeCaption}"
@@ -156,12 +149,13 @@
                                 <DataTemplate x:DataType="viewmodels:SourceFileItem">
                                     <Grid Padding="8,6" ColumnSpacing="8"
                                           AutomationProperties.Name="{Binding Name}"
-                                          AutomationProperties.HelpText="{Binding StatusText}">
+                                          AutomationProperties.HelpText="{Binding StatusText}"
+                                          ToolTipService.ToolTip="{Binding DetailText}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="80" />
                                             <ColumnDefinition Width="220" />
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="90" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                             <Ellipse Width="10" Height="10" VerticalAlignment="Center"
