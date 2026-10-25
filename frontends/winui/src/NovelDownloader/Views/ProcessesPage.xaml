@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NovelDownloader.Views.ProcessesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NovelDownloader.ViewModels"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="Transparent">
+
+    <!-- 进程页 (v1.42): 下载/校验任务的注册表镜像。
+         表格 = 表头 Grid + ListView 定宽列 (列宽一律定宽/比例, Auto 会按表头与行内容
+         各自自适应把后面的列推错位 —— 项目既有教训)。 -->
+    <Grid Margin="{ThemeResource PageMargin}" RowSpacing="{ThemeResource SpacingL}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="进程"
+                       FontFamily="{ThemeResource DisplayFontFamily}"
+                       FontSize="{ThemeResource FontSizeTitleLarge}"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextPrimaryBrush}" />
+            <TextBlock Text="下载与校验任务都在这里跑: 可暂停、中断、移除; 下载域触发限流时任务会显示冷却倒计时。"
+                       TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextSecondaryBrush}" />
+        </StackPanel>
+
+        <!-- 顶部行: 统计徽标 + 限流策略 + 清空已完成 -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
+            <Border VerticalAlignment="Center"
+                    Padding="10,4" CornerRadius="{ThemeResource ControlCornerRadiusSmall}"
+                    Background="{ThemeResource AccentLightBrush}">
+                <TextBlock Text="{Binding HeaderText}"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource AccentTextBrush}" />
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="限流策略" VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextSecondaryBrush}" />
+                <ComboBox x:Name="PolicyCombo"
+                          MinWidth="180"
+                          AutomationProperties.Name="限流策略"
+                          SelectionChanged="PolicyCombo_SelectionChanged" />
+            </StackPanel>
+            <Button x:Name="ClearDoneButton"
+                    Content="清空已完成"
+                    Click="ClearDone_Click"
+                    VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- 任务表格 -->
+        <Border Grid.Row="2"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 表头: 列宽与行模板逐一相同 -->
+                <Grid Grid.Row="0" Padding="12,10" ColumnSpacing="8"
+                      Background="{ThemeResource CardSoftBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="56" />
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="210" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="类型" FontWeight="SemiBold"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="1" Text="名称" FontWeight="SemiBold"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="2" Text="方式" FontWeight="SemiBold"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="3" Text="状态" FontWeight="SemiBold"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="4" Text="进度" FontWeight="SemiBold"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="5" Text="操作" FontWeight="SemiBold"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                </Grid>
+
+                <ListView x:Name="TasksView"
+                          Grid.Row="1"
+                          SelectionMode="None"
+                          HorizontalContentAlignment="Stretch"
+                          ItemsSource="{Binding Tasks}">
+                    <ListView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ListView.ItemContainerTransitions>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TaskRow">
+                            <Grid Padding="12,8" ColumnSpacing="8"
+                                  AutomationProperties.Name="{Binding TitleDisplay}"
+                                  ToolTipService.ToolTip="{Binding Note}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="56" />
+                                    <ColumnDefinition Width="3*" />
+                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="210" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 类型: 图标 + 文字 -->
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                                    <FontIcon Glyph="{Binding KindGlyph}" FontSize="14"
+                                              Foreground="{ThemeResource AccentBrush}" />
+                                    <TextBlock Text="{Binding KindDisplay}" VerticalAlignment="Center"
+                                               FontSize="{ThemeResource FontSizeCaption}"
+                                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                                </StackPanel>
+
+                                <!-- 名称 (备注悬停可见) -->
+                                <TextBlock Grid.Column="1" Text="{Binding TitleDisplay}" VerticalAlignment="Center"
+                                           FontSize="{ThemeResource FontSizeBody}"
+                                           Foreground="{ThemeResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+
+                                <!-- 方式 -->
+                                <TextBlock Grid.Column="2" Text="{Binding MetaDisplay}" VerticalAlignment="Center"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextSecondaryBrush}" />
+
+                                <!-- 状态徽标 -->
+                                <Border Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                        Padding="8,2" CornerRadius="{ThemeResource ControlCornerRadiusSmall}"
+                                        Background="{ThemeResource CardSoftBrush}"
+                                        BorderBrush="{ThemeResource BorderBrush}"
+                                        BorderThickness="1">
+                                    <TextBlock Text="{Binding StatusText}"
+                                               FontSize="{ThemeResource FontSizeCaption}"
+                                               Foreground="{Binding StatusKey, Converter={StaticResource TaskStatusToBrushConverter}}" />
+                                </Border>
+
+                                <!-- 进度 -->
+                                <StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="{Binding ProgressText}"
+                                               FontSize="{ThemeResource FontSizeCaption}"
+                                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                                    <ProgressBar Minimum="0" Maximum="100"
+                                                 Value="{Binding ProgressValue, Mode=OneWay}"
+                                                 IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" />
+                                </StackPanel>
+
+                                <!-- 操作 (按状态显隐) -->
+                                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Button Content="暂停" Click="Pause_Click"
+                                            Visibility="{Binding ShowPause, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="继续" Click="Resume_Click"
+                                            Visibility="{Binding ShowResume, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="中断" Style="{StaticResource DangerButtonStyle}" Click="Stop_Click"
+                                            Visibility="{Binding ShowStop, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="移除" Click="Remove_Click"
+                                            Visibility="{Binding ShowRemove, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="返回校验" Style="{StaticResource AccentButtonStyle}" Click="OpenReview_Click"
+                                            Visibility="{Binding ShowOpenReview, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="返回搜索" Click="OpenSearch_Click"
+                                            Visibility="{Binding ShowOpenSearch, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <TextBlock Grid.Row="1"
+                           Text="还没有进程。下载或校验发起后会出现在这里。"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextTertiaryBrush}"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibilityConverter}}" />
+            </Grid>
+        </Border>
+
+        <!-- 状态栏 -->
+        <TextBlock Grid.Row="3"
+                   Text="{Binding Status}"
+                   FontSize="{ThemeResource FontSizeCaption}"
+                   Foreground="{ThemeResource TextSecondaryBrush}" />
+    </Grid>
+</Page>

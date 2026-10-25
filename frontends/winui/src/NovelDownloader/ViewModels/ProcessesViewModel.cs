@@ -1,0 +1,589 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using NovelDownloader.Services.Backend;
+
+namespace NovelDownloader.ViewModels;
+
+/// <summary>
+/// 进程页 VM (v1.42): 后端任务注册表 (下载/校验) 的前端镜像。
+///
+/// 纯逻辑, 不引用任何 WinUI 类型, 所有写入由 EventRouter 在 UI 线程调用。
+/// 数据来源双通道:
+///   - tasks.list ack (整表刷新, 页面加载与定时兜底);
+///   - 带 task_id 的事件 (dlbook/dlprog/dldone/dlcancel/dlcool/arprog/ardone/arerr…) 增量归行。
+/// 状态机: queued/run/pause/done/cancel/fail 为后端口径; "限流冷却"由前端收到
+/// dlcool 时叠加 CoolUntil 时间戳, 倒计时归零回到 run 的显示 (后端无 cool 状态)。
+/// </summary>
+public sealed class ProcessesViewModel : ObservableObject
+{
+    /// <summary>限流策略候选 (值 = 线协议, 文案 = 页面 ComboBox 显示)。</summary>
+    public static readonly IReadOnlyList<OptionItem> Policies = new[]
+    {
+        new OptionItem("auto", "自动 · 先快后慢"),
+        new OptionItem("gentle", "温和 · 3.5 秒/请求"),
+        new OptionItem("std", "标准 · 1.5 秒/请求"),
+        new OptionItem("aggr", "激进 · 0.5 秒/请求"),
+    };
+
+    public ObservableCollection<TaskRow> Tasks { get; } = new();
+
+    private string _policy = "auto";
+    private string _status = "就绪";
+
+    public ProcessesViewModel()
+    {
+        Tasks.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(IsEmpty));
+            OnPropertyChanged(nameof(TotalCount));
+            OnPropertyChanged(nameof(HeaderText));
+        };
+    }
+
+    // ------------------------------------------------------------- 可绑定态 --
+
+    /// <summary>空态提示 (列表为空时居中显示)。</summary>
+    public bool IsEmpty => Tasks.Count == 0;
+
+    /// <summary>任务总数。</summary>
+    public int TotalCount => Tasks.Count;
+
+    /// <summary>进行中数 (排队/运行/暂停/冷却都算未完结)。</summary>
+    public int RunningCount => Tasks.Count(t => !t.IsFinished);
+
+    /// <summary>顶部统计徽标: 「共 N 个 · 进行中 M」。</summary>
+    public string HeaderText => $"共 {TotalCount} 个 · 进行中 {RunningCount}";
+
+    /// <summary>限流策略 (auto/gentle/std/aggr; 来源 config.get 的 download_policy / policy.set ack)。</summary>
+    public string Policy
+    {
+        get => _policy;
+        set
+        {
+            if (SetProperty(ref _policy, NormalizedPolicy(value) ?? _policy))
+            {
+                OnPropertyChanged(nameof(PolicyLabel));
+            }
+        }
+    }
+
+    /// <summary>当前策略的显示文案 (ComboBox 选中项同步)。</summary>
+    public string PolicyLabel
+        => Policies.FirstOrDefault(p => p.Value == _policy)?.Label ?? _policy;
+
+    /// <summary>页面底部状态行。</summary>
+    public string Status
+    {
+        get => _status;
+        set => SetProperty(ref _status, value);
+    }
+
+    // ------------------------------------------------------------ ack 入口 --
+
+    /// <summary>download/review 受理 ack (cmd="task"): 新任务入表 (排队中)。</summary>
+    public void ApplyTaskAck(int id, string kind, string title)
+    {
+        var row = EnsureRow(id, kind, title);
+        row.UpdateStatus("queued");
+        Status = $"已受理任务 #{id}: {title}";
+        RefreshCounts();
+    }
+
+    /// <summary>tasks.list ack: 整表重建 (后端按 id 倒序, 原样保留)。</summary>
+    public void ApplyTasksList(TasksListResult result)
+    {
+        Tasks.Clear();
+        foreach (var dto in result.Items)
+        {
+            Tasks.Add(new TaskRow(dto.Id, dto.Kind, dto.Title, dto.MetaMode)
+            {
+                StatusRaw = dto.Status,
+                Done = dto.Done,
+                Total = dto.Total,
+                Note = dto.Note,
+            });
+        }
+
+        Status = Tasks.Count == 0 ? "还没有进程" : $"已加载 {Tasks.Count} 个进程";
+        RefreshCounts();
+    }
+
+    /// <summary>task.pause ack: 同步暂停/继续态。</summary>
+    public void ApplyPauseAck(int id, bool paused)
+    {
+        if (Find(id) is not { } row)
+        {
+            return;
+        }
+
+        row.UpdateStatus(paused ? "pause" : "run");
+        Status = paused ? $"任务 #{id} 已暂停" : $"任务 #{id} 已继续";
+    }
+
+    /// <summary>task.remove ack: removed=true 移除该行; false=仍在收尾, 提示稍后重试。</summary>
+    public void ApplyRemoveAck(int id, bool removed)
+    {
+        if (removed)
+        {
+            RemoveRow(id);
+            Status = $"已移除任务 #{id}";
+            return;
+        }
+
+        if (Find(id) is { } row)
+        {
+            row.Note = "任务仍在收尾, 稍后再移除";
+        }
+
+        Status = $"任务 #{id} 仍在收尾, 稍后再试";
+    }
+
+    /// <summary>tasks.clear ack: 移除已清掉的完结任务行。</summary>
+    public void ApplyTasksClearAck(IReadOnlyList<int> removedIds)
+    {
+        foreach (var id in removedIds)
+        {
+            RemoveRow(id);
+        }
+
+        Status = $"已清空 {removedIds.Count} 个已完结进程";
+    }
+
+    /// <summary>policy.set ack / config.get 的 download_policy 回填。未知值忽略。</summary>
+    public void ApplyPolicy(string? policy)
+    {
+        var norm = NormalizedPolicy(policy);
+        if (norm is null)
+        {
+            return;
+        }
+
+        Policy = norm;
+    }
+
+    /// <summary>任务/策略命令被拒或出错: 状态行显示原因 (任务行原样保留, 由 tasks.list 兜底)。</summary>
+    public void OnBackendError(string cmd, string message)
+    {
+        Status = $"[失败] {message}";
+    }
+
+    // ----------------------------------------------------------- 事件入口 --
+
+    /// <summary>
+    /// 带 task_id 的下载/校验事件归行 (在 UI 线程调用)。
+    /// dlprog→进度; dlbook→开跑; dldone/dlcancel→完结; dlcool→叠加冷却;
+    /// arprog→校验进度; ardone→完成并记报告; arerr→失败。
+    /// </summary>
+    public void ApplyTaskEvent(BackendEvent ev)
+    {
+        if (ev.TaskId is not int id)
+        {
+            return;
+        }
+
+        // 事件可能先于 tasks.list/ack 到达 (首条事件建行, 标题未知)。
+        var row = Find(id) ?? EnsureRow(id, GuessKind(ev), "");
+
+        switch (ev)
+        {
+            case DownloadBookEvent dlbook:
+                row.UpdateStatus("run");
+                if (row.Total < dlbook.BookCount)
+                {
+                    row.Total = dlbook.BookCount;
+                }
+
+                row.Note = $"{dlbook.Name} ({dlbook.Source}) {dlbook.Message}";
+                break;
+
+            case DownloadProgressEvent dlprog:
+                if (row.StatusRaw == "queued")
+                {
+                    row.UpdateStatus("run");
+                }
+
+                row.Done = dlprog.Done;
+                row.Total = dlprog.Total;
+                row.Note = dlprog.Message;
+                break;
+
+            case DownloadDoneEvent:
+                row.UpdateStatus("done");
+                row.Done = row.Total;
+                break;
+
+            case DownloadCancelEvent:
+                row.UpdateStatus("cancel");
+                break;
+
+            case DownloadErrorEvent err:
+                row.Note = err.Message;
+                break;
+
+            case DownloadCoolEvent cool:
+                row.BeginCooldown(cool.CooldownSeconds, cool.RetryCount);
+                row.Note = $"域名 {cool.Host} 触发限流 (第 {cool.RetryCount} 次)";
+                break;
+
+            case ReviewProgressEvent prog:
+                if (row.StatusRaw == "queued")
+                {
+                    row.UpdateStatus("run");
+                }
+
+                row.Done = prog.Done;
+                row.Total = prog.Total;
+                row.Note = $"{prog.Title} · {prog.Stage}";
+                break;
+
+            case ReviewDoneEvent done:
+                row.UpdateStatus("done");
+                row.Done = row.Total;
+                row.ReportFileName = ReportNameFromPath(done.ReportPath);
+                row.Note = $"{done.Title}: {done.IssueCount} 个问题";
+                ReportReadyArrived?.Invoke(done.Title, row.ReportFileName);
+                break;
+
+            case ReviewErrorEvent arerr:
+                row.UpdateStatus("fail");
+                row.Note = arerr.Message;
+                break;
+        }
+
+        RefreshCounts();
+    }
+
+    /// <summary>单本校验完成 (报告文件名) 通知 — 校验页订阅, 主动拉 reports.get。</summary>
+    public event Action<string, string?>? ReportReadyArrived;
+
+    // ------------------------------------------------------------- 定时器 --
+
+    /// <summary>
+    /// 1 秒心跳 (页面 DispatcherQueueTimer 驱动): 刷新冷却倒计时文字。
+    /// 返回仍有冷却中的行数 (供页面决定是否继续高频刷新, 当前恒传 true 也正确)。
+    /// </summary>
+    public int Tick()
+    {
+        var cooling = 0;
+        foreach (var row in Tasks)
+        {
+            if (row.OnTick())
+            {
+                cooling++;
+            }
+        }
+
+        return cooling;
+    }
+
+    // ---------------------------------------------------------------- 助手 --
+
+    private TaskRow? Find(int id) => Tasks.FirstOrDefault(t => t.Id == id);
+
+    private TaskRow EnsureRow(int id, string kind, string title)
+    {
+        if (Find(id) is { } existing)
+        {
+            // 标题/类型补全 (事件先到时行是占位建的)。
+            if (existing.KindRaw == "" && kind.Length > 0)
+            {
+                existing.KindRaw = kind;
+            }
+
+            if (existing.Title == "" && title.Length > 0)
+            {
+                existing.Title = title;
+            }
+
+            return existing;
+        }
+
+        var row = new TaskRow(id, kind, title, "");
+        Tasks.Add(row);
+        return row;
+    }
+
+    private void RemoveRow(int id)
+    {
+        if (Find(id) is { } row)
+        {
+            Tasks.Remove(row);
+        }
+    }
+
+    private void RefreshCounts()
+    {
+        OnPropertyChanged(nameof(RunningCount));
+        OnPropertyChanged(nameof(HeaderText));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(TotalCount));
+    }
+
+    private static string? NormalizedPolicy(string? policy)
+        => Policies.Any(p => p.Value == policy) ? policy : null;
+
+    /// <summary>事件先于 ack 到达时按事件 kind 猜任务类型 (仅建占位行用)。</summary>
+    private static string GuessKind(BackendEvent ev) => ev switch
+    {
+        ReviewProgressEvent or ReviewDoneEvent or ReviewErrorEvent or ReviewHitEvent => "review",
+        _ => "download",
+    };
+
+    /// <summary>报告绝对路径 → 文件名 (reports.get 只收文件名; 已是裸名原样返回)。</summary>
+    public static string ReportNameFromPath(string path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return "";
+        }
+
+        var name = path.Replace('\\', '/');
+        var idx = name.LastIndexOf('/');
+        return idx >= 0 ? name[(idx + 1)..] : name;
+    }
+}
+
+/// <summary>
+/// 进程表一行。StatusRaw ∈ queued/run/pause/done/cancel/fail (后端口径);
+/// 冷却由 CoolUntil 叠加 —— IsCooling 时状态显示「限流冷却 Ns」倒计时, 归零回 run。
+/// 操作按钮显隐全部由状态推导 (ShowPause/ShowResume/ShowStop/ShowRemove/ShowOpenSearch/ShowOpenReview)。
+/// </summary>
+public sealed class TaskRow : ObservableObject
+{
+    public TaskRow(int id, string kind, string title, string metaMode)
+    {
+        Id = id;
+        _kindRaw = kind;
+        _title = title;
+        _metaMode = metaMode;
+    }
+
+    public int Id { get; }
+
+    private string _kindRaw;
+    private string _title;
+    private string _metaMode;
+
+    private string _statusRaw = "queued";
+    private int _done;
+    private int _total;
+    private string _note = "";
+    private string? _reportFileName;
+
+    private DateTimeOffset _coolUntil = DateTimeOffset.MinValue;
+    private int _coolSeconds;
+    private int _coolRetry;
+
+    /// <summary>任务类型原值 (download/review)。</summary>
+    public string KindRaw
+    {
+        get => _kindRaw;
+        set
+        {
+            if (SetProperty(ref _kindRaw, value))
+            {
+                OnPropertyChanged(nameof(KindDisplay));
+            }
+        }
+    }
+
+    /// <summary>类型显示: 下载 / 校验。</summary>
+    public string KindDisplay => _kindRaw == "review" ? "校验" : "下载";
+
+    /// <summary>类型图标 glyph (E896=下载, E73E=校验勾选, 与导航一致)。</summary>
+    public string KindGlyph => _kindRaw == "review" ? "\uE73E" : "\uE896";
+
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            if (SetProperty(ref _title, value))
+            {
+                OnPropertyChanged(nameof(TitleDisplay));
+            }
+        }
+    }
+
+    /// <summary>名称显示 (占位行标题未知时给 id)。</summary>
+    public string TitleDisplay
+        => string.IsNullOrWhiteSpace(_title) ? $"任务 #{Id}" : _title;
+
+    /// <summary>方式 (meta.mode): single/batch/local/deep → 中文, 其余原样。</summary>
+    public string MetaMode
+    {
+        get => _metaMode;
+        set => SetProperty(ref _metaMode, value);
+    }
+
+    public string MetaDisplay => _metaMode switch
+    {
+        "single" => "单本",
+        "batch" => "批量",
+        "merge" => "批量",
+        "local" => "本地规则",
+        "deep" => "交叉+AI",
+        "" => "—",
+        _ => _metaMode,
+    };
+
+    /// <summary>后端状态原值 (queued/run/pause/done/cancel/fail)。</summary>
+    public string StatusRaw
+    {
+        get => _statusRaw;
+        set
+        {
+            if (SetProperty(ref _statusRaw, value))
+            {
+                RefreshStatusDisplay();
+                OnAllFlagsChanged();
+            }
+        }
+    }
+
+    /// <summary>按后端口径切换状态 (queued/run/pause/done/cancel/fail)。</summary>
+    public void UpdateStatus(string status) => StatusRaw = status;
+
+    public int Done
+    {
+        get => _done;
+        set
+        {
+            if (SetProperty(ref _done, value))
+            {
+                OnPropertyChanged(nameof(ProgressText));
+                OnPropertyChanged(nameof(ProgressValue));
+                OnPropertyChanged(nameof(IsProgressIndeterminate));
+            }
+        }
+    }
+
+    public int Total
+    {
+        get => _total;
+        set
+        {
+            if (SetProperty(ref _total, value))
+            {
+                OnPropertyChanged(nameof(ProgressText));
+                OnPropertyChanged(nameof(ProgressValue));
+                OnPropertyChanged(nameof(IsProgressIndeterminate));
+            }
+        }
+    }
+
+    /// <summary>备注/当前动作 (失败原因、当前章节、限流域名等)。</summary>
+    public string Note
+    {
+        get => _note;
+        set => SetProperty(ref _note, value);
+    }
+
+    /// <summary>校验报告文件名 (ardone 记下, 「返回校验」用 reports.get 拉取)。</summary>
+    public string? ReportFileName
+    {
+        get => _reportFileName;
+        set => SetProperty(ref _reportFileName, value);
+    }
+
+    // -------------------------------------------------------------- 冷却 --
+
+    /// <summary>冷却截止时刻 (dlcool 到达时 = now + cooldown_seconds)。</summary>
+    public DateTimeOffset CoolUntil => _coolUntil;
+
+    public int CoolSeconds => _coolSeconds;
+
+    public int CoolRetry => _coolRetry;
+
+    /// <summary>叠加限流冷却 (状态原值不变, 显示层优先呈现冷却倒计时)。</summary>
+    public void BeginCooldown(int cooldownSeconds, int retryCount)
+    {
+        _coolSeconds = Math.Max(0, cooldownSeconds);
+        _coolRetry = retryCount;
+        _coolUntil = DateTimeOffset.Now.AddSeconds(_coolSeconds);
+        RefreshStatusDisplay();
+    }
+
+    /// <summary>1 秒心跳: 冷却中则刷新倒计时; 归零时切回 run 显示。返回是否仍在冷却。</summary>
+    public bool OnTick()
+    {
+        if (!IsCooling)
+        {
+            return false;
+        }
+
+        RefreshStatusDisplay();
+        return RemainingCoolSeconds > 0;
+    }
+
+    public bool IsCooling => RemainingCoolSeconds > 0;
+
+    /// <summary>剩余冷却秒数 (向上取整, 归零即出冷却态)。</summary>
+    public int RemainingCoolSeconds
+        => _coolUntil > DateTimeOffset.Now
+            ? (int)Math.Ceiling((_coolUntil - DateTimeOffset.Now).TotalSeconds)
+            : 0;
+
+    // ----------------------------------------------------------- 展示推导 --
+
+    /// <summary>状态徽标文案: 优先冷却倒计时, 其次后端状态。</summary>
+    public string StatusText => IsCooling
+        ? $"限流冷却 {RemainingCoolSeconds}s"
+        : _statusRaw switch
+        {
+            "queued" => "排队中",
+            "run" => "进行中",
+            "pause" => "已暂停",
+            "done" => "已完成",
+            "cancel" => "已取消",
+            "fail" => "失败",
+            _ => _statusRaw,
+        };
+
+    /// <summary>状态色键 (TaskStatusToBrushConverter 用): cool 优先, 否则原状态。</summary>
+    public string StatusKey => IsCooling ? "cool" : _statusRaw;
+
+    /// <summary>进度文字: done/total (total 未知时 —)。</summary>
+    public string ProgressText => _total > 0 ? $"{_done}/{_total}" : $"{_done}/—";
+
+    /// <summary>进度条 0-100 (total 未知时 0)。</summary>
+    public double ProgressValue
+        => _total > 0 ? Math.Clamp(100.0 * _done / _total, 0, 100) : 0;
+
+    /// <summary>total 未知时进度条走不确定模式。</summary>
+    public bool IsProgressIndeterminate => _total <= 0;
+
+    /// <summary>是否已完结 (不再计入「进行中」)。</summary>
+    public bool IsFinished => _statusRaw is "done" or "cancel" or "fail";
+
+    // ------------------------------------------------------------ 操作显隐 --
+
+    public bool ShowPause => _statusRaw == "run" && !IsCooling;
+    public bool ShowResume => _statusRaw == "pause";
+    public bool ShowStop => _statusRaw is "run" or "pause" or "queued";
+    public bool ShowRemove => IsFinished;
+    public bool ShowOpenSearch => _statusRaw == "done" && _kindRaw != "review";
+    public bool ShowOpenReview => _statusRaw == "done" && _kindRaw == "review";
+
+    /// <summary>冷却边界 (开始/结束) 刷新显示: 状态徽标与「暂停」按钮显隐都依赖 IsCooling。</summary>
+    private void RefreshStatusDisplay()
+    {
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusKey));
+        OnPropertyChanged(nameof(IsCooling));
+        OnPropertyChanged(nameof(ShowPause));
+    }
+
+    private void OnAllFlagsChanged()
+    {
+        OnPropertyChanged(nameof(ShowPause));
+        OnPropertyChanged(nameof(ShowResume));
+        OnPropertyChanged(nameof(ShowStop));
+        OnPropertyChanged(nameof(ShowRemove));
+        OnPropertyChanged(nameof(ShowOpenSearch));
+        OnPropertyChanged(nameof(ShowOpenReview));
+        OnPropertyChanged(nameof(IsFinished));
+    }
+}

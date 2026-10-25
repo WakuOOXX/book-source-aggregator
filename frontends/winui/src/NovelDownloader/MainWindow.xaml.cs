@@ -282,7 +282,7 @@ public sealed partial class MainWindow : Window
     private void SetNavTexts(bool visible)
     {
         var textVis = visible ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var row in new[] { NavRowSearch, NavRowSources, NavRowDownloads, NavRowAuth, NavRowSettings })
+        foreach (var row in new[] { NavRowSearch, NavRowSources, NavRowDownloads, NavRowAuth, NavRowReview, NavRowProcesses, NavRowSettings })
         {
             ((TextBlock)row.Children[1]).Visibility = textVis;
         }
@@ -375,6 +375,8 @@ public sealed partial class MainWindow : Window
         NavPillSources.Visibility = PillOn(current, "sources");
         NavPillDownloads.Visibility = PillOn(current, "downloads");
         NavPillAuth.Visibility = PillOn(current, "auth");
+        NavPillReview.Visibility = PillOn(current, "review");
+        NavPillProcesses.Visibility = PillOn(current, "processes");
         NavPillSettings.Visibility = PillOn(current, "settings");
     }
 
@@ -389,6 +391,8 @@ public sealed partial class MainWindow : Window
             "sources" => typeof(SourcesPage),
             "downloads" => typeof(DownloadsPage),
             "auth" => typeof(AuthPage),
+            "review" => typeof(ReviewPage),
+            "processes" => typeof(ProcessesPage),
             "settings" => typeof(LogSettingsPage),
             _ => typeof(MainPage),
         };
@@ -400,5 +404,38 @@ public sealed partial class MainWindow : Window
         {
             ContentFrame.Navigate(pageType);
         }
+    }
+
+    // ------------------------------------------------------ 跨页导航入口 --
+
+    /// <summary>
+    /// 跨页导航入口 (校验页受理后跳进程页 / 进程页「返回搜索/返回校验」)。
+    /// tag ∈ search/sources/downloads/auth/review/processes/settings。
+    /// </summary>
+    public void NavigateToTag(string tag) => NavigateTo(tag);
+
+    /// <summary>
+    /// 跳到校验页并加载指定报告 (进程页「返回校验」): reportName 为
+    /// reports/ 下的文件名 (书名.review.json)。空名只导航不加载。
+    /// </summary>
+    public void NavigateToReviewWithReport(string? reportName)
+    {
+        NavigateTo("review");
+        if (!string.IsNullOrWhiteSpace(reportName)
+            && ContentFrame.Content is ReviewPage page)
+        {
+            page.OpenReport(reportName);
+        }
+    }
+
+    /// <summary>跳到搜索页并把书名填进搜索框 (进程页「返回搜索」; 框名拿不到时只导航)。</summary>
+    public void NavigateToSearchWithKeyword(string? keyword)
+    {
+        if (!string.IsNullOrWhiteSpace(keyword) && App.MainVM is { } mvm)
+        {
+            mvm.Keyword = keyword;
+        }
+
+        NavigateTo("search");
     }
 }

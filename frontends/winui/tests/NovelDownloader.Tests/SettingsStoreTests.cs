@@ -150,4 +150,68 @@ public class SettingsStoreTests
         var check = new SettingsStore(dir);
         Assert.False(check.GetOption(SettingsStore.OptDeepVerify, true));
     }
+
+    // ------------------------------------------------- v1.42 回填 bug 回归 --
+
+    [Fact]
+    public void StringAndIntOptions_RestoredAcrossInstances_Regression()
+    {
+        // 回归: Save 把 string/int 选项写在 options 节点下, 旧 Load 却从根上读,
+        // 导致 domain/search_workers 等重启不回填 (基线 2 条红测试的根因)。
+        var dir = TempDir();
+
+        var store1 = new SettingsStore(dir);
+        store1.SetOption(SettingsStore.OptDomain, "作者");
+        store1.SetOption(SettingsStore.OptMode, "全部下载");
+        store1.SetOption(SettingsStore.OptSearchWorkers, 64);
+        store1.SetOption(SettingsStore.OptDownloadWorkers, 4);
+
+        var store2 = new SettingsStore(dir);
+        Assert.Equal("作者", store2.GetOption(SettingsStore.OptDomain, "自动"));
+        Assert.Equal("全部下载", store2.GetOption(SettingsStore.OptMode, "万里挑一"));
+        Assert.Equal(64, store2.GetOption(SettingsStore.OptSearchWorkers, 0));
+        Assert.Equal(4, store2.GetOption(SettingsStore.OptDownloadWorkers, 0));
+    }
+
+    [Fact]
+    public void LegacyRootLevelOptionKeys_FallbackRead()
+    {
+        // 兼容: 旧版 bug 会把 string/int 键写到 settings.json 根上, 升级后也能读回。
+        var dir = TempDir();
+        File.WriteAllText(Path.Combine(dir, "settings.json"), """
+        {
+          "theme": 0,
+          "seen_onboarding": false,
+          "data_dir": null,
+          "domain": "书名",
+          "mode": "全部下载",
+          "search_workers": 128,
+          "verify_workers": 16,
+          "download_workers": 8
+        }
+        """);
+
+        var store = new SettingsStore(dir);
+
+        Assert.Equal("书名", store.GetOption(SettingsStore.OptDomain, "自动"));
+        Assert.Equal("全部下载", store.GetOption(SettingsStore.OptMode, "万里挑一"));
+        Assert.Equal(128, store.GetOption(SettingsStore.OptSearchWorkers, 0));
+        Assert.Equal(16, store.GetOption(SettingsStore.OptVerifyWorkers, 0));
+        Assert.Equal(8, store.GetOption(SettingsStore.OptDownloadWorkers, 0));
+    }
+
+    [Fact]
+    public void ReviewMode_PersistsAcrossInstances()
+    {
+        var dir = TempDir();
+
+        var seed = new SettingsStore(dir);
+        seed.SetOption(SettingsStore.OptReviewMode, "deep");
+
+        var vm = new ReviewViewModel(new SettingsStore(dir));
+        Assert.True(vm.IsDeep);
+
+        var store2 = new SettingsStore(dir);
+        Assert.Equal("deep", store2.GetOption(SettingsStore.OptReviewMode, "local"));
+    }
 }

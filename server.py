@@ -15,7 +15,7 @@ stdout —— 「print 输出」换成「JSONL 输出」。
 
 后端 → 前端的消息类型:
   hello  init 的应答(版本 / JS 引擎 / 源统计);
-  event  core 的 15 种 kind 原样平移:
+  event  core 的 20 种 kind 原样平移(下载事件额外带 task_id 归属):
          {"type":"event","kind":<kind>,"payload":<payload>};
   ack    命令受理确认与只读查询结果(stop / sources.* / auth.* / config.get),
          带 "cmd" 字段与命令专属数据;
@@ -43,9 +43,11 @@ import os
 import shutil
 import sys
 import threading
+import time
 from pathlib import Path
 
 from legado import engine, jsengine
+from legado import throttle
 from legado.normalize import dedupe_sources
 
 import core
@@ -55,6 +57,8 @@ from core import auth_manager as core_auth
 from core.artifacts import (collect_groups, filter_by_group, is_verify_artifact,
                             load_auth_state, _url_host, file_fingerprint)
 from core.download import download_run
+from core.review import (review_run, load_ai_config, save_ai_config,
+                         test_ai_config)
 from core.search import relevant, search_run
 from core.verify import load_deep_tables, verify_run
 
@@ -63,10 +67,16 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.41"
+VERSION = "1.42"
 
-# 重操作:同一时刻只允许一个(busy 语义)。
-HEAVY_CMDS = ("search", "verify", "download", "auth.fetch")
+# 重操作:同一时刻只允许一个(busy 语义)。下载/校验审查自 v1.42 起走任务注册表
+# (多进程并行 + 独立暂停/中断), 不再占用这个槽位。
+HEAVY_CMDS = ("search", "verify", "auth.fetch")
+
+# 任务并发上限: 下载同时 2 个(章节抓取本身还有每书 DOWNLOAD_WORKERS 线程),
+# AI 审校同时 2 个(按量计费, 不放大并发)。超出的任务排队(queued)。
+MAX_DL_TASKS = 2
+MAX_RV_TASKS = 2
 
 
 # ------------------------------------------------------------ JSONL 输出 -----
@@ -245,6 +255,12 @@ class Server:
         self._thread = None
         self._auth_handle = None            # CDP 抓取浏览器句柄(单站两段式)
         self._auth_mgr = None               # 登录头批量三段式状态机(AuthManager)
+        # ---- 任务注册表(v1.42): 下载/校验审查都是任务, 可多个并行 ----
+        self._tasks = {}                    # id -> task dict
+        self._task_seq = 0
+        self._task_lock = threading.Lock()
+        self._dl_sem = threading.Semaphore(MAX_DL_TASKS)
+        self._rv_sem = threading.Semaphore(MAX_RV_TASKS)
         self.checked_files = self._load_checked()   # None = 清单未定(用全部)
         self._groups = None                     # 分组名缓存(sources 变更后置 None 重算)
 
@@ -320,11 +336,143 @@ class Server:
         return True
 
     def join(self, timeout=5.0):
-        """测试/收尾用:等当前重操作线程结束。"""
+        """测试/收尾用:等当前重操作线程结束(含全部任务线程)。"""
         t = self._thread
         if t is not None:
             t.join(timeout)
-        return not (t is not None and t.is_alive())
+        with self._task_lock:
+            threads = [task["_thread"] for task in self._tasks.values()
+                       if task["_thread"] is not None]
+        for th in threads:
+            th.join(timeout)
+        return not (t is not None and t.is_alive()) and \
+            all(not th.is_alive() for th in threads)
+
+    # -------------------------------------------------- 任务注册表 ----------
+    # 下载与校验审查(v1.42): 每个任务一条线程 + 独立 stop/pause Event,
+    # 事件全部带 task_id, 前端「进程」页按 task_id 归行。并发上限用信号量
+    # 控制(下载 2 / 审查 2), 超出的任务排队等槽位。
+    def _spawn_task(self, kind, title, meta, run_fn):
+        """登记并启动一个任务。run_fn(stop, pause) 在工作线程里执行。
+        返回 task_id; kind: "download" | "review"。"""
+        with self._task_lock:
+            self._task_seq += 1
+            tid = self._task_seq
+            task = {"id": tid, "kind": kind, "title": title, "meta": meta,
+                    "status": "queued", "done": 0, "total": 0, "note": "",
+                    "stop": threading.Event(), "pause": threading.Event(),
+                    "_thread": None}
+            self._tasks[tid] = task
+
+        def run():
+            sem = self._dl_sem if kind == "download" else self._rv_sem
+            self._current_task_id.v = tid
+            with sem:
+                if task["stop"].is_set():
+                    task["status"] = "cancel"
+                    return
+                task["status"] = "run"
+                try:
+                    run_fn(task["stop"], task["pause"])
+                except Exception as e:
+                    task["status"] = "fail"
+                    task["note"] = str(e)[:200]
+                    self.emit_log("[失败] %s任务《%s》: %s" % (kind, title, e))
+                else:
+                    if task["stop"].is_set():
+                        task["status"] = "cancel"
+                    elif task["status"] != "pause":
+                        task["status"] = "done"
+
+        th = threading.Thread(target=run, daemon=True)
+        task["_thread"] = th
+        th.start()
+        self.ack_task(tid)
+        return tid
+
+    def ack_task(self, tid):
+        task = self._tasks.get(tid)
+        if task:
+            self.ack("task", id=tid, kind=task["kind"], title=task["title"])
+
+    def _task_payload(self, task):
+        return {"id": task["id"], "kind": task["kind"], "title": task["title"],
+                "meta": task["meta"], "status": task["status"],
+                "done": task["done"], "total": task["total"], "note": task["note"]}
+
+    def _cmd_tasks_list(self, msg):
+        with self._task_lock:
+            items = [self._task_payload(t) for t in
+                     sorted(self._tasks.values(), key=lambda t: -t["id"])]
+        self.ack("tasks.list", items=items)
+
+    def _get_task(self, tid, cmd):
+        try:
+            tid = int(tid)
+        except (TypeError, ValueError):
+            self.error("%s 缺少有效 id" % cmd, cmd=cmd)
+            return None
+        task = self._tasks.get(tid)
+        if task is None:
+            self.error("任务不存在: %s" % tid, cmd=cmd)
+        return task
+
+    def _cmd_task_stop(self, msg):
+        task = self._get_task(msg.get("id"), "task.stop")
+        if task is None:
+            return
+        task["stop"].set()
+        task["pause"].clear()
+        self.ack("task.stop", id=task["id"], stopping=True)
+
+    def _cmd_task_pause(self, msg):
+        task = self._get_task(msg.get("id"), "task.pause")
+        if task is None:
+            return
+        want = bool(msg.get("value", True))
+        if want:
+            task["pause"].set()
+            if task["status"] == "run":
+                task["status"] = "pause"
+        else:
+            task["pause"].clear()
+            if task["status"] == "pause":
+                task["status"] = "run"
+        self.ack("task.pause", id=task["id"], paused=task["pause"].is_set())
+
+    def _cmd_task_remove(self, msg):
+        task = self._get_task(msg.get("id"), "task.remove")
+        if task is None:
+            return
+        task["stop"].set()
+        task["pause"].clear()
+        if task["_thread"] is not None and task["_thread"].is_alive():
+            self.ack("task.remove", id=task["id"], removed=False,
+                     note="任务仍在收尾, 稍后再移除")
+            return
+        with self._task_lock:
+            self._tasks.pop(task["id"], None)
+        self.ack("task.remove", id=task["id"], removed=True)
+
+    def _cmd_tasks_clear(self, msg):
+        removed = []
+        with self._task_lock:
+            for tid in list(self._tasks):
+                t = self._tasks[tid]
+                if t["status"] in ("done", "cancel", "fail") and \
+                        (t["_thread"] is None or not t["_thread"].is_alive()):
+                    self._tasks.pop(tid, None)
+                    removed.append(tid)
+        self.ack("tasks.clear", removed=removed)
+
+    def _cmd_policy_set(self, msg):
+        """限流策略: auto(默认)/gentle/std/aggr, 运行时全局生效。"""
+        p = (msg.get("policy") or "").strip() or _config.DOWNLOAD_POLICY
+        if not throttle.set_policy(p):
+            self.error("未知限流策略: %s(auto/gentle/std/aggr)" % p,
+                       cmd="policy.set")
+            return
+        self.ack("policy.set", policy=throttle.policy())
 
     # ------------------------------------------------------- 命令分发 -------
     def handle_line(self, line):
@@ -399,6 +547,7 @@ class Server:
                  search_workers=C.SEARCH_WORKERS,
                  verify_workers=C.VERIFY_WORKERS,
                  download_workers=C.DOWNLOAD_WORKERS,
+                 download_policy=throttle.policy(),
                  deep_keyword=C.DEEP_KEYWORD,
                  auto_para_tabs=C.AUTO_PARA_TABS,
                  version=VERSION, js=bool(jsengine.HAS_JS),
@@ -416,13 +565,20 @@ class Server:
                 "auth_profile_dir": str(C.AUTH_PROFILE_DIR)}
 
     def _guard_idle(self, cmd):
-        """轻量命令也要门禁:重操作在跑时拒绝(返回 True = 拒了)。"""
+        """轻量命令也要门禁:重操作或下载/校验任务在跑时拒绝(返回 True = 拒了)。"""
         with self._lock:
             busy = self.busy
             running = self._busy_cmd
         if busy:
             self.reply("busy", cmd=cmd, running=running)
-        return busy
+            return True
+        with self._task_lock:
+            active = sorted({t["kind"] for t in self._tasks.values()
+                             if t["status"] in ("run", "queued", "pause")})
+        if active:
+            self.reply("busy", cmd=cmd, running="task:" + ",".join(active))
+            return True
+        return False
 
     def _cmd_data_getdir(self, msg):
         self.ack("data.getdir", **self._paths_info())
@@ -746,17 +902,138 @@ class Server:
         if fmt not in ("txt", "epub", "auto"):
             fmt = "auto"
         out = str(msg.get("out") or _config.DEFAULT_OUT)
-        self._start_heavy("download", lambda stop: self._run_download(
-            hits, out, mode, fmt, stop, workers=_clamp_workers(msg.get("workers"))))
+        policy = (msg.get("policy") or "").strip()
+        if policy:
+            throttle.set_policy(policy)
+        title = hits[0].get("name") or "下载"
+        if len(hits) > 1:
+            title += " 等 %d 本" % len(hits)
+        self._spawn_task("download", title, {"mode": mode, "fmt": fmt,
+                                             "n": len(hits)},
+                         lambda stop, pause: self._run_download(
+                             hits, out, mode, fmt, stop, pause,
+                             workers=_clamp_workers(msg.get("workers"))))
 
-    def _run_download(self, hits, out, mode, fmt, stop, workers=None):
+    def _run_download(self, hits, out, mode, fmt, stop, pause, workers=None):
         try:
             Path(out).mkdir(parents=True, exist_ok=True)
         except Exception as e:
             self.emit(("dlerr", "导出目录创建失败: %s" % e))
             return
-        download_run(hits, out, mode, fmt, emit=self.emit, stop=stop,
-                     workers=workers)
+        tid = getattr(self._current_task_id, "v", None)
+        task = self._tasks.get(tid) if tid is not None else None
+
+        def gate():
+            return task is not None and task["pause"].is_set() and \
+                not task["stop"].is_set()
+
+        def emit2(ev):
+            # 下载事件补 task_id, 前端按 id 归行; dlprog 同时回写任务进度。
+            kind, payload = ev
+            if task is not None:
+                if kind == "dlprog" and isinstance(payload, tuple) and \
+                        len(payload) >= 2:
+                    task["done"], task["total"] = payload[0], payload[1]
+                elif kind == "dlbook" and isinstance(payload, tuple) and \
+                        len(payload) >= 2:
+                    task["total"] = task["total"] or payload[1]
+                elif kind in ("dldone", "dlcancel"):
+                    task["done"] = task["total"]
+            self.reply("event", kind=kind,
+                       payload=_project_payload(kind, payload), task_id=tid)
+
+        download_run(hits, out, mode, fmt, emit=emit2, stop=stop,
+                     workers=workers, gate=gate)
+
+    # ------------------------------------------------- 校验(AI 审查) 命令族 --
+    _current_task_id = threading.local()
+
+    def _cmd_review(self, msg):
+        paths = msg.get("paths")
+        if not isinstance(paths, list) or not paths:
+            self.error("review 缺少非空 paths(成品文件路径)", cmd="review")
+            return
+        mode = msg.get("mode") or "local"
+        if mode not in ("local", "deep"):
+            self.error("review 的 mode 必须是 local 或 deep", cmd="review")
+            return
+        root = self._downloads_root()
+        ok = []
+        for raw in paths:
+            try:
+                p = Path(str(raw)).resolve()
+            except Exception:
+                continue
+            if p == root or root in p.parents:
+                ok.append(str(p))
+        if not ok:
+            self.error("review 的路径都不在下载目录内", cmd="review")
+            return
+        title = "校验 %d 本" % len(ok)
+        self._spawn_task("review", title, {"mode": mode, "n": len(ok)},
+                         lambda stop, pause: self._run_review(ok, mode, stop))
+
+    def _run_review(self, paths, mode, stop):
+        tid = getattr(self._current_task_id, "v", None)
+        task = self._tasks.get(tid) if tid is not None else None
+
+        def gate():
+            return task is not None and task["pause"].is_set() and \
+                not task["stop"].is_set()
+
+        def emit2(ev):
+            kind, payload = ev
+            if task is not None and kind == "arprog" and \
+                    isinstance(payload, tuple) and len(payload) >= 3:
+                task["done"], task["total"] = payload[1], payload[2]
+            elif task is not None and kind == "ardone":
+                task["done"] = task["total"]
+            self.reply("event", kind=kind, payload=payload, task_id=tid)
+        review_run(paths, mode, emit2, stop=stop, gate=gate)
+
+    def _cmd_ai_config(self, msg):
+        """AI 服务配置: 无参=读取; save=true=保存(url/model/key/provider/
+        allow_private); test=true=连通性测试(用请求里带的临时配置, 不落盘)。"""
+        if msg.get("save"):
+            cfg = {k: msg.get(k) for k in ("provider", "url", "model", "key",
+                                           "allow_private")}
+            if not (cfg.get("url") and cfg.get("model")):
+                self.error("ai.config 保存需要 url 与 model", cmd="ai.config")
+                return
+            save_ai_config(cfg)
+            self.ack("ai.config", saved=True)
+            return
+        if msg.get("test"):
+            cfg = {k: msg.get(k) for k in ("provider", "url", "model", "key",
+                                           "allow_private")}
+            if not (cfg.get("url") and cfg.get("model")):
+                self.error("ai.config 测试需要 url 与 model", cmd="ai.config")
+                return
+            ok, note = test_ai_config(cfg)
+            self.ack("ai.config", tested=True, ok=ok, note=note)
+            return
+        cfg = load_ai_config()
+        cfg.pop("key", None)                     # 密钥不下发, 只报是否已配置
+        cfg["has_key"] = bool(load_ai_config().get("key"))
+        self.ack("ai.config", **cfg)
+
+    def _cmd_reports_get(self, msg):
+        """读取校验报告(downloads/reports/<name>.review.json)。"""
+        name = (msg.get("name") or "").strip()
+        if not name:
+            self.error("reports.get 缺少 name", cmd="reports.get")
+            return
+        root = (Path(_config.DEFAULT_OUT) / _config.REPORT_DIRNAME).resolve()
+        p = (root / name).resolve()
+        if root not in p.parents or not p.is_file():
+            self.error("报告不存在或路径无效", cmd="reports.get")
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception as e:
+            self.error("报告读取失败: %s" % e, cmd="reports.get")
+            return
+        self.ack("reports.get", report=data)
 
     def _cmd_stop(self, msg):
         with self._lock:

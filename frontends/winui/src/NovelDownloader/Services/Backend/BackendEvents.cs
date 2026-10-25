@@ -8,11 +8,12 @@ namespace NovelDownloader.Services.Backend;
 //
 //  线协议 (见 server.py 头部与计划 §8):
 //    后端 → stdout, 每行一个 JSON 对象:
-//      {"type":"event","kind":<kind>,"payload":<payload>}   ← core 的 15 种事件原样平移
+//      {"type":"event","kind":<kind>,"payload":<payload>,"task_id":<int|null>}
+//        ↑ v1.42 起事件信封带 task_id (下载/审查事件携带具体任务 id, 其余为 null)
 //      {"type":"hello", ...} / {"type":"ack", ...} / {"type":"busy", ...} / {"type":"error", ...}
 //    payload 为元组(JSON 数组)或对象; 字段名与 core 结构逐字同名 (snake_case)。
 //
-//  15 种 kind 与 payload 形状 (源自 cli.py report() 与 core/{search,verify,download}.py 的 emit):
+//  20 种 kind 与 payload 形状 (源自 cli.py report() 与 core/{search,verify,download,review}.py 的 emit):
 //    log        string
 //    sprog      string
 //    hit        object {source,name,author,kind,book_url,last_chapter,intro}
@@ -28,10 +29,21 @@ namespace NovelDownloader.Services.Backend;
 //    dldone     [mode, fmt, ok_list, fail_list]
 //    dlcancel   [ok_list, fail_list]
 //    dlerr      string
+//    dlcool     [book_idx, n_books, host, cooldown_seconds, retry_count]   (v1.42, 域限流冷却)
+//    arprog     [书名, done, total, 阶段名]                                 (v1.42, 校验进度)
+//    arhit      [书名, issue{engine,kind,ch,text,fix}]                      (v1.42, 单条问题)
+//    ardone     [书名, 问题数, 报告路径, {engine:count}]                    (v1.42, 单本完成)
+//    arerr      string                                                     (v1.42, 校验错误)
 // =====================================================================================
 
-/// <summary>所有后端 core 事件的基类。Kind 为 §4.1 事件映射表里的 15 种之一。</summary>
-public abstract record BackendEvent(string Kind);
+/// <summary>
+/// 所有后端 core 事件的基类。Kind 为事件映射表里的 20 种之一。
+/// TaskId 为 v1.42 起的任务归属 (下载/审查事件由信封填入, 供「进程」页按 id 归行; 其余为 null)。
+/// </summary>
+public abstract record BackendEvent(string Kind)
+{
+    public int? TaskId { get; init; }
+}
 
 /// <summary>
 /// 搜索结果命中项 (hit 事件的 payload)。字段名与 legado.engine.search_sources 产出逐字一致。
@@ -173,6 +185,29 @@ public sealed record AutoDoneDto(
 /// <summary>auto_done — 批量抓取收尾汇总 (自然完成或手动停止)。</summary>
 public sealed record AutoDoneEvent(AutoDoneDto Summary) : BackendEvent("auto_done");
 
+// ------------- 校验审查与任务化事件 (v1.42, 事件信封带 task_id) -------------
+
+/// <summary>dlcool —— 某本书的下载域触发限流冷却 (进程页显示"限流冷却"状态行)。
+/// [book_idx, n_books, host, cooldown_seconds, retry_count], book_idx 0-based。</summary>
+public sealed record DownloadCoolEvent(
+    int BookIndex, int BookCount, string Host, int CooldownSeconds, int RetryCount)
+    : BackendEvent("dlcool");
+
+/// <summary>arprog —— 校验进度。[书名, done, total, 阶段名(本地规则/多源交叉/AI 审校)]。</summary>
+public sealed record ReviewProgressEvent(string Title, int Done, int Total, string Stage)
+    : BackendEvent("arprog");
+
+/// <summary>arhit —— 校验发现单条问题。[书名, issue]。</summary>
+public sealed record ReviewHitEvent(string Title, ReviewIssueDto Issue) : BackendEvent("arhit");
+
+/// <summary>ardone —— 单本校验完成。[书名, 问题数, 报告路径, {engine: count}]。</summary>
+public sealed record ReviewDoneEvent(
+    string Title, int IssueCount, string ReportPath,
+    IReadOnlyDictionary<string, int> Counts) : BackendEvent("ardone");
+
+/// <summary>arerr —— 校验业务级错误文本。</summary>
+public sealed record ReviewErrorEvent(string Message) : BackendEvent("arerr");
+
 // ---------------------------------- 线协议解析 ----------------------------------
 
 /// <summary>
@@ -205,6 +240,9 @@ public sealed class BackendEnvelope
     [JsonPropertyName("type")] public string Type { get; init; } = "";
     [JsonPropertyName("kind")] public string? Kind { get; init; }
     [JsonPropertyName("payload")] public JsonElement Payload { get; init; }
+
+    // v1.42: 事件信封带任务归属 (下载/审查事件携带, 其余为 null)。task ack 的 id 也走这里。
+    [JsonPropertyName("task_id")] public int? TaskId { get; init; }
     [JsonPropertyName("cmd")] public string? Cmd { get; init; }
     [JsonPropertyName("message")] public string? Message { get; init; }
     [JsonPropertyName("running")] public string? Running { get; init; }
@@ -369,6 +407,68 @@ public sealed class DownloadsListResult
     public IReadOnlyList<DownloadItemDto> Items { get; init; } = Array.Empty<DownloadItemDto>();
 }
 
+// ---------------------- 校验审查 / 任务化 ack 数据 (v1.42) ----------------------
+
+/// <summary>arhit 单条问题 / 报告 issues 单项: engine/kind/ch/text/fix (字段名与 core.review 逐字同名)。</summary>
+public sealed record ReviewIssueDto(
+    [property: JsonPropertyName("engine")] string Engine,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("ch")] string Ch,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("fix")] string? Fix);
+
+/// <summary>reports.get 的 report 本体 (downloads/reports/&lt;书名&gt;.review.json, server 原样回传)。</summary>
+public sealed record ReportDto(
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("mode")] string Mode,
+    [property: JsonPropertyName("time")] string Time,
+    [property: JsonPropertyName("versions")] IReadOnlyList<string> Versions,
+    [property: JsonPropertyName("counts")] IReadOnlyDictionary<string, int> Counts,
+    [property: JsonPropertyName("issues")] IReadOnlyList<ReviewIssueDto> Issues);
+
+/// <summary>tasks.list 的 items 单项 (server._task_payload, 字段名逐字同名)。
+/// status ∈ queued/run/pause/done/cancel/fail (限流冷却由前端按 dlcool 自行叠加, 后端无 cool)。</summary>
+public sealed record TaskItemDto(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("meta")] JsonElement Meta,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("done")] int Done,
+    [property: JsonPropertyName("total")] int Total,
+    [property: JsonPropertyName("note")] string Note)
+{
+    /// <summary>meta.mode (下载/校验方式) — 缺失回空串。</summary>
+    public string MetaMode
+        => Meta.ValueKind == JsonValueKind.Object
+           && Meta.TryGetProperty("mode", out var v)
+           && v.ValueKind == JsonValueKind.String
+            ? (v.GetString() ?? "")
+            : "";
+}
+
+/// <summary>tasks.list 的完整应答 (按 id 倒序的任务清单)。</summary>
+public sealed class TasksListResult
+{
+    public IReadOnlyList<TaskItemDto> Items { get; init; } = Array.Empty<TaskItemDto>();
+}
+
+/// <summary>
+/// ai.config 的 ack 三形态: 读取 (provider/url/model/has_key) / 保存 (saved=true) /
+/// 测试 (tested=true, ok, note)。同一个 cmd, 字段互斥出现, 解析时按标志位判形态。
+/// </summary>
+public sealed class AiConfigResult
+{
+    public string Provider { get; init; } = "";
+    public string Url { get; init; } = "";
+    public string Model { get; init; } = "";
+    public bool HasKey { get; init; }
+    public bool Saved { get; init; }
+    public bool Tested { get; init; }
+    public bool Ok { get; init; }
+    public string Note { get; init; } = "";
+}
+
 /// <summary>
 /// JSONL 行 → 强类型 BackendEvent 的解析器。
 /// 线程纪律: 纯函数, 无共享状态; 调用方负责在 DispatcherQueue 上编组。
@@ -417,7 +517,9 @@ public static class BackendEventParser
 
         try
         {
-            return ParseEvent(env.Kind!, env.Payload);
+            var ev = ParseEvent(env.Kind!, env.Payload);
+            // task_id 在信封上, 事件本体经 with 补上 (供进程页按 id 归行)。
+            return env.TaskId is int tid ? ev with { TaskId = tid } : ev;
         }
         catch (Exception ex)
         {
@@ -473,8 +575,34 @@ public static class BackendEventParser
             AtInt(p, 0), AtInt(p, 1), AtInt(p, 2), AtInt(p, 3),
             AtInt(p, 4), AtString(p, 5), AtInt(p, 6)),
         "auto_done" => new AutoDoneEvent(Deserialize<AutoDoneDto>(p)),
+        "dlcool" => new DownloadCoolEvent(
+            AtInt(p, 0), AtInt(p, 1), AtString(p, 2), AtInt(p, 3), AtInt(p, 4)),
+        "arprog" => new ReviewProgressEvent(
+            AtString(p, 0), AtInt(p, 1), AtInt(p, 2), AtString(p, 3)),
+        "arhit" => new ReviewHitEvent(AtString(p, 0), Deserialize<ReviewIssueDto>(p[1])),
+        "ardone" => new ReviewDoneEvent(
+            AtString(p, 0), AtInt(p, 1), AtString(p, 2), ParseCounts(p[3])),
+        "arerr" => new ReviewErrorEvent(p.GetString() ?? ""),
         _ => throw new NotSupportedException($"未知事件 kind: {kind}"),
     };
+
+    /// <summary>ardone 第 4 元素 {engine: count} → 引擎计数表 (形状不符回空表)。</summary>
+    private static IReadOnlyDictionary<string, int> ParseCounts(JsonElement obj)
+    {
+        var counts = new Dictionary<string, int>();
+        if (obj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in obj.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == JsonValueKind.Number)
+                {
+                    counts[prop.Name] = prop.Value.GetInt32();
+                }
+            }
+        }
+
+        return counts;
+    }
 
     /// <summary>
     /// sres payload 第 3 元素 → 相关度排序键序列 [[book_url, 书源名], ...]
@@ -739,6 +867,106 @@ public static class BackendEventParser
             }
 
             return new DownloadsListResult { Dir = ExtraString(env, "dir"), Items = items };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // -------- ack 数据读取 (任务化 / 校验审查, v1.42) --------
+
+    /// <summary>
+    /// download / review 受理 ack (cmd="task", id/kind/title, id 在扩展字段) → 任务三元组。
+    /// 非该形态返回 null (不抛)。旧后端 download 的 ack 无 cmd="task", 不会误入。
+    /// </summary>
+    public static (int Id, string Kind, string Title)? ParseTaskAck(BackendEnvelope env)
+    {
+        if (env.Type != "ack" || env.Cmd != "task")
+        {
+            return null;
+        }
+
+        var id = env.TaskId
+                 ?? (env.Extra is not null
+                     && env.Extra.TryGetValue("id", out var idEl)
+                     && idEl.ValueKind == JsonValueKind.Number
+                     ? idEl.GetInt32()
+                     : null);
+        if (id is not int tid)
+        {
+            return null;
+        }
+
+        return (tid, env.Kind ?? "", ExtraString(env, "title") ?? "");
+    }
+
+    /// <summary>tasks.list 的 ack 信封 → TasksListResult (items 数组行)。</summary>
+    public static TasksListResult? ParseTasksListAck(BackendEnvelope env)
+    {
+        if (env.Type != "ack" || env.Cmd != "tasks.list")
+        {
+            return null;
+        }
+
+        try
+        {
+            var items = new List<TaskItemDto>();
+            if (TryExtra(env, "items", out var el) && el.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var row in el.EnumerateArray())
+                {
+                    if (row.ValueKind == JsonValueKind.Object)
+                    {
+                        items.Add(row.Deserialize<TaskItemDto>(Opts)
+                                  ?? throw new JsonException("items 行反序列化失败"));
+                    }
+                }
+            }
+
+            return new TasksListResult { Items = items };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>ai.config 的 ack 信封 → AiConfigResult (读取/保存/测试三形态)。
+    /// 注意 url 是信封已声明字段 (auth.fetch 共用), 不落 Extra, 要从 env.Url 取。</summary>
+    public static AiConfigResult? ParseAiConfigAck(BackendEnvelope env)
+    {
+        if (env.Type != "ack" || env.Cmd != "ai.config")
+        {
+            return null;
+        }
+
+        return new AiConfigResult
+        {
+            Provider = ExtraString(env, "provider") ?? "",
+            Url = env.Url ?? ExtraString(env, "url") ?? "",
+            Model = ExtraString(env, "model") ?? "",
+            HasKey = ExtraBool(env, "has_key"),
+            Saved = ExtraBool(env, "saved"),
+            Tested = ExtraBool(env, "tested"),
+            Ok = ExtraBool(env, "ok"),
+            Note = ExtraString(env, "note") ?? "",
+        };
+    }
+
+    /// <summary>reports.get 的 ack 信封 → ReportDto (report 本体落在 Extra)。</summary>
+    public static ReportDto? ParseReportAck(BackendEnvelope env)
+    {
+        if (env.Type != "ack" || env.Cmd != "reports.get")
+        {
+            return null;
+        }
+
+        try
+        {
+            return TryExtra(env, "report", out var el) && el.ValueKind == JsonValueKind.Object
+                ? el.Deserialize<ReportDto>(Opts)
+                : null;
         }
         catch (Exception)
         {

@@ -81,6 +81,18 @@ AUTO_PARA_SETTLE = 8.0  # 并行扫: 页面提交后再等的秒数(Set-Cookie �
 # 正文下载是另一回事:同一本书的章节全来自同一个站,并发越高越容易触发限流/封禁,
 # 所以刻意压低,不要跟着搜索一起调大。
 DOWNLOAD_WORKERS = 10
+# 下载限流策略(v1.42): auto=自动·先快后慢(高并发起步,限流即冷却降速,平稳后回速),
+# gentle/std/aggr=温和/标准/激进的固定请求间隔。取值域见 legado/throttle.POLICIES。
+DOWNLOAD_POLICY = "auto"
+
+# ---- AI 审校 / 校验报告(v1.42) --------------------------------------------
+AI_TIMEOUT = 60.0            # 单次 AI 请求超时(秒)
+AI_CONCURRENCY = 2           # AI 审校并发
+AI_MAX_CHARS = 3500          # 单次请求携带的最大正文字符数(超长分批)
+REPORT_DIRNAME = "reports"   # 校验报告目录(downloads/reports/)
+SHORT_CHAPTER = 300          # 短章阈值(字): 低于判"异常短章"
+EMPTY_CHAPTER = 200          # 空壳阈值(字): 低于判"疑似缺页/空壳"
+QUOTE_DIFF = 2               # 引号不配对容差(“ 与 ” 差值超过该数才报)
 
 # 书源校验的请求头统一走 engine.source_headers(书源 header + 用户登录头/Cookie,
 # UA 缺省 DEFAULT_UA)—— 旧版独立 VERIFY_UA(Chrome/114 Edg/114)已被 WAF 大量

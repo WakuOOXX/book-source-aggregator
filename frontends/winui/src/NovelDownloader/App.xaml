@@ -16,6 +16,7 @@
             <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
             <converters:BlockedToForegroundConverter x:Key="BlockedToForegroundConverter" />
+            <converters:TaskStatusToBrushConverter x:Key="TaskStatusToBrushConverter" />
 
             <!-- 破坏性操作按钮: 只改文字色, 保留系统按钮外观 (删掉数据/删除选中一类)。
                  DangerBrush 来自 Themes/Colors.xaml 的 ThemeResource, 深浅主题自动适配。 -->

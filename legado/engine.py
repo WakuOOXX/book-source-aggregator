@@ -635,10 +635,11 @@ def _fetch_chapter(source, url, base, headers):
     return body
 
 
-def load_book(hit, on_progress=None, stop=None, workers=8, toc=None):
+def load_book(hit, on_progress=None, stop=None, workers=8, toc=None, gate=None):
     """下载整本书。on_progress(done, total, chapter_name)。返回 dict(title/author/chapters)。
 
     toc:已抓好的目录 [(name, url)]。传入则可跳过目录抓取(探测书源时用)。
+    gate:可选暂停门闸 —— 返回 True 时每章开抓前原地等待(配合 stop 可退出)。
     单章失败隔 1s 重试至多 CHAPTER_RETRIES 次(空正文也算失败) —— 参照 legado
     CacheBookShared.onError 的"失败重新入队"模式; 抖动章节能救回, 封死源 3 次后放弃。
     """
@@ -657,6 +658,8 @@ def load_book(hit, on_progress=None, stop=None, workers=8, toc=None):
 
     def one(i):
         nm, cu = toc[i]
+        while gate is not None and gate() and not stop.is_set():
+            time.sleep(0.2)
         err = ""
         for attempt in range(CHAPTER_RETRIES):
             if stop.is_set():

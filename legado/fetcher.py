@@ -16,6 +16,7 @@ import requests
 from bs4 import UnicodeDammit
 
 from . import cookie_store
+from . import throttle
 
 try:                                    # 浏览器 TLS 指纹伪装
     from curl_cffi import requests as cffi_requests
@@ -172,6 +173,50 @@ def _save_cookies(resp, url):
         pass
 
 
+def _throttle_hit(code, url, retry_after):
+    """该响应是否按"限流"处理: 429 恒真; 503 仅带 Retry-After;
+    403 仅该域近期成功过(见 throttle 模块注释)。"""
+    if code == 429:
+        return True
+    if code == 503:
+        return bool(retry_after)
+    if code == 403:
+        return throttle.is_throttle_status(code, url)
+    return False
+
+
+def _send(s, method, url, *, headers, body, timeout, retry):
+    """限流感知的请求执行(fetch 路径): acquire → 请求 → 限流码冷却后重试。
+
+    非限流失败(连接异常/普通 4xx 5xx)行为与旧实现完全一致(_raw_request 的
+    退避重试 + curl→requests 兼容回退), 由调用方 raise_for_status 收口。
+    返回最后一个 response(可能仍是限流状态, 至多重试 THROTTLE_RETRIES 次)。
+    """
+    attempts = throttle.THROTTLE_RETRIES + 1
+    resp = None
+    for attempt in range(attempts):
+        throttle.acquire(url)
+        try:
+            resp = _raw_request(s, method, url, headers=headers, body=body,
+                                timeout=timeout, retry=retry)
+        except Exception:
+            if cffi_requests is None or not isinstance(s, cffi_requests.Session):
+                raise
+            resp = _fallback_raw(method, url, headers=headers, body=body,
+                                 timeout=timeout)
+        code = getattr(resp, "status_code", 0) or 0
+        if code < 400:
+            throttle.report_ok(url)
+            break
+        ra = throttle.parse_retry_after(resp)
+        if attempt < attempts - 1 and _throttle_hit(code, url, ra):
+            throttle.report_throttled(url, ra)
+            continue                        # acquire 会等到冷却结束再重发
+        break
+    _save_cookies(resp, url)
+    return resp
+
+
 def fetch(key: str, url: str, method: str = "GET", body=None,
           headers=None, timeout: float = 12.0, referer: str = "",
           retry: int = 0, charset: str = "") -> tuple:
@@ -185,15 +230,8 @@ def fetch(key: str, url: str, method: str = "GET", body=None,
         hdrs.setdefault("Referer", referer)
     hdrs = _merge_cookie_header(s, hdrs, url)
     body_bytes = body.encode("utf-8") if isinstance(body, str) else body
-    try:
-        resp = _raw_request(s, method, url, headers=hdrs or None, body=body_bytes,
-                            timeout=timeout, retry=retry)
-    except Exception:
-        if cffi_requests is None or not isinstance(s, cffi_requests.Session):
-            raise
-        resp = _fallback_raw(method, url, headers=hdrs or None, body=body_bytes,
-                             timeout=timeout)          # 兼容回退, 不重试
-    _save_cookies(resp, url)
+    resp = _send(s, method, url, headers=hdrs or None, body=body_bytes,
+                 timeout=timeout, retry=retry)
     resp.raise_for_status()
     raw = resp.content
     if charset:

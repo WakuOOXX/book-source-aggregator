@@ -317,6 +317,88 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["path"] = path,
         }), ct);
 
+    // ------------------------------------- 任务化 / 校验审查命令族 (v1.42) ----
+
+    /// <summary>tasks.list: 后端任务注册表清单 (ack items=[{id,kind,title,meta,status,done,total,note}])。</summary>
+    public Task TasksListAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "tasks.list" }), ct);
+
+    /// <summary>task.stop: 中断任务 (后端置 stop Event, 任务优雅收尾为 cancel)。</summary>
+    public Task TaskStopAsync(int id, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "task.stop", ["id"] = id }), ct);
+
+    /// <summary>task.pause: 暂停/继续任务 (value=true 暂停, false 继续)。</summary>
+    public Task TaskPauseAsync(int id, bool value = true, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "task.pause", ["id"] = id, ["value"] = value }), ct);
+
+    /// <summary>task.remove: 从注册表移除任务 (仍在收尾时 ack removed=false, 稍后重试)。</summary>
+    public Task TaskRemoveAsync(int id, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "task.remove", ["id"] = id }), ct);
+
+    /// <summary>tasks.clear: 清掉全部已完结 (done/cancel/fail) 任务。</summary>
+    public Task TasksClearAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "tasks.clear" }), ct);
+
+    /// <summary>
+    /// review: 校验已下载的成品。paths 为 downloads/ 下的绝对路径 (同名多版本全部带上),
+    /// mode = "local" (本地规则) | "deep" (多源交叉 + AI 审校)。进度经 arprog/arhit/ardone/arerr 回流。
+    /// </summary>
+    public Task ReviewStartAsync(IReadOnlyList<string> paths, string mode, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "review",
+            ["paths"] = paths,
+            ["mode"] = mode,
+        }), ct);
+
+    /// <summary>ai.config 无参: 读取 AI 服务配置 (ack 带 provider/url/model/has_key, 密钥本体不下发)。</summary>
+    public Task AiConfigGetAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "ai.config" }), ct);
+
+    /// <summary>ai.config save=true: 保存 AI 配置 (key 传空串 = 清除; allow_private 允许内网地址)。</summary>
+    public Task AiConfigSaveAsync(string provider, string url, string model, string key,
+        bool allowPrivate = false, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "ai.config",
+            ["save"] = true,
+            ["provider"] = provider,
+            ["url"] = url,
+            ["model"] = model,
+            ["key"] = key,
+            ["allow_private"] = allowPrivate,
+        }), ct);
+
+    /// <summary>ai.config test=true: 连通性测试 (用表单当前值, 不落盘; ack 带 ok/note)。</summary>
+    public Task AiConfigTestAsync(string provider, string url, string model, string key,
+        bool allowPrivate = false, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "ai.config",
+            ["test"] = true,
+            ["provider"] = provider,
+            ["url"] = url,
+            ["model"] = model,
+            ["key"] = key,
+            ["allow_private"] = allowPrivate,
+        }), ct);
+
+    /// <summary>reports.get: 读取校验报告 (name 为 reports/ 下的文件名, 如 "书名.review.json")。</summary>
+    public Task ReportsGetAsync(string name, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "reports.get",
+            ["name"] = name,
+        }), ct);
+
+    /// <summary>policy.set: 下载限流策略 auto/gentle/std/aggr, 运行时全局生效。</summary>
+    public Task PolicySetAsync(string policy, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "policy.set",
+            ["policy"] = policy,
+        }), ct);
+
     // ------------------------------------------------- auth 命令族 (M4) ----
 
     /// <summary>
@@ -409,10 +491,12 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// download: 下载选中书目。hits 为 HitItem 列表 (转为 DTO 传给后端)。
     /// mode = "万里挑一" | "全部下载", fmt = "自动" | "TXT" | "EPUB", outDir 为输出目录。
+    /// v1.42 起受理 ack 为 {"cmd":"task","id":N,...} (经 EventRouter → 进程页归行);
+    /// policy 可选一次性覆盖限流策略 (auto/gentle/std/aggr), 通常不传、用进程页全局设置。
     /// </summary>
     public Task DownloadAsync(
         IReadOnlyList<Models.HitItem> hits, string mode, string fmt, string outDir,
-        int? workers = null, CancellationToken ct = default)
+        int? workers = null, string? policy = null, CancellationToken ct = default)
     {
         // 线协议: server._cmd_download 认 "single"/"merge" (内部再 merge→batch),
         // fmt 认 "txt"/"epub"/"auto"。UI 侧是中文文案, 这里统一映射, 兼容旧记忆值。
@@ -424,6 +508,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["fmt"] = MapFormat(fmt),
             ["out"] = outDir,
             ["workers"] = workers,
+            ["policy"] = string.IsNullOrWhiteSpace(policy) ? null : policy,
         }), ct);
     }
 

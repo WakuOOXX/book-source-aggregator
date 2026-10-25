@@ -1,0 +1,205 @@
+using System;
+using System.Linq;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+using NovelDownloader.Services.Backend;
+using NovelDownloader.ViewModels;
+
+namespace NovelDownloader.Views;
+
+/// <summary>
+/// 进程页 (v1.42): 后端下载/校验任务的镜像视图。
+/// 进入页面拉 tasks.list 全量刷新 + config.get 回填限流策略; 1 秒心跳刷冷却倒计时
+/// (仅页面可见时运行); 带 task_id 的事件由 EventRouter 增量归行, tasks.list 是兜底。
+/// 操作按钮全部发命令, 行内状态由 ack/事件回推。
+/// </summary>
+public sealed partial class ProcessesPage : Page
+{
+    public ProcessesViewModel ViewModel { get; }
+
+    /// <summary>冷却倒计时心跳 (页面可见时才跑)。</summary>
+    private DispatcherQueueTimer? _tickTimer;
+
+    public ProcessesPage()
+    {
+        ViewModel = App.ProcessesVM ?? new ProcessesViewModel();
+        DataContext = ViewModel;
+        InitializeComponent();
+
+        PolicyCombo.ItemsSource = ProcessesViewModel.Policies.ToList();
+        PolicyCombo.SelectedValue = ViewModel.Policy;
+
+        // policy.set ack / config.get 的 download_policy 回填后, 同步下拉选中项
+        // (SelectionChanged 里值相同会早退, 不会回环)。
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
+    private BackendClient? Backend => App.Backend;
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+
+        _ = RefreshAsync();
+        _ = SendConfigGetAsync();
+
+        // 1 秒心跳: 刷新冷却倒计时 (VM.Tick), 页面离开即停。
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        _tickTimer = dispatcher.CreateTimer();
+        _tickTimer.Interval = TimeSpan.FromSeconds(1);
+        _tickTimer.IsRepeating = true;
+        _tickTimer.Tick += (_, _) => ViewModel.Tick();
+        _tickTimer.Start();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        if (_tickTimer is not null)
+        {
+            _tickTimer.Stop();
+            _tickTimer = null;
+        }
+
+        ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ProcessesViewModel.Policy))
+        {
+            PolicyCombo.SelectedValue = ViewModel.Policy;
+        }
+    }
+
+    private async System.Threading.Tasks.Task RefreshAsync()
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "后端未运行, 无法读取进程。";
+            return;
+        }
+
+        await backend.TasksListAsync();
+    }
+
+    private async System.Threading.Tasks.Task SendConfigGetAsync()
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+
+        // config.get ack 的 download_policy 回填限流策略下拉。
+        await backend.ConfigGetAsync();
+    }
+
+    // ------------------------------------------------------------ 顶部操作 --
+
+    private async void PolicyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PolicyCombo.SelectedValue is not string policy
+            || policy == ViewModel.Policy)
+        {
+            return;
+        }
+
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "后端未运行, 无法设置限流策略。";
+            return;
+        }
+
+        await backend.PolicySetAsync(policy);
+        // ack → VM.ApplyPolicy (以服务端确认为准)。
+    }
+
+    private async void ClearDone_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "后端未运行, 无法清理。";
+            return;
+        }
+
+        await backend.TasksClearAsync();
+        // ack (removed 列表) → VM 就地移除对应行。
+    }
+
+    // ------------------------------------------------------------ 行内操作 --
+
+    private TaskRow? RowOf(object sender)
+        => (sender as FrameworkElement)?.DataContext as TaskRow;
+
+    private async void Pause_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.TaskPauseAsync(row.Id, value: true);
+    }
+
+    private async void Resume_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.TaskPauseAsync(row.Id, value: false);
+    }
+
+    private async void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.TaskStopAsync(row.Id);
+        // 中断后立即全量刷新一次, 让 cancel 态尽快落表 (后端收尾是异步的)。
+        await backend.TasksListAsync();
+    }
+
+    private async void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.TaskRemoveAsync(row.Id);
+        // removed=false (仍在收尾) 时 ack 不移行, 状态行提示稍后再试。
+    }
+
+    /// <summary>返回搜索: 填书名进搜索框 (取标题的「书名 等 N 本」第一段) 并导航。</summary>
+    private void OpenSearch_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row)
+        {
+            return;
+        }
+
+        var keyword = row.TitleDisplay.Split(" 等 ", 2)[0];
+        (App.Window as MainWindow)?.NavigateToSearchWithKeyword(keyword);
+    }
+
+    /// <summary>返回校验: 带 ardone 记下的报告文件名进校验页并拉报告。</summary>
+    private void OpenReview_Click(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row)
+        {
+            return;
+        }
+
+        (App.Window as MainWindow)?.NavigateToReviewWithReport(row.ReportFileName);
+    }
+}
