@@ -1,0 +1,606 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using NovelDownloader.Services;
+using NovelDownloader.Services.Backend;
+
+namespace NovelDownloader.ViewModels;
+
+/// <summary>ComboBox 选项 (Value=线协议值, Label=显示文案); 命名元组运行时只剩 Item1/Item2, 绑定需真属性。</summary>
+public sealed record OptionItem(string Value, string Label);
+
+/// <summary>
+/// 校验页 VM (v1.42): 已下载书籍的正文校验 (本地规则 / 多源交叉 + AI 审校)。
+///
+/// 纯逻辑, 不引用任何 WinUI 类型, 所有写入由 EventRouter 在 UI 线程调用。
+///   - 校验方式 local/deep (记忆到 settings.json);
+///   - AI 服务配置: ai.config 读取回填 / 测试 / 保存 (保存成功后整卡折叠为摘要行);
+///   - 校验对象: downloads.list 的书按「书名_源名」剥后缀分组, 同名多版本带徽标;
+///   - 报告: reports.get 的 report 按 kind 分组渲染; ardone 到达时记下报告文件名
+///     并发 ReportReady 事件 (页面在位时立即拉报告, 不在位时留待「返回校验」进入)。
+/// </summary>
+public sealed class ReviewViewModel : ObservableObject
+{
+    /// <summary>校验方式候选 (值 = 线协议, 文案 = 页面 ComboBox 显示)。</summary>
+    public static readonly IReadOnlyList<OptionItem> Modes = new[]
+    {
+        new OptionItem("local", "本地规则"),
+        new OptionItem("deep", "多源交叉 + AI 审校"),
+    };
+
+    /// <summary>AI 服务商候选 (选中即填地址与模型; 自定义 = 清空手填)。</summary>
+    public static readonly IReadOnlyList<string> Providers = new[]
+    {
+        "DeepSeek", "Kimi", "智谱GLM", "通义千问", "自定义",
+    };
+
+    /// <summary>服务商预设: 名称 → (API 地址, 模型)。</summary>
+    public static readonly IReadOnlyDictionary<string, (string Url, string Model)> ProviderPresets
+        = new Dictionary<string, (string, string)>
+        {
+            ["DeepSeek"] = ("https://api.deepseek.com", "deepseek-chat"),
+            ["Kimi"] = ("https://api.moonshot.cn/v1", "kimi-k2-0905-preview"),
+            ["智谱GLM"] = ("https://open.bigmodel.cn/api/paas/v4", "glm-4.6"),
+            ["通义千问"] = ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+        };
+
+    /// <summary>issue kind → 中文分组名 (报告渲染与 arhit 口径一致; 顺序即展示顺序)。</summary>
+    public static readonly IReadOnlyList<(string Kind, string Display)> KindDisplayOrder = new[]
+    {
+        ("typo", "错别字"),
+        ("gap", "缺章断号"),
+        ("watermark", "水印残留"),
+        ("quote", "引号异常"),
+        ("empty", "短章空壳"),
+        ("short", "短章空壳"),
+        ("garbled", "乱码"),
+        ("para", "整段差异"),
+        ("mismatch", "文不对题"),
+        ("missing", "漏段"),
+        ("contradiction", "前后矛盾"),
+    };
+
+    private static readonly Dictionary<string, string> KindDisplayMap
+        = KindDisplayOrder.ToDictionary(p => p.Kind, p => p.Display, StringComparer.Ordinal);
+
+    private readonly SettingsStore? _settings;
+
+    private string _mode = "local";
+    private string _status = "就绪";
+
+    // AI 配置态
+    private bool _aiEditing = true;
+    private string _provider = "DeepSeek";
+    private string _url = "";
+    private string _model = "";
+    private string _keyInput = "";
+    private bool _hasKey;
+    private string _aiStatus = "";
+    private bool _aiConfigured;
+
+    // 报告态
+    private string? _pendingReportName;
+    private bool _hasReport;
+    private string _reportTitle = "";
+    private string _reportCountsText = "";
+
+    public ReviewViewModel(SettingsStore? settings = null)
+    {
+        _settings = settings;
+        if (settings is not null)
+        {
+            var saved = settings.GetOption(SettingsStore.OptReviewMode, "local");
+            _mode = saved == "deep" ? "deep" : "local";
+        }
+    }
+
+    // ------------------------------------------------------------- 校验方式 --
+
+    /// <summary>当前校验方式 (local/deep)。</summary>
+    public string Mode
+    {
+        get => _mode;
+        set
+        {
+            var norm = value == "deep" ? "deep" : "local";
+            if (!SetProperty(ref _mode, norm))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(ModeLabel));
+            OnPropertyChanged(nameof(IsDeep));
+            OnPropertyChanged(nameof(ModeDescription));
+            _settings?.SetOption(SettingsStore.OptReviewMode, norm);
+        }
+    }
+
+    /// <summary>ComboBox 选中项回写入口 (取显示文案映射回值)。</summary>
+    public string ModeLabel
+    {
+        get => Modes.FirstOrDefault(m => m.Value == _mode)?.Label ?? "本地规则";
+        set
+        {
+            var match = Modes.FirstOrDefault(m => m.Label == value);
+            if (match is not null)
+            {
+                Mode = match.Value;
+            }
+        }
+    }
+
+    /// <summary>是否深度校验 (AI 服务卡片仅此模式可见)。</summary>
+    public bool IsDeep => _mode == "deep";
+
+    /// <summary>方式说明文字 (随选项切换)。</summary>
+    public string ModeDescription => _mode == "deep"
+        ? "同名书有多个版本时自动逐章交叉比对（找单源错字与缺章），其余交 AI 审校语义问题。"
+        : "水印残留、引号配对、错别字候选对、章号断档、异常短章、乱码与重复段落。";
+
+    // ------------------------------------------------------------ AI 服务卡 --
+
+    /// <summary>AI 卡是否处于编辑态 (false = 折叠为一行摘要)。</summary>
+    public bool IsAiEditing
+    {
+        get => _aiEditing;
+        set
+        {
+            if (SetProperty(ref _aiEditing, value))
+            {
+                OnPropertyChanged(nameof(IsAiCollapsed));
+            }
+        }
+    }
+
+    /// <summary>AI 卡是否处于折叠摘要态 (与编辑态互补, XAML 双容器切换)。</summary>
+    public bool IsAiCollapsed => !_aiEditing;
+
+    /// <summary>已配置摘要行文案: 「已配置 &lt;服务商&gt; · &lt;模型&gt;」。</summary>
+    public string AiSummaryText
+        => $"已配置 {_provider} · {(string.IsNullOrWhiteSpace(_model) ? "未填模型" : _model)}";
+
+    /// <summary>是否已配置过 AI (决定启动时折叠还是展开; 未配置时摘要行不出现)。</summary>
+    public bool AiConfigured
+    {
+        get => _aiConfigured;
+        private set => SetProperty(ref _aiConfigured, value);
+    }
+
+    /// <summary>选中的服务商名称。</summary>
+    public string Provider
+    {
+        get => _provider;
+        set => SetProperty(ref _provider, value);
+    }
+
+    /// <summary>API 地址。</summary>
+    public string Url
+    {
+        get => _url;
+        set => SetProperty(ref _url, value);
+    }
+
+    /// <summary>模型名。</summary>
+    public string Model
+    {
+        get => _model;
+        set => SetProperty(ref _model, value);
+    }
+
+    /// <summary>密钥输入 (PasswordBox, 不回显; has_key 时占位提示留空不改)。</summary>
+    public string KeyInput
+    {
+        get => _keyInput;
+        set => SetProperty(ref _keyInput, value);
+    }
+
+    /// <summary>后端是否已存有密钥。</summary>
+    public bool HasKey
+    {
+        get => _hasKey;
+        private set => SetProperty(ref _hasKey, value);
+    }
+
+    /// <summary>密钥框占位提示。</summary>
+    public string KeyPlaceholder => _hasKey ? "已保存，留空则不修改" : "sk-…";
+
+    /// <summary>测试/保存结果与操作提示文字。</summary>
+    public string AiStatus
+    {
+        get => _aiStatus;
+        set => SetProperty(ref _aiStatus, value);
+    }
+
+    /// <summary>选中服务商预设 → 填地址与模型 (自定义 = 清空手填)。</summary>
+    public void ApplyProviderPreset(string? providerName)
+    {
+        if (string.IsNullOrWhiteSpace(providerName))
+        {
+            return;
+        }
+
+        Provider = providerName;
+        if (ProviderPresets.TryGetValue(providerName, out var preset))
+        {
+            Url = preset.Url;
+            Model = preset.Model;
+        }
+        else
+        {
+            Url = "";
+            Model = "";
+        }
+    }
+
+    /// <summary>ai.config ack (读取/保存/测试三形态共用)。</summary>
+    public void ApplyAiConfig(AiConfigResult result)
+    {
+        if (result.Saved)
+        {
+            // 保存成功: 记住已存值, 整卡折叠为摘要。
+            _hasKey = _hasKey || !string.IsNullOrWhiteSpace(_keyInput);
+            _keyInput = "";
+            AiConfigured = true;
+            IsAiEditing = false;
+            AiStatus = "已保存。";
+            OnPropertyChanged(nameof(HasKey));
+            OnPropertyChanged(nameof(KeyPlaceholder));
+            OnPropertyChanged(nameof(AiSummaryText));
+            return;
+        }
+
+        if (result.Tested)
+        {
+            AiStatus = result.Ok ? $"连接成功。{result.Note}" : $"连接失败: {result.Note}";
+            return;
+        }
+
+        // 读取形态: 回填表单。已配置 (有 key 或填过模型) → 折叠摘要; 否则保持展开。
+        Provider = string.IsNullOrWhiteSpace(result.Provider) ? "自定义" : result.Provider;
+        Url = result.Url;
+        Model = result.Model;
+        HasKey = result.HasKey;
+        KeyInput = "";
+        OnPropertyChanged(nameof(KeyPlaceholder));
+        if (result.HasKey || (!string.IsNullOrWhiteSpace(result.Model) && !string.IsNullOrWhiteSpace(result.Url)))
+        {
+            AiConfigured = true;
+            IsAiEditing = false;
+            OnPropertyChanged(nameof(AiSummaryText));
+        }
+    }
+
+    /// <summary>点「修改」: 展开编辑态 (保留现值, 密钥框清空走占位)。</summary>
+    public void BeginAiEdit()
+    {
+        KeyInput = "";
+        IsAiEditing = true;
+    }
+
+    // ------------------------------------------------------------ 校验对象 --
+
+    /// <summary>已下载的书 (同名多版本合成一行)。</summary>
+    public ObservableCollection<ReviewBookRow> Books { get; } = new();
+
+    /// <summary>书目区空态。</summary>
+    public bool IsBooksEmpty => Books.Count == 0;
+
+    private int _selectedCount;
+
+    /// <summary>勾选的书目行数。</summary>
+    public int SelectedCount
+    {
+        get => _selectedCount;
+        private set
+        {
+            if (SetProperty(ref _selectedCount, value))
+            {
+                OnPropertyChanged(nameof(SelectedBadgeText));
+                OnPropertyChanged(nameof(CanStart));
+            }
+        }
+    }
+
+    /// <summary>「开始校验」按钮文案。</summary>
+    public string StartButtonText => $"开始校验({_selectedCount})";
+
+    /// <summary>选中 0 本时禁用开始按钮。</summary>
+    public bool CanStart => _selectedCount > 0;
+
+    public string SelectedBadgeText => $"已选 {_selectedCount} 本";
+
+    /// <summary>downloads.list ack 落到校验页: 按「书名_源名」剥后缀分组重建行 (默认全不选)。</summary>
+    public void ApplyDownloads(DownloadsListResult result)
+    {
+        foreach (var row in Books)
+        {
+            row.PropertyChanged -= OnRowSelectionChanged;
+        }
+
+        Books.Clear();
+
+        var groups = new List<(string BookName, List<DownloadItemDto> Files)>();
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in result.Items)
+        {
+            // 同名多版本: 文件名剥掉「_源名」后缀 (只剥一段), 剥后相同视为同一本书。
+            var bookName = StripSourceSuffix(item.Name);
+            if (index.TryGetValue(bookName, out var gi))
+            {
+                groups[gi].Files.Add(item);
+            }
+            else
+            {
+                index[bookName] = groups.Count;
+                groups.Add((bookName, new List<DownloadItemDto> { item }));
+            }
+        }
+
+        foreach (var (bookName, files) in groups)
+        {
+            // 单版本行保留原始名 (书名自带下划线时不吞字), 多版本行用剥后公共名。
+            var display = files.Count == 1 ? files[0].Name : bookName;
+            var primary = files[0];
+            var row = new ReviewBookRow(
+                display,
+                files.Select(f => f.Path).ToList(),
+                files.Count,
+                FormatSize(primary.Size),
+                primary.Modified.ToString("yyyy-MM-dd HH:mm"));
+            row.PropertyChanged += OnRowSelectionChanged;
+            Books.Add(row);
+        }
+
+        SelectedCount = 0;
+        OnPropertyChanged(nameof(IsBooksEmpty));
+        Status = Books.Count == 0 ? "下载目录里还没有书, 先去「搜索」页下载。" : $"已加载 {Books.Count} 本";
+    }
+
+    /// <summary>勾选的书的全部文件路径 (同名多版本全部带上, 供交叉比对)。</summary>
+    public List<string> SelectedPaths()
+        => Books.Where(b => b.IsSelected).SelectMany(b => b.Paths).ToList();
+
+    private void OnRowSelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReviewBookRow.IsSelected))
+        {
+            SelectedCount = Books.Count(b => b.IsSelected);
+            OnPropertyChanged(nameof(StartButtonText));
+        }
+    }
+
+    // ---------------------------------------------------------- 报告区 --
+
+    /// <summary>报告分组 (按 kind 归组, 组内按报告原序)。</summary>
+    public ObservableCollection<ReportGroup> ReportGroups { get; } = new();
+
+    public bool HasReport
+    {
+        get => _hasReport;
+        private set => SetProperty(ref _hasReport, value);
+    }
+
+    /// <summary>报告头部: 书名。</summary>
+    public string ReportTitle
+    {
+        get => _reportTitle;
+        private set => SetProperty(ref _reportTitle, value);
+    }
+
+    /// <summary>报告头部: 总问题数 + 各引擎计数 (本地/交叉/AI)。</summary>
+    public string ReportCountsText
+    {
+        get => _reportCountsText;
+        private set => SetProperty(ref _reportCountsText, value);
+    }
+
+    /// <summary>ardone 到达后待拉取的报告文件名 (reports.get 的 name 参数)。</summary>
+    public string? PendingReportName
+    {
+        get => _pendingReportName;
+        private set => SetProperty(ref _pendingReportName, value);
+    }
+
+    /// <summary>报告文件就绪 (ardone 到达): 页面在位时立即用文件名调 reports.get。</summary>
+    public event Action<string>? ReportReady;
+
+    /// <summary>校验事件入口 (arprog/ardone/arerr; arhit 不上屏, 以报告为准)。</summary>
+    public void ApplyReviewEvent(BackendEvent ev)
+    {
+        switch (ev)
+        {
+            case ReviewProgressEvent prog:
+                Status = $"校验中 《{prog.Title}》 {prog.Done}/{prog.Total} · {prog.Stage}";
+                break;
+
+            case ReviewDoneEvent done:
+            {
+                var name = ProcessesViewModel.ReportNameFromPath(done.ReportPath);
+                PendingReportName = name;
+                Status = $"《{done.Title}》校验完成: {done.IssueCount} 个问题";
+                ReportReady?.Invoke(name);
+                break;
+            }
+
+            case ReviewErrorEvent err:
+                Status = "[失败] " + err.Message;
+                break;
+        }
+    }
+
+    /// <summary>取走待拉取的报告文件名 (页面 OnNavigatedTo 一次性取, 取后清空)。</summary>
+    public string? TakePendingReportName()
+    {
+        var name = _pendingReportName;
+        _pendingReportName = null;
+        return name;
+    }
+
+    /// <summary>reports.get ack: 报告按 kind 分组渲染。</summary>
+    public void ApplyReport(ReportDto report)
+    {
+        ReportGroups.Clear();
+
+        // 归组: kind → 组 (保持 KindDisplayOrder 的展示顺序, 未知 kind 追加在后)。
+        var groups = new Dictionary<string, ReportGroup>(StringComparer.Ordinal);
+        var ordered = new List<ReportGroup>();
+        ReportGroup GroupOf(string kind, string engine)
+        {
+            if (groups.TryGetValue(kind, out var g))
+            {
+                return g;
+            }
+
+            g = new ReportGroup(kind, KindDisplay(kind, engine));
+            groups[kind] = g;
+            ordered.Add(g);
+            return g;
+        }
+
+        foreach (var issue in report.Issues)
+        {
+            GroupOf(issue.Kind, issue.Engine).Issues.Add(new ReportIssueRow(
+                issue.Ch, EngineDisplay(issue.Engine), issue.Text));
+        }
+
+        // 组排序: 已知 kind 按 KindDisplayOrder 的固定顺序, 未知 kind 排最后。
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < KindDisplayOrder.Count; i++)
+        {
+            rank[KindDisplayOrder[i].Kind] = i;
+        }
+
+        foreach (var g in ordered.OrderBy(g => rank.TryGetValue(g.Kind, out var r) ? r : int.MaxValue)
+                                 .ThenBy(g => g.Kind, StringComparer.Ordinal))
+        {
+            ReportGroups.Add(g);
+        }
+
+        ReportTitle = report.Title;
+        var engineText = string.Join(" · ",
+            report.Counts.Select(kv => $"{EngineDisplay(kv.Key)} {kv.Value}"));
+        ReportCountsText = $"《{report.Title}》 共 {report.Issues.Count} 个问题"
+                           + (engineText.Length > 0 ? $" ({engineText})" : "");
+        HasReport = report.Issues.Count > 0;
+        Status = HasReport
+            ? $"报告已加载: 《{report.Title}》{ReportCountsText}"
+            : $"报告已加载: 《{report.Title}》没有发现问题。";
+    }
+
+    /// <summary>
+    /// kind → 中文分组名 (已知 kind 按静态字典; 未知 kind: AI 引擎回「AI 建议」,
+    /// 其余回「其他问题」)。engine 仅在 kind 未知时参与兜底判断。
+    /// </summary>
+    public static string KindDisplay(string kind, string? engine = null)
+        => KindDisplayMap.TryGetValue(kind ?? "", out var name) ? name
+           : string.Equals(engine, "ai", StringComparison.OrdinalIgnoreCase) ? "AI 建议"
+           : "其他问题";
+
+    /// <summary>engine → 徽标文案 (本地/交叉/AI)。</summary>
+    public static string EngineDisplay(string engine) => engine switch
+    {
+        "local" => "本地",
+        "cross" => "交叉",
+        "ai" => "AI",
+        _ => engine,
+    };
+
+    // ------------------------------------------------------------- 状态行 --
+
+    /// <summary>页面底部状态行。</summary>
+    public string Status
+    {
+        get => _status;
+        set => SetProperty(ref _status, value);
+    }
+
+    /// <summary>校验命令被拒或出错 (review/ai.config/reports.get): 状态行显示原因。</summary>
+    public void OnBackendError(string message)
+    {
+        Status = "[失败] " + message;
+    }
+
+    // ---------------------------------------------------------------- 助手 --
+
+    /// <summary>「书名_源名」→「书名」: 剥掉最后一段 _ 后缀 (无 _ 原样返回)。</summary>
+    public static string StripSourceSuffix(string name)
+    {
+        var idx = name.LastIndexOf('_');
+        return idx > 0 ? name[..idx] : name;
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        if (bytes >= 1024 * 1024)
+        {
+            return $"{bytes / 1024.0 / 1024.0:F1} MB";
+        }
+
+        return bytes >= 1024 ? $"{bytes / 1024.0:F0} KB" : $"{bytes} B";
+    }
+}
+
+/// <summary>校验对象一行: 一本书 (同名多版本合成一行, Paths 含全部版本)。</summary>
+public sealed class ReviewBookRow : ObservableObject
+{
+    public ReviewBookRow(string name, IReadOnlyList<string> paths,
+        int versionCount, string sizeText, string modifiedText)
+    {
+        Name = name;
+        Paths = paths;
+        VersionCount = versionCount;
+        SizeText = sizeText;
+        ModifiedText = modifiedText;
+    }
+
+    /// <summary>显示名 (单版本 = 文件名, 多版本 = 剥后公共书名)。</summary>
+    public string Name { get; }
+
+    /// <summary>该书全部版本文件路径 (review 命令的 paths)。</summary>
+    public IReadOnlyList<string> Paths { get; }
+
+    /// <summary>版本数 (同名多版本 &gt; 1)。</summary>
+    public int VersionCount { get; }
+
+    /// <summary>多版本徽标文案 (单版本为空串)。</summary>
+    public string VersionBadge => VersionCount > 1 ? $"{VersionCount} 个版本" : "";
+
+    public bool HasVersions => VersionCount > 1;
+
+    /// <summary>主文件大小文字。</summary>
+    public string SizeText { get; }
+
+    /// <summary>主文件修改时间文字。</summary>
+    public string ModifiedText { get; }
+
+    private bool _isSelected;
+
+    /// <summary>是否勾选 (默认全不选)。</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+}
+
+/// <summary>报告的一个 kind 分组 (标题 + 组内问题行)。</summary>
+public sealed class ReportGroup
+{
+    public ReportGroup(string kind, string kindName)
+    {
+        Kind = kind;
+        KindName = kindName;
+    }
+
+    /// <summary>分组 kind 原值 (typo/gap/…, 排序键)。</summary>
+    public string Kind { get; }
+
+    /// <summary>分组中文名 (错别字/缺章断号/…)。</summary>
+    public string KindName { get; }
+
+    public ObservableCollection<ReportIssueRow> Issues { get; } = new();
+}
+
+/// <summary>报告一行问题: 章节 + 引擎徽标 + 描述。</summary>
+public sealed record ReportIssueRow(string Chapter, string EngineDisplay, string Text);

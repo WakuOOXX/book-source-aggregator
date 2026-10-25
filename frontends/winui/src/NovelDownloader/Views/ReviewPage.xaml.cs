@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+using NovelDownloader.Services;
+using NovelDownloader.Services.Backend;
+using NovelDownloader.ViewModels;
+
+namespace NovelDownloader.Views;
+
+/// <summary>
+/// 校验页 (v1.42): 选方式 → (deep 时) 配 AI → 勾选已下载的书 → 开始校验。
+/// 命令发送在本页 (BackendClient), 数据回填全走 EventRouter → ReviewViewModel。
+/// ardone 到达 (ReportReady) 或进程页「返回校验」进入时, 用 reports.get 拉报告渲染。
+/// </summary>
+public sealed partial class ReviewPage : Page
+{
+    public ReviewViewModel ViewModel { get; }
+
+    public ReviewPage()
+    {
+        ViewModel = App.ReviewVM ?? new ReviewViewModel();
+        DataContext = ViewModel;
+        InitializeComponent();
+
+        // ComboBox 选项在代码后置灌入 (元组/记录类型的 DisplayMemberPath 反射绑定不可靠)。
+        ModeCombo.ItemsSource = ReviewViewModel.Modes;
+        ModeCombo.SelectedValue = ViewModel.Mode;
+        ProviderCombo.ItemsSource = ReviewViewModel.Providers.ToList();
+        // 初始选中触发一次预设 (地址/模型随之填默认值); 之后 ai.config 回填经
+        // PropertyChanged 同步, 不再走预设。
+        ProviderCombo.SelectedItem = ViewModel.Provider;
+
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.ReportReady += OnReportReady;
+    }
+
+    private bool _suppressProviderSync;
+
+    private BackendClient? Backend => App.Backend;
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+
+        // 已下载书目 + AI 配置回填 (各取一次; 两个 ack 分别路由到本页 VM)。
+        _ = SendListAsync();
+        _ = SendAiConfigGetAsync();
+
+        // 从进程页「返回校验」/上轮 ardone 留下的报告: 进入即拉取。
+        if (ViewModel.TakePendingReportName() is { } name)
+        {
+            OpenReport(name);
+        }
+
+        ApplyReportRowLayout();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ViewModel.ReportReady -= OnReportReady;
+    }
+
+    // ------------------------------------------------------------ 校验方式 --
+
+    private void ModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ModeCombo.SelectedValue is string mode)
+        {
+            ViewModel.Mode = mode;
+        }
+    }
+
+    // ------------------------------------------------------------- AI 服务 --
+
+    private void ProviderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressProviderSync)
+        {
+            return;     // 程序化同步 (ai.config 回填) 不重放预设, 免得盖掉回填的地址/模型
+        }
+
+        ViewModel.ApplyProviderPreset(ProviderCombo.SelectedItem as string);
+    }
+
+    private void EditAi_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.BeginAiEdit();
+        // 回填现值到输入框 (密钥框永远清空, 占位提示「留空则不修改」)。
+        UrlBox.Text = ViewModel.Url;
+        ModelBox.Text = ViewModel.Model;
+        KeyBox.Password = "";
+    }
+
+    private async void TestAi_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.AiStatus = "[失败] 后端未运行, 无法测试。";
+            return;
+        }
+
+        ViewModel.Url = UrlBox.Text.Trim();
+        ViewModel.Model = ModelBox.Text.Trim();
+        ViewModel.AiStatus = "正在测试连接…";
+        await backend.AiConfigTestAsync(
+            ViewModel.Provider, ViewModel.Url, ViewModel.Model, KeyBox.Password);
+        // 结果经 ai.config ack (tested=true) 回流 → VM.AiStatus。
+    }
+
+    private async void SaveAi_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.AiStatus = "[失败] 后端未运行, 无法保存。";
+            return;
+        }
+
+        ViewModel.Url = UrlBox.Text.Trim();
+        ViewModel.Model = ModelBox.Text.Trim();
+        if (ViewModel.Url.Length == 0 || ViewModel.Model.Length == 0)
+        {
+            ViewModel.AiStatus = "[失败] 保存需要 API 地址与模型。";
+            return;
+        }
+
+        ViewModel.KeyInput = KeyBox.Password;
+        ViewModel.AiStatus = "正在保存…";
+        await backend.AiConfigSaveAsync(
+            ViewModel.Provider, ViewModel.Url, ViewModel.Model, KeyBox.Password);
+        // ack (saved=true) → VM 折叠整卡为摘要。
+    }
+
+    // ------------------------------------------------------------ 校验对象 --
+
+    private async Task SendListAsync()
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "后端未运行, 无法读取下载目录。";
+            return;
+        }
+
+        await backend.DownloadsListAsync();
+    }
+
+    private async Task SendAiConfigGetAsync()
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.AiConfigGetAsync();
+    }
+
+    private async void Start_Click(object sender, RoutedEventArgs e)
+    {
+        var paths = ViewModel.SelectedPaths();
+        if (paths.Count == 0)
+        {
+            ViewModel.Status = "先勾选要校验的书。";
+            return;
+        }
+
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "[失败] 后端未运行, 无法校验。";
+            return;
+        }
+
+        await backend.ReviewStartAsync(paths, ViewModel.Mode);
+        // 受理 ack (cmd="task") → 进程页入行; 这里直接跳过去看进度。
+        ViewModel.Status = "校验进程已创建";
+        (App.Window as MainWindow)?.NavigateToTag("processes");
+    }
+
+    // -------------------------------------------------------------- 报告 --
+
+    /// <summary>用报告文件名拉取并渲染 (reports/ 下的 &lt;书名&gt;.review.json)。</summary>
+    public async void OpenReport(string reportName)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "[失败] 后端未运行, 无法读取报告。";
+            return;
+        }
+
+        ViewModel.Status = $"正在读取报告 {reportName} …";
+        await backend.ReportsGetAsync(reportName);
+        // ack → VM.ApplyReport (分组渲染)。
+    }
+
+    /// <summary>校验进行中 ardone 到达: 立即拉报告 (页面在位才收得到)。</summary>
+    private void OnReportReady(string reportName) => OpenReport(reportName);
+
+    /// <summary>HasReport 变化: 报告卡展开时书卡让出 1* 空间 (行高在代码后置调);
+    /// ai.config 回填: 服务商下拉与地址/模型输入框随 VM 同步。</summary>
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ReviewViewModel.HasReport):
+                ApplyReportRowLayout();
+                break;
+
+            case nameof(ReviewViewModel.Provider):
+                _suppressProviderSync = true;
+                ProviderCombo.SelectedItem = ViewModel.Provider;
+                _suppressProviderSync = false;
+                break;
+
+            case nameof(ReviewViewModel.Url):
+                UrlBox.Text = ViewModel.Url;
+                break;
+
+            case nameof(ReviewViewModel.Model):
+                ModelBox.Text = ViewModel.Model;
+                break;
+        }
+    }
+
+    private void ApplyReportRowLayout()
+    {
+        var has = ViewModel.HasReport;
+        BooksRow.Height = new GridLength(has ? 1 : 2, GridUnitType.Star);
+        ReportRow.Height = new GridLength(has ? 1 : 0, GridUnitType.Star);
+    }
+}

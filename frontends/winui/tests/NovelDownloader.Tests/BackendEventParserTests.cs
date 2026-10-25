@@ -313,4 +313,199 @@ public class BackendEventParserTests
         Assert.Equal(123456, item.Size);
         Assert.True(item.Modified.Year >= 2025);
     }
+
+    // ------------------------------------------- v1.42 任务化/校验审查事件 -------------------------------------------
+
+    [Fact]
+    public void ParseLine_Dlcool_ReadsTuplePayload()
+    {
+        // dlcool: [book_idx, n_books, host, cooldown_seconds, retry_count] (0-based)
+        const string line = """{"type":"event","kind":"dlcool","payload":[1,3,"xx.com",30,2],"task_id":4}""";
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var cool = Assert.IsType<DownloadCoolEvent>(ev);
+        Assert.Equal((1, 3, "xx.com", 30, 2),
+            (cool.BookIndex, cool.BookCount, cool.Host, cool.CooldownSeconds, cool.RetryCount));
+        Assert.Equal(4, cool.TaskId);
+    }
+
+    [Fact]
+    public void ParseLine_Arprog_ReadsTitleDoneTotalStage()
+    {
+        const string line = """{"type":"event","kind":"arprog","payload":["诡秘之主",5,10,"多源交叉"],"task_id":2}""";
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var prog = Assert.IsType<ReviewProgressEvent>(ev);
+        Assert.Equal("诡秘之主", prog.Title);
+        Assert.Equal(5, prog.Done);
+        Assert.Equal(10, prog.Total);
+        Assert.Equal("多源交叉", prog.Stage);
+        Assert.Equal(2, prog.TaskId);
+    }
+
+    [Fact]
+    public void ParseLine_Arhit_ReadsIssueObject()
+    {
+        const string line = """
+        {"type":"event","kind":"arhit","payload":["诡秘之主",{"engine":"local","kind":"typo","ch":"第12章","text":"「在次」疑似错字","fix":"改为「再次」"}],"task_id":2}
+        """;
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var hit = Assert.IsType<ReviewHitEvent>(ev);
+        Assert.Equal("诡秘之主", hit.Title);
+        Assert.Equal("local", hit.Issue.Engine);
+        Assert.Equal("typo", hit.Issue.Kind);
+        Assert.Equal("第12章", hit.Issue.Ch);
+        Assert.Equal("「在次」疑似错字", hit.Issue.Text);
+        Assert.Equal("改为「再次」", hit.Issue.Fix);
+    }
+
+    [Fact]
+    public void ParseLine_Arhit_NullFix_StaysNull()
+    {
+        const string line = """
+        {"type":"event","kind":"arhit","payload":["书",{"engine":"ai","kind":"mismatch","ch":"第3章","text":"文不对题","fix":null}],"task_id":9}
+        """;
+
+        var ev = BackendEventParser.ParseLine(line, out _);
+
+        var hit = Assert.IsType<ReviewHitEvent>(ev);
+        Assert.Null(hit.Issue.Fix);
+    }
+
+    [Fact]
+    public void ParseLine_Ardone_ReadsCountsMap()
+    {
+        const string line =
+            """{"type":"event","kind":"ardone","payload":["诡秘之主",12,"E:\\d\\reports\\诡秘之主.review.json",{"local":5,"cross":4,"ai":3}],"task_id":2}""";
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var done = Assert.IsType<ReviewDoneEvent>(ev);
+        Assert.Equal("诡秘之主", done.Title);
+        Assert.Equal(12, done.IssueCount);
+        Assert.Contains("诡秘之主.review.json", done.ReportPath);
+        Assert.Equal(3, done.Counts.Count);
+        Assert.Equal((5, 4, 3), (done.Counts["local"], done.Counts["cross"], done.Counts["ai"]));
+    }
+
+    [Fact]
+    public void ParseLine_Arerr_ReadsMessage()
+    {
+        const string line = """{"type":"event","kind":"arerr","payload":"没有可校验的文件","task_id":3}""";
+
+        var ev = BackendEventParser.ParseLine(line, out var error);
+
+        Assert.Null(error);
+        var err = Assert.IsType<ReviewErrorEvent>(ev);
+        Assert.Equal("没有可校验的文件", err.Message);
+        Assert.Equal(3, err.TaskId);
+    }
+
+    [Fact]
+    public void ParseLine_EventWithoutTaskId_TaskIdStaysNull()
+    {
+        const string line = """{"type":"event","kind":"log","payload":"普通日志"}""";
+
+        var ev = BackendEventParser.ParseLine(line, out _);
+
+        var log = Assert.IsType<LogEvent>(ev);
+        Assert.Null(log.TaskId);
+    }
+
+    [Fact]
+    public void ParseTaskAck_ReadsIdKindTitle()
+    {
+        const string line = """{"type":"ack","cmd":"task","id":3,"kind":"download","title":"诡秘之主 等 2 本"}""";
+
+        var env = BackendEventParser.ParseEnvelope(line, out var error);
+        Assert.Null(error);
+        var task = BackendEventParser.ParseTaskAck(env!);
+
+        Assert.NotNull(task);
+        Assert.Equal((3, "download", "诡秘之主 等 2 本"), task!.Value);
+    }
+
+    [Fact]
+    public void ParseTaskAck_NonTaskCmd_ReturnsNull()
+    {
+        const string line = """{"type":"ack","cmd":"download"}""";
+
+        var env = BackendEventParser.ParseEnvelope(line, out _);
+
+        Assert.Null(BackendEventParser.ParseTaskAck(env!));
+    }
+
+    [Fact]
+    public void ParseTasksListAck_ReadsItems()
+    {
+        const string line = """
+        {"type":"ack","cmd":"tasks.list","items":[{"id":2,"kind":"review","title":"校验 1 本","meta":{"mode":"deep","n":1},"status":"run","done":3,"total":10,"note":""},{"id":1,"kind":"download","title":"诡秘之主","meta":{"mode":"single","fmt":"epub"},"status":"done","done":5,"total":5,"note":""}]}
+        """;
+
+        var env = BackendEventParser.ParseEnvelope(line, out var error);
+        Assert.Null(error);
+        var r = BackendEventParser.ParseTasksListAck(env!);
+
+        Assert.NotNull(r);
+        Assert.Equal(2, r!.Items.Count);
+        Assert.Equal(2, r.Items[0].Id);
+        Assert.Equal("review", r.Items[0].Kind);
+        Assert.Equal("deep", r.Items[0].MetaMode);
+        Assert.Equal("run", r.Items[0].Status);
+        Assert.Equal((3, 10), (r.Items[0].Done, r.Items[0].Total));
+        Assert.Equal("download", r.Items[1].Kind);
+        Assert.Equal("single", r.Items[1].MetaMode);
+    }
+
+    [Fact]
+    public void ParseAiConfigAck_ReadForms()
+    {
+        var get = BackendEventParser.ParseAiConfigAck(BackendEventParser.ParseEnvelope(
+            """{"type":"ack","cmd":"ai.config","provider":"DeepSeek","url":"https://api.deepseek.com","model":"deepseek-chat","has_key":true}""", out _)!);
+        Assert.NotNull(get);
+        Assert.Equal(("DeepSeek", "https://api.deepseek.com", "deepseek-chat", true, false, false),
+            (get!.Provider, get.Url, get.Model, get.HasKey, get.Saved, get.Tested));
+
+        var saved = BackendEventParser.ParseAiConfigAck(BackendEventParser.ParseEnvelope(
+            """{"type":"ack","cmd":"ai.config","saved":true}""", out _)!);
+        Assert.NotNull(saved);
+        Assert.True(saved!.Saved);
+
+        var tested = BackendEventParser.ParseAiConfigAck(BackendEventParser.ParseEnvelope(
+            """{"type":"ack","cmd":"ai.config","tested":true,"ok":false,"note":"401"}""", out _)!);
+        Assert.NotNull(tested);
+        Assert.True(tested!.Tested);
+        Assert.False(tested.Ok);
+        Assert.Equal("401", tested.Note);
+    }
+
+    [Fact]
+    public void ParseReportAck_ReadsReportBody()
+    {
+        const string line = """
+        {"type":"ack","cmd":"reports.get","report":{"title":"诡秘之主","mode":"deep","time":"2026-10-26 10:00:00","versions":["诡秘之主_源A.epub","诡秘之主_源B.epub"],"counts":{"local":1,"ai":1},"issues":[{"engine":"local","kind":"typo","ch":"第1章","text":"错字","fix":null},{"engine":"ai","kind":"contradiction","ch":"第2章","text":"前后矛盾","fix":"核对"}]}}
+        """;
+
+        var env = BackendEventParser.ParseEnvelope(line, out var error);
+        Assert.Null(error);
+        var r = BackendEventParser.ParseReportAck(env!);
+
+        Assert.NotNull(r);
+        Assert.Equal("诡秘之主", r!.Title);
+        Assert.Equal("deep", r.Mode);
+        Assert.Equal(2, r.Versions.Count);
+        Assert.Equal(2, r.Issues.Count);
+        Assert.Equal("typo", r.Issues[0].Kind);
+        Assert.Null(r.Issues[0].Fix);
+        Assert.Equal("contradiction", r.Issues[1].Kind);
+        Assert.Equal(1, r.Counts["local"]);
+    }
 }

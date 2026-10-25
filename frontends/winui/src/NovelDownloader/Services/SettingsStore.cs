@@ -123,11 +123,12 @@ public sealed class SettingsStore
     public const string OptSearchWorkers = "search_workers";    // 搜索并发(null=默认)
     public const string OptVerifyWorkers = "verify_workers";    // 校验并发(null=默认)
     public const string OptDownloadWorkers = "download_workers"; // 下载并发(null=默认)
+    public const string OptReviewMode = "review_mode";          // 校验页方式(local/deep)
 
     private static readonly string[] KnownBoolKeys =
         { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify };
     private static readonly string[] KnownStringKeys =
-        { OptDomain, OptFormat, OptMode };
+        { OptDomain, OptFormat, OptMode, OptReviewMode };
     private static readonly string[] KnownIntKeys =
         { OptSearchWorkers, OptVerifyWorkers, OptDownloadWorkers };
 
@@ -185,31 +186,15 @@ public sealed class SettingsStore
                 _dataDir = string.IsNullOrWhiteSpace(s) ? null : s!.Trim();
             }
 
-            if (root.TryGetProperty("options", out var opts) && opts.ValueKind == JsonValueKind.Object)
+            // 选项记忆: 当前布局在 options 节点下; 旧版 bug 曾把 string/int 键写在根上
+            // (那些文件可能连 options 节点都没有), 两种布局都兜底读, 升级不丢值。
+            if (root.TryGetProperty("options", out var optsEl) && optsEl.ValueKind == JsonValueKind.Object)
             {
-                foreach (var key in KnownBoolKeys)
-                {
-                    if (opts.TryGetProperty(key, out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                    {
-                        _options[key] = el.GetBoolean();
-                    }
-                }
-
-            foreach (var key in KnownStringKeys)
-            {
-                if (root.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.String)
-                {
-                    _options[key] = el.GetString();
-                }
+                ReadOptions(optsEl, root);
             }
-
-            foreach (var key in KnownIntKeys)
+            else
             {
-                if (root.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number)
-                {
-                    _options[key] = el.GetInt32();
-                }
-            }
+                ReadOptions(root, root);
             }
         }
         catch
@@ -219,6 +204,52 @@ public sealed class SettingsStore
             _seenOnboarding = false;
             _dataDir = null;
             _options.Clear();
+        }
+    }
+
+    private static bool TryReadString(JsonElement obj, string key, out string? value)
+    {
+        value = null;
+        return obj.ValueKind == JsonValueKind.Object
+               && obj.TryGetProperty(key, out var el)
+               && el.ValueKind == JsonValueKind.String
+               && (value = el.GetString()) is not null;
+    }
+
+    private static bool TryReadInt(JsonElement obj, string key, out int value)
+    {
+        value = 0;
+        return obj.ValueKind == JsonValueKind.Object
+               && obj.TryGetProperty(key, out var el)
+               && el.ValueKind == JsonValueKind.Number
+               && el.TryGetInt32(out value);
+    }
+
+    /// <summary>读取选项记忆: primary 为 options 节点 (或无 options 时的根), legacy 恒为根做兜底。</summary>
+    private void ReadOptions(JsonElement primary, JsonElement legacy)
+    {
+        foreach (var key in KnownBoolKeys)
+        {
+            if (primary.TryGetProperty(key, out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                _options[key] = el.GetBoolean();
+            }
+        }
+
+        foreach (var key in KnownStringKeys)
+        {
+            if (TryReadString(primary, key, out var s) || TryReadString(legacy, key, out s))
+            {
+                _options[key] = s;
+            }
+        }
+
+        foreach (var key in KnownIntKeys)
+        {
+            if (TryReadInt(primary, key, out var n) || TryReadInt(legacy, key, out n))
+            {
+                _options[key] = n;
+            }
         }
     }
 

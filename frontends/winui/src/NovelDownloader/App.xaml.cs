@@ -38,6 +38,12 @@ public partial class App : Application
     /// <summary>下载页 VM (DownloadsPage 直接取用; downloads.* ack 路由目标)。</summary>
     public static DownloadsViewModel? DownloadsVM { get; private set; }
 
+    /// <summary>校验页 VM (ReviewPage 直接取用; ai.config/reports.get ack + ar* 事件路由目标)。</summary>
+    public static ReviewViewModel? ReviewVM { get; private set; }
+
+    /// <summary>进程页 VM (ProcessesPage 直接取用; tasks.*/policy.set ack + 带 task_id 事件路由目标)。</summary>
+    public static ProcessesViewModel? ProcessesVM { get; private set; }
+
     /// <summary>本地设置存储 (主题 / 首启引导, %LOCALAPPDATA%\NovelDownloader\settings.json)。</summary>
     public static Services.SettingsStore? Settings { get; private set; }
 
@@ -81,6 +87,15 @@ public partial class App : Application
         // 下载页 VM: downloads.list/delete ack + 错误/忙拒 解锁。
         DownloadsVM = new DownloadsViewModel();
         Router.Attach(DownloadsVM);
+
+        // 校验页 VM: ai.config/reports.get ack + ar* 事件 (进度/完成/错误)。
+        ReviewVM = new ReviewViewModel(Settings);
+        Router.Attach(ReviewVM);
+
+        // 进程页 VM: tasks.*/policy.set ack + 带 task_id 事件 (按 id 归行)。
+        ProcessesVM = new ProcessesViewModel();
+        Router.Attach(ProcessesVM);
+
         Router.HelloReceived += OnHelloReceived;
 
         _window = new MainWindow();

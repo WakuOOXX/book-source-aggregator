@@ -10,6 +10,7 @@ import traceback
 from pathlib import Path
 
 from legado import engine, export
+from legado import throttle as _throttle
 
 from core.config import DOWNLOAD_WORKERS
 
@@ -43,11 +44,12 @@ def export_one(book, out, fmt, batch, emit=None):
         return _do("txt")
 
 
-def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None):
+def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None, gate=None):
     """探测并下载一本书。返回 (book, path) 或抛异常。被封源直接抛 RuntimeError。
 
     探测(目录)阶段限时:单请求 6s、总 15s——半死源快速失败,
     "下载单一"模式能尽快换下一个候选,不会长时间停在探测上。
+    gate:暂停门闸(engine.load_book 每章开抓前等待)。
     """
     srcname = h["source"].get("bookSourceName", "?")
     # P1 元数据补全:详情页按语义标签抽取,比搜索列表干净;失败回退搜索值。
@@ -66,7 +68,7 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None):
     if not toc:
         raise RuntimeError("目录为空(书源被封或需登录)")
     book = engine.load_book(h, toc=toc, on_progress=prog, stop=stop,
-                            workers=workers or DOWNLOAD_WORKERS)
+                            workers=workers or DOWNLOAD_WORKERS, gate=gate)
     if stop.is_set():
         raise RuntimeError("已取消")
     if book["ok"] == 0:
@@ -79,24 +81,25 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None):
 
 # ------------------------------------------------------------- 下载主循环 ---
 def download_run(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
-                 workers=None):
+                 workers=None, gate=None):
     """逐本下载循环(前台编排入口,工作线程中调用)。
 
     hit_idx:hits 各元素在 UI self.hits 中的真实下标(用于标红失败行)。
     workers:章节抓取并发(None = core.config.DOWNLOAD_WORKERS 默认)。
+    gate:暂停门闸(返回 True = 暂停中, 每章开抓前等待)。
     任何异常都必须可见(pythonw 下 stderr 不可见,否则表现为"永远停在
     准备下载"),经 dlerr 事件上报。
     """
     try:
         _download_inner(hits, out, mode, fmt, emit=emit, stop=stop,
-                        hit_idx=hit_idx, workers=workers)
+                        hit_idx=hit_idx, workers=workers, gate=gate)
     except Exception:
         emit(("log", "[失败] 下载线程异常: %s" % traceback.format_exc()[-500:]))
         emit(("dlerr", "下载线程异常,已终止: %s" % traceback.format_exc()[-200:]))
 
 
 def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
-                    workers=None):
+                    workers=None, gate=None):
     n = len(hits)
     hit_idx = hit_idx or list(range(n))
 
@@ -110,13 +113,24 @@ def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
         srcname = h["source"].get("bookSourceName", "?")
         emit(("dlbook", (bi, n, h["name"], srcname,
                          "探测目录(超时 6s,失败自动换源)…")))
+        # 限流事件桥: 本书所属域触发限流 → dlcool(前端"进程页"冷却状态)。
+        host = _throttle.host_of(h.get("book_url") or "")
+
+        def _on_throttle(hh, info, _bi=bi, _n=n):
+            if hh and hh == host:
+                emit(("dlcool", (_bi, _n, hh, int(info.get("cooldown") or 0),
+                                 int(info.get("retry") or 0))))
+        _throttle.add_listener(_on_throttle)
         try:
             book, path = try_one(h, prog, out, fmt, batch=(mode == "batch"),
-                                 emit=emit, stop=stop, workers=workers)
+                                 emit=emit, stop=stop, workers=workers,
+                                 gate=gate)
         except Exception as e:
             emit(("log", "[失败] 跳过[%s]《%s》: %s" % (srcname, h["name"], e)))
             fail_list.append((hit_idx[bi], h["name"], srcname, str(e)))
             continue              # 被封/失败 → 单一模式换下一个,合并模式继续下一本
+        finally:
+            _throttle.remove_listener(_on_throttle)
         ok_list.append((book, path))
         emit(("dlone", (book, path, bi, n)))
         if mode == "single":

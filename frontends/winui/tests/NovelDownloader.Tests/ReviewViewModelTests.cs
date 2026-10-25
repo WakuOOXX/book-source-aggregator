@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NovelDownloader.Services;
+using NovelDownloader.Services.Backend;
+using NovelDownloader.ViewModels;
+
+namespace NovelDownloader.Tests;
+
+/// <summary>
+/// 校验页 VM 单测 (v1.42): 校验方式切换与 AI 卡显隐 / 服务商预设 / ai.config 三形态
+/// / 书目分组与勾选 / 报告 kind 分组映射 / ardone → 待拉报告。纯逻辑, 不依赖 UI 线程。
+/// </summary>
+public class ReviewViewModelTests
+{
+    private static string TempDir()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "novel-review-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static DownloadsListResult Downloads(params (string Name, string File, long Size)[] items)
+        => new()
+        {
+            Dir = @"D:\d\downloads",
+            Items = items.Select(i => new DownloadItemDto(
+                i.Name, i.File, $@"D:\d\downloads\{i.File}", "txt", i.Size, 1_750_000_000)).ToList(),
+        };
+
+    // ------------------------------------------------------------- 校验方式 --
+
+    [Fact]
+    public void Mode_DefaultLocal_SwitchToDeepTogglesAiCard()
+    {
+        var vm = new ReviewViewModel();
+
+        Assert.Equal("local", vm.Mode);
+        Assert.False(vm.IsDeep);
+        Assert.Contains("水印", vm.ModeDescription);
+
+        vm.Mode = "deep";
+        Assert.True(vm.IsDeep);
+        Assert.Contains("交叉", vm.ModeDescription);
+        Assert.Contains("AI", vm.ModeDescription);
+    }
+
+    [Fact]
+    public void Mode_UnknownValueFallsToLocal_AndPersists()
+    {
+        var dir = TempDir();
+        var vm = new ReviewViewModel(new SettingsStore(dir)) { Mode = "deep" };
+
+        var reloaded = new ReviewViewModel(new SettingsStore(dir));
+        Assert.Equal("deep", reloaded.Mode);
+
+        reloaded.Mode = "bogus";
+        Assert.Equal("local", reloaded.Mode);
+    }
+
+    // ------------------------------------------------------------- AI 服务 --
+
+    [Fact]
+    public void ProviderPreset_FillsUrlAndModel_CustomClears()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyProviderPreset("DeepSeek");
+        Assert.Equal(("https://api.deepseek.com", "deepseek-chat"), (vm.Url, vm.Model));
+
+        vm.ApplyProviderPreset("智谱GLM");
+        Assert.Equal(("https://open.bigmodel.cn/api/paas/v4", "glm-4.6"), (vm.Url, vm.Model));
+
+        vm.ApplyProviderPreset("自定义");
+        Assert.Equal(("", ""), (vm.Url, vm.Model));
+
+        vm.ApplyProviderPreset("Kimi");
+        Assert.Equal(("https://api.moonshot.cn/v1", "kimi-k2-0905-preview"), (vm.Url, vm.Model));
+    }
+
+    [Fact]
+    public void AiConfig_GetWithKey_CollapsesToSummary()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyAiConfig(new AiConfigResult
+        {
+            Provider = "DeepSeek", Url = "https://api.deepseek.com",
+            Model = "deepseek-chat", HasKey = true,
+        });
+
+        Assert.True(vm.AiConfigured);
+        Assert.False(vm.IsAiEditing);          // 折叠为摘要
+        Assert.Equal("已配置 DeepSeek · deepseek-chat", vm.AiSummaryText);
+        Assert.Equal("已保存，留空则不修改", vm.KeyPlaceholder);
+        Assert.True(vm.HasKey);
+    }
+
+    [Fact]
+    public void AiConfig_GetWithoutConfig_KeepsEditingOpen()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyAiConfig(new AiConfigResult());
+
+        Assert.False(vm.AiConfigured);
+        Assert.True(vm.IsAiEditing);
+        Assert.Equal("sk-…", vm.KeyPlaceholder);
+    }
+
+    [Fact]
+    public void AiConfig_Saved_CollapsesCard()
+    {
+        var vm = new ReviewViewModel { Url = "https://api.deepseek.com", Model = "deepseek-chat" };
+        vm.ApplyProviderPreset("DeepSeek");
+        vm.KeyInput = "sk-test";
+
+        vm.ApplyAiConfig(new AiConfigResult { Saved = true });
+
+        Assert.True(vm.AiConfigured);
+        Assert.False(vm.IsAiEditing);
+        Assert.Equal("", vm.KeyInput);         // 保存后清空输入
+        Assert.True(vm.HasKey);
+        Assert.Contains("已保存", vm.AiStatus);
+
+        vm.BeginAiEdit();                      // 「修改」展开再编辑
+        Assert.True(vm.IsAiEditing);
+    }
+
+    [Fact]
+    public void AiConfig_Tested_ShowsOkOrFailureNote()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyAiConfig(new AiConfigResult { Tested = true, Ok = true, Note = "200 OK" });
+        Assert.Contains("成功", vm.AiStatus);
+
+        vm.ApplyAiConfig(new AiConfigResult { Tested = true, Ok = false, Note = "401" });
+        Assert.Contains("401", vm.AiStatus);
+    }
+
+    // ------------------------------------------------------------- 校验对象 --
+
+    [Fact]
+    public void ApplyDownloads_GroupsMultiVersionBooks()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyDownloads(Downloads(
+            ("诡秘之主", "诡秘之主.txt", 100),
+            ("诡秘之主_源A", "诡秘之主_源A.txt", 200),
+            ("诡秘之主_源B", "诡秘之主_源B.txt", 300),
+            ("大王饶命", "大王饶命.txt", 400)));
+
+        Assert.Equal(2, vm.Books.Count);
+        var multi = vm.Books[0];
+        Assert.Equal("诡秘之主", multi.Name);
+        Assert.Equal(3, multi.VersionCount);
+        Assert.Equal("3 个版本", multi.VersionBadge);
+        Assert.True(multi.HasVersions);
+        Assert.Equal(3, multi.Paths.Count);
+        Assert.All(multi.Paths, p => Assert.StartsWith(@"D:\d\downloads\诡秘之主", p));
+
+        var single = vm.Books[1];
+        Assert.Equal("大王饶命", single.Name);  // 单版本保留原始名
+        Assert.Equal("", single.VersionBadge);
+        Assert.Single(single.Paths);
+        Assert.False(vm.IsBooksEmpty);
+    }
+
+    [Fact]
+    public void ApplyDownloads_SelectionDrivesCanStart()
+    {
+        var vm = new ReviewViewModel();
+        vm.ApplyDownloads(Downloads(
+            ("甲", "甲.txt", 1),
+            ("乙", "乙.txt", 2)));
+
+        Assert.False(vm.CanStart);
+        Assert.Equal("开始校验(0)", vm.StartButtonText);
+
+        vm.Books[0].IsSelected = true;
+        Assert.Equal(1, vm.SelectedCount);
+        Assert.True(vm.CanStart);
+        Assert.Equal("开始校验(1)", vm.StartButtonText);
+
+        vm.Books[1].IsSelected = true;
+        var paths = vm.SelectedPaths();
+        Assert.Equal(2, paths.Count);
+        Assert.Equal(@"D:\d\downloads\甲.txt", paths[0]);
+
+        vm.Books[0].IsSelected = false;
+        Assert.Single(vm.SelectedPaths());
+    }
+
+    [Fact]
+    public void ApplyDownloads_Restart_ClearsSelection()
+    {
+        var vm = new ReviewViewModel();
+        vm.ApplyDownloads(Downloads(("甲", "甲.txt", 1)));
+        vm.Books[0].IsSelected = true;
+
+        vm.ApplyDownloads(Downloads(("甲", "甲.txt", 1)));
+
+        Assert.False(vm.Books[0].IsSelected);  // 重建后默认全不选
+        Assert.Equal(0, vm.SelectedCount);
+    }
+
+    [Fact]
+    public void StripSourceSuffix_StripsOnlyOneTrailingSegment()
+    {
+        Assert.Equal("诡秘之主", ReviewViewModel.StripSourceSuffix("诡秘之主_源A"));
+        Assert.Equal("诡秘之主", ReviewViewModel.StripSourceSuffix("诡秘之主"));
+        Assert.Equal("A_B", ReviewViewModel.StripSourceSuffix("A_B_C"));
+        Assert.Equal("_x", ReviewViewModel.StripSourceSuffix("_x"));   // 前下划线不剥
+    }
+
+    // ------------------------------------------------------------- 报告渲染 --
+
+    [Fact]
+    public void ApplyReport_GroupsByKindInCanonicalOrder()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyReport(new ReportDto(
+            "诡秘之主", "deep", "2026-10-26 10:00:00",
+            new[] { "诡秘之主_源A.epub", "诡秘之主_源B.epub" },
+            new Dictionary<string, int> { ["local"] = 2, ["ai"] = 1, ["cross"] = 1 },
+            new[]
+            {
+                new ReviewIssueDto("ai", "contradiction", "第9章", "前后矛盾", null),
+                new ReviewIssueDto("local", "typo", "第1章", "「在次」", "「再次」"),
+                new ReviewIssueDto("cross", "typo", "第2章", "单源差异", "采用基准版"),
+                new ReviewIssueDto("local", "watermark", "全书", "水印", null),
+            }));
+
+        // 组顺序: 错别字(typo) → 水印残留(watermark) → 前后矛盾(contradiction)
+        Assert.Equal(3, vm.ReportGroups.Count);
+        Assert.Equal(new[] { "错别字", "水印残留", "前后矛盾" },
+                     vm.ReportGroups.Select(g => g.KindName).ToArray());
+
+        var typo = vm.ReportGroups[0];
+        Assert.Equal(2, typo.Issues.Count);
+        Assert.Equal("本地", typo.Issues[0].EngineDisplay);
+        Assert.Equal("交叉", typo.Issues[1].EngineDisplay);
+        Assert.Equal("第1章", typo.Issues[0].Chapter);
+
+        Assert.True(vm.HasReport);
+        Assert.Contains("共 4 个问题", vm.ReportCountsText);
+        Assert.Contains("本地 2", vm.ReportCountsText);
+        Assert.Contains("AI 1", vm.ReportCountsText);
+        Assert.Equal("诡秘之主", vm.ReportTitle);
+    }
+
+    [Fact]
+    public void ApplyReport_EmptyIssues_MarksNoProblem()
+    {
+        var vm = new ReviewViewModel();
+
+        vm.ApplyReport(new ReportDto("甲", "local", "t", Array.Empty<string>(),
+            new Dictionary<string, int>(), Array.Empty<ReviewIssueDto>()));
+
+        Assert.False(vm.HasReport);
+        Assert.Empty(vm.ReportGroups);
+        Assert.Contains("没有发现问题", vm.Status);
+    }
+
+    [Fact]
+    public void KindDisplay_MapsKnownKindsAndFallsBack()
+    {
+        Assert.Equal("错别字", ReviewViewModel.KindDisplay("typo"));
+        Assert.Equal("缺章断号", ReviewViewModel.KindDisplay("gap"));
+        Assert.Equal("短章空壳", ReviewViewModel.KindDisplay("empty"));
+        Assert.Equal("短章空壳", ReviewViewModel.KindDisplay("short"));
+        Assert.Equal("文不对题", ReviewViewModel.KindDisplay("mismatch"));
+        // 未知 kind: 按引擎兜底 (AI → AI 建议, 其余 → 其他问题)。
+        Assert.Equal("AI 建议", ReviewViewModel.KindDisplay("unknown_x", "ai"));
+        Assert.Equal("其他问题", ReviewViewModel.KindDisplay("unknown_x", "cross"));
+        Assert.Equal("其他问题", ReviewViewModel.KindDisplay("unknown_x"));
+    }
+
+    // ----------------------------------------------------------- 事件入口 --
+
+    [Fact]
+    public void ApplyReviewEvent_Ardone_PendingReportAndReadyEvent()
+    {
+        var vm = new ReviewViewModel();
+        string? readyName = null;
+        vm.ReportReady += name => readyName = name;
+
+        vm.ApplyReviewEvent(new ReviewProgressEvent("甲", 1, 3, "本地规则") { TaskId = 5 });
+        Assert.Contains("本地规则", vm.Status);
+
+        vm.ApplyReviewEvent(new ReviewDoneEvent("甲", 2,
+            @"E:\d\reports\甲.review.json", new Dictionary<string, int>()) { TaskId = 5 });
+
+        Assert.Equal("甲.review.json", vm.PendingReportName);
+        Assert.Equal("甲.review.json", readyName);
+        Assert.Equal("甲.review.json", vm.TakePendingReportName());
+        Assert.Null(vm.TakePendingReportName());       // 一次性取走
+
+        vm.ApplyReviewEvent(new ReviewErrorEvent("AI 未配置") { TaskId = 5 });
+        Assert.StartsWith("[失败]", vm.Status);
+    }
+}

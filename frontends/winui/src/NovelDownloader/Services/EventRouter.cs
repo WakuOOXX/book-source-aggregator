@@ -45,6 +45,8 @@ public sealed class EventRouter : IDisposable
     private AuthViewModel? _authVm;
     private LogSettingsViewModel? _settingsVm;
     private DownloadsViewModel? _downloadsVm;
+    private ReviewViewModel? _reviewVm;
+    private ProcessesViewModel? _processesVm;
     private bool _disposed;
 
     public EventRouter(BackendClient client, DispatcherQueue? dispatcher)
@@ -152,6 +154,24 @@ public sealed class EventRouter : IDisposable
         }
     }
 
+    /// <summary>把校验页 VM 接上 ai.config/reports.get ack + ar* 事件链路。</summary>
+    public void Attach(ReviewViewModel vm)
+    {
+        lock (_sync)
+        {
+            _reviewVm = vm;
+        }
+    }
+
+    /// <summary>把进程页 VM 接上 tasks.*/policy.set ack + 带 task_id 事件链路。</summary>
+    public void Attach(ProcessesViewModel vm)
+    {
+        lock (_sync)
+        {
+            _processesVm = vm;
+        }
+    }
+
     /// <summary>
     /// 测试/复用入口: 直接投喂一行后端输出 (无需真实进程)。
     /// dispatcher 为 null 且节流器批量关闭时同步执行, 便于脱离 UI 线程做状态机单测。
@@ -213,6 +233,18 @@ public sealed class EventRouter : IDisposable
                 if (errCmd.StartsWith("downloads.", StringComparison.Ordinal))
                 {
                     DownloadsVm()?.OnBackendError(errCmd, msg);
+                }
+
+                // 校验命令族错误: 校验页状态行显示原因。
+                if (IsReviewCmd(errCmd))
+                {
+                    ReviewVm()?.OnBackendError(msg);
+                }
+
+                // 任务/限流策略命令错误: 进程页状态行显示原因。
+                if (IsProcessesCmd(errCmd))
+                {
+                    ProcessesVm()?.OnBackendError(errCmd, msg);
                 }
             }));
             return;
@@ -341,12 +373,19 @@ public sealed class EventRouter : IDisposable
         if (env.Cmd is "data.getdir" or "config.get")
         {
             var paths = BackendEventParser.ParseDataGetDirAck(env);
+            var policy = ExtraString(env, "download_policy");
             return new ActionOp(() =>
             {
                 if (paths is not null)
                 {
                     SettingsVm()?.ApplyPaths(paths);
                     Vm()?.ApplyPaths(paths);
+                }
+
+                // config.get 的 download_policy 回填进程页限流策略下拉。
+                if (policy is not null)
+                {
+                    ProcessesVm()?.ApplyPolicy(policy);
                 }
             });
         }
@@ -386,6 +425,8 @@ public sealed class EventRouter : IDisposable
                 if (result is not null)
                 {
                     dvm?.ApplyList(result);
+                    // 校验页的对象清单同源复用 (同名多版本在 ReviewViewModel 里归组)。
+                    ReviewVm()?.ApplyDownloads(result);
                 }
                 else
                 {
@@ -402,6 +443,89 @@ public sealed class EventRouter : IDisposable
                 if (path is not null)
                 {
                     DownloadsVm()?.OnDeleteAck(path);
+                }
+            });
+        }
+
+        // ---------------- 任务化 / 校验审查 ack (v1.42) ----------------
+
+        if (env.Cmd == "task")
+        {
+            // download/review 受理 ack: {"cmd":"task","id":N,"kind":...,"title":...}
+            var task = BackendEventParser.ParseTaskAck(env);
+            return new ActionOp(() =>
+            {
+                if (task is { } t)
+                {
+                    ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title);
+                }
+            });
+        }
+
+        if (env.Cmd == "tasks.list")
+        {
+            var result = BackendEventParser.ParseTasksListAck(env);
+            return new ActionOp(() =>
+            {
+                if (result is not null)
+                {
+                    ProcessesVm()?.ApplyTasksList(result);
+                }
+            });
+        }
+
+        if (env.Cmd == "task.pause")
+        {
+            var id = env.TaskId ?? ExtraInt(env, "id") ?? -1;
+            var paused = ExtraBool(env, "paused") ?? false;
+            return new ActionOp(() => ProcessesVm()?.ApplyPauseAck(id, paused));
+        }
+
+        if (env.Cmd == "task.remove")
+        {
+            var id = env.TaskId ?? ExtraInt(env, "id") ?? -1;
+            var removed = ExtraBool(env, "removed") ?? true;
+            return new ActionOp(() => ProcessesVm()?.ApplyRemoveAck(id, removed));
+        }
+
+        if (env.Cmd == "tasks.clear")
+        {
+            var removed = ExtraIntArray(env, "removed");
+            return new ActionOp(() => ProcessesVm()?.ApplyTasksClearAck(removed));
+        }
+
+        if (env.Cmd == "policy.set")
+        {
+            var policy = ExtraString(env, "policy");
+            return new ActionOp(() =>
+            {
+                if (policy is not null)
+                {
+                    ProcessesVm()?.ApplyPolicy(policy);
+                }
+            });
+        }
+
+        if (env.Cmd == "ai.config")
+        {
+            var result = BackendEventParser.ParseAiConfigAck(env);
+            return new ActionOp(() =>
+            {
+                if (result is not null)
+                {
+                    ReviewVm()?.ApplyAiConfig(result);
+                }
+            });
+        }
+
+        if (env.Cmd == "reports.get")
+        {
+            var report = BackendEventParser.ParseReportAck(env);
+            return new ActionOp(() =>
+            {
+                if (report is not null)
+                {
+                    ReviewVm()?.ApplyReport(report);
                 }
             });
         }
@@ -489,6 +613,26 @@ public sealed class EventRouter : IDisposable
         return null;
     }
 
+    /// <summary>ack 顶层扩展字段里的整数数组; 缺失/非数组回空表。</summary>
+    private static IReadOnlyList<int> ExtraIntArray(BackendEnvelope env, string key)
+    {
+        var list = new List<int>();
+        if (env.Extra is not null
+            && env.Extra.TryGetValue(key, out var el)
+            && el.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in el.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Number)
+                {
+                    list.Add(item.GetInt32());
+                }
+            }
+        }
+
+        return list;
+    }
+
     /// <summary>ack 顶层扩展字段里的字符串数组; 缺失/非数组返回 null。</summary>
     private static IReadOnlyList<string>? ExtraStringArray(BackendEnvelope env, string key)
     {
@@ -545,6 +689,9 @@ public sealed class EventRouter : IDisposable
             AuthVm()?.AbortAll("后端进程已退出");
             // 下载页: 刷新/删除在途也会被掐, 解锁。
             DownloadsVm()?.AbortAll("后端进程已退出");
+            // 校验/进程页: 状态行提示 (任务行原样保留, 后端恢复后 tasks.list 兜底刷新)。
+            ReviewVm()?.OnBackendError(msg);
+            ProcessesVm()?.OnBackendError("exit", msg);
         }));
     }
 
@@ -709,6 +856,18 @@ public sealed class EventRouter : IDisposable
                         svm?.ApplyEvent(single.Event);   // vfile/vfile_done/vdeep/vdone
                     }
 
+                    // v1.42 任务链路: 带 task_id 的事件归进程页对应任务行;
+                    // ar* 事件同时喂校验页 (进度/完成报告/错误)。
+                    if (single.Event.TaskId is not null)
+                    {
+                        ProcessesVm()?.ApplyTaskEvent(single.Event);
+                    }
+
+                    if (kind.Length > 1 && kind[0] == 'a' && kind[1] == 'r')
+                    {
+                        ReviewVm()?.ApplyReviewEvent(single.Event);
+                    }
+
                     idx++;
                     continue;
                 }
@@ -758,6 +917,22 @@ public sealed class EventRouter : IDisposable
         }
     }
 
+    private ReviewViewModel? ReviewVm()
+    {
+        lock (_sync)
+        {
+            return _reviewVm;
+        }
+    }
+
+    private ProcessesViewModel? ProcessesVm()
+    {
+        lock (_sync)
+        {
+            return _processesVm;
+        }
+    }
+
     /// <summary>ack 顶层扩展字段 (JsonExtensionData) 里的字符串; 缺失/非字符串返回 null。</summary>
     private static string? ExtraString(BackendEnvelope env, string key)
     {
@@ -775,6 +950,15 @@ public sealed class EventRouter : IDisposable
     private static bool IsSettingsCmd(string cmd)
         => cmd.StartsWith("data.", StringComparison.Ordinal)
            || cmd is "cache.clear" or "data.clear";
+
+    /// <summary>校验页命令族: review / ai.config / reports.get。</summary>
+    private static bool IsReviewCmd(string cmd)
+        => cmd is "review" or "ai.config" or "reports.get";
+
+    /// <summary>进程页命令族: task.* / tasks.* / policy.set。</summary>
+    private static bool IsProcessesCmd(string cmd)
+        => cmd.StartsWith("task", StringComparison.Ordinal)
+           || cmd == "policy.set";
 
     public void Dispose()
     {
