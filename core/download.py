@@ -87,8 +87,8 @@ def download_run(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
     hit_idx:hits 各元素在 UI self.hits 中的真实下标(用于标红失败行)。
     workers:章节抓取并发(None = core.config.DOWNLOAD_WORKERS 默认)。
     gate:暂停门闸(返回 True = 暂停中, 每章开抓前等待)。
-    任何异常都必须可见(pythonw 下 stderr 不可见,否则表现为"永远停在
-    准备下载"),经 dlerr 事件上报。
+    异常可见性:经 log+dlerr 事件上报后 **re-raise** —— 调用方(server 任务
+    注册表/cli 工作线程)依赖异常把任务标成失败, 吞掉会让任务"假完成"。
     """
     try:
         _download_inner(hits, out, mode, fmt, emit=emit, stop=stop,
@@ -96,6 +96,7 @@ def download_run(hits, out, mode, fmt, *, emit, stop, hit_idx=None,
     except Exception:
         emit(("log", "[失败] 下载线程异常: %s" % traceback.format_exc()[-500:]))
         emit(("dlerr", "下载线程异常,已终止: %s" % traceback.format_exc()[-200:]))
+        raise
 
 
 def _download_inner(hits, out, mode, fmt, *, emit, stop, hit_idx=None,

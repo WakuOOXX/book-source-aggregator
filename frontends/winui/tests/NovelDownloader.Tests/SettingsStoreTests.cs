@@ -206,12 +206,12 @@ public class SettingsStoreTests
         var dir = TempDir();
 
         var seed = new SettingsStore(dir);
-        seed.SetOption(SettingsStore.OptReviewMode, "deep");
+        seed.SetOption(SettingsStore.OptReviewMode, "cross");
 
         var vm = new ReviewViewModel(new SettingsStore(dir));
         Assert.True(vm.IsDeep);
 
         var store2 = new SettingsStore(dir);
-        Assert.Equal("deep", store2.GetOption(SettingsStore.OptReviewMode, "local"));
+        Assert.Equal("cross", store2.GetOption(SettingsStore.OptReviewMode, "local"));
     }
 }

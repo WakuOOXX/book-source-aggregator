@@ -58,15 +58,20 @@ public sealed partial class MainPage : Page
 
     private void SearchButton_Click(object sender, RoutedEventArgs e)
     {
-        // 搜索中 → 「停止」; 空闲 → 开始搜索。
-        if (ViewModel.IsSearching)
+        // v1.43 多会话: 搜索中再点一次即发起新会话, 旧会话转入进程页继续跑。
+        _ = StartSearchAsync();
+    }
+
+    /// <summary>停止当前正在查看的会话 (其余会话去进程页逐个停止)。</summary>
+    private void StopCurrent_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.CurrentSearchTaskId is not { } tid || Backend is not { } backend
+            || !backend.IsRunning)
         {
-            _ = StopSearchAsync();
+            return;
         }
-        else
-        {
-            _ = StartSearchAsync();
-        }
+
+        _ = backend.TaskStopAsync(tid);
     }
 
     private async System.Threading.Tasks.Task StartSearchAsync()
@@ -100,17 +105,8 @@ public sealed partial class MainPage : Page
         // 后续进度/命中/结算全部由 EventRouter 的 hit / sprog / sres 事件驱动。
     }
 
-    private async System.Threading.Tasks.Task StopSearchAsync()
-    {
-        var backend = Backend;
-        if (backend is null)
-        {
-            return;
-        }
-
-        ViewModel.AppendLog("[操作] 已请求停止搜索…");
-        await backend.StopAsync();
-    }
+    // v1.43: StopSearchAsync(cmd=stop) 已废弃 —— 停止走 StopCurrent_Click
+    // (task.stop 归当前会话) 或进程页逐个停止。
 
     // ----------------------------------------------------------- 选择操作 --
 
@@ -204,13 +200,21 @@ public sealed partial class MainPage : Page
     private async System.Threading.Tasks.Task StopDownloadAsync()
     {
         var backend = Backend;
-        if (backend is null)
+        if (backend is null || !backend.IsRunning)
         {
             return;
         }
 
-        ViewModel.AppendLog("[操作] 已请求停止下载…");
-        await backend.StopAsync();
+        // v1.43 修复: 下载是任务, 停止发 task.stop (旧 cmd=stop 只停单槽重操作)。
+        ViewModel.RequestDownloadStop();
+        if (ViewModel.CurrentDownloadTaskId is { } tid)
+        {
+            await backend.TaskStopAsync(tid);
+        }
+        else
+        {
+            await backend.StopAsync();      // 兜底: 任务 id 未知时停单槽重操作
+        }
     }
 
     // ------------------------------------------------- 下载完成徽标 (纯文字) --

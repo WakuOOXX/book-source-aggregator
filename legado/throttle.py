@@ -14,6 +14,9 @@
 
 并发语义: 同域请求经 acquire() 串行化(按最小间隔排队), 冷却期内全部阻塞
 等待 —— 对应"并发自动降速"; 冷却结束自然恢复。
+
+v1.43 站点速度表: 全局默认档(policy.set)之外, 单个域名可经 set_domain()
+覆盖速度档与并发上限(inflight 计满时该域排队); remove_domain 回落默认档。
 """
 import re
 import threading
@@ -58,7 +61,8 @@ def parse_retry_after(resp):
 
 class _Host:
     __slots__ = ("lock", "last_start", "interval", "cooldown_until",
-                 "last_ok", "last_throttle", "throttles")
+                 "last_ok", "last_throttle", "throttles",
+                 "inflight", "max_concurrent")
 
     def __init__(self, interval):
         self.lock = threading.Lock()
@@ -68,24 +72,37 @@ class _Host:
         self.last_ok = 0.0
         self.last_throttle = 0.0
         self.throttles = 0
+        self.inflight = 0             # v1.43: 当前占用(0 = 未启用并发闸)
+        self.max_concurrent = 0       # 0 = 不限, 由站点速度表设置
 
 
 class Throttle:
-    """全局策略 + 每域状态。线程安全; acquire 可睡眠(串行化即目的)。"""
+    """全局默认档 + 每域覆盖(v1.43 站点速度表) + 每域状态。线程安全。"""
 
     def __init__(self, policy=None):
         self._pol = (policy or DEFAULT_POLICY) if (policy or DEFAULT_POLICY) in POLICIES \
             else DEFAULT_POLICY
         self._hosts = {}
+        self._dom = {}                # v1.43: host -> {"policy","workers"} 覆盖映射
         self._glock = threading.Lock()
         self._listeners = []          # fn(host, info_dict) —— 限流事件回调
         self._now = time.monotonic
 
     # ------------------------------------------------------------- 策略 ----
     def set_policy(self, name):
+        """切换全局默认档并即时作用于**未被站点速度表覆盖**的已有域(间隔重置
+        为新策略 fast, 冷却不中断 —— 正在冷却的域冷完再按新间隔跑)。
+        有单独覆盖的域保持自己的档。未知策略返回 False。"""
         if name not in POLICIES:
             return False
-        self._pol = name
+        fast = POLICIES[name]["fast"]
+        with self._glock:
+            covered = set(self._dom)             # 有覆盖的域不吃全局档
+            hosts = [(h, st) for h, st in self._hosts.items() if h not in covered]
+            self._pol = name
+        for _, st in hosts:
+            with st.lock:
+                st.interval = fast
         return True
 
     @property
@@ -94,6 +111,57 @@ class Throttle:
 
     def params(self):
         return POLICIES[self._pol]
+
+    # ------------------------------------------------- 每域覆盖 (v1.43) ----
+    def set_domain(self, host, policy=None, workers=None):
+        """为单个域名设置速度档(覆盖全局默认)与并发上限(0/None=不限)。"""
+        host = (host or "").strip().lower()
+        if not host:
+            return False
+        if policy is not None and policy not in POLICIES:
+            return False
+        cfg = {}
+        if policy:
+            cfg["policy"] = policy
+        try:
+            if workers is not None:
+                cfg["workers"] = max(0, int(workers))
+        except (TypeError, ValueError):
+            pass
+        with self._glock:
+            self._dom[host] = cfg
+            st = self._hosts.get(host)          # 已存在的域立即切档
+            if st is not None and cfg.get("policy"):
+                st.interval = POLICIES[cfg["policy"]]["fast"]
+        return True
+
+    def remove_domain(self, host):
+        """移除单域覆盖, 回落全局默认档。"""
+        with self._glock:
+            self._dom.pop((host or "").strip().lower(), None)
+
+    def reset_domains(self):
+        with self._glock:
+            self._dom.clear()
+
+    def domains(self):
+        with self._glock:
+            return {h: dict(c) for h, c in self._dom.items()}
+
+    def params_for(self, host):
+        cfg = self._dom.get((host or "").strip().lower())
+        if cfg and cfg.get("policy") in POLICIES:
+            return POLICIES[cfg["policy"]]
+        return POLICIES[self._pol]
+
+    def max_concurrent_for(self, host):
+        cfg = self._dom.get((host or "").strip().lower())
+        if cfg:
+            try:
+                return int(cfg.get("workers") or 0)
+            except (TypeError, ValueError):
+                return 0
+        return 0
 
     # ----------------------------------------------------------- 监听器 ----
     def add_listener(self, fn):
@@ -120,21 +188,24 @@ class Throttle:
         with self._glock:
             st = self._hosts.get(h)
             if st is None:
-                st = _Host(self.params()["fast"])
+                st = _Host(self.params_for(h)["fast"])
+                st.max_concurrent = self.max_concurrent_for(h)
                 self._hosts[h] = st
             return st
 
     # ------------------------------------------------------------- 出闸 ----
-    def acquire(self, url):
+    def acquire(self, url, stop=None):
         """请求前调用: 同域按最小间隔串行; 冷却期内等待到冷却结束。
 
-        实现: 原子地"预约下一个可用槽位"(last_start + interval), 拿到才返回;
-        拿不到就在锁外分段睡(≤5s)后重试 —— 不持锁睡眠, 冷却被延长/策略切换
-        都能及时跟上。
+        实现: 原子地"预约下一个可用槽位"(last_start + interval), 拿到才返回
+        True; 拿不到就在锁外分段睡(≤5s)后重试 —— 不持锁睡眠, 冷却被延长/
+        策略切换都能及时跟上。站点速度表配置的并发上限在该域 inflight 计满
+        时排队(wait=0.5s 轮询)。stop 置位时立即放弃等待返回 False(任务被
+        取消时不必干等冷却结束, 调用方据此不发请求)。
         """
         h = host_of(url)
         if not h:
-            return
+            return True
         st = self._host(h)
         while True:
             with st.lock:
@@ -143,10 +214,18 @@ class Throttle:
                     wait = st.cooldown_until - now
                 elif now < st.last_start + st.interval:
                     wait = st.last_start + st.interval - now
+                elif st.max_concurrent and st.inflight >= st.max_concurrent:
+                    wait = 0.5                   # v1.43: 该域并发闸已满
                 else:
                     st.last_start = now          # 预约本槽
-                    return
-            time.sleep(min(wait, 5.0))
+                    st.inflight += 1
+                    return True
+            if stop is not None:
+                if stop.is_set():
+                    return False
+                stop.wait(min(wait, 5.0))        # 等待可被取消立即唤醒
+            else:
+                time.sleep(min(wait, 5.0))
 
     # ------------------------------------------------------------- 回报 ----
     def report_ok(self, url):
@@ -154,8 +233,9 @@ class Throttle:
         if not h:
             return
         st = self._host(h)
-        p = self.params()
+        p = self.params_for(h)
         with st.lock:
+            st.inflight = max(0, st.inflight - 1)
             st.last_ok = self._now()
             # auto 档回速: 距上次限流平稳超过 calm 秒 → 间隔减半向 fast 回落
             if p["calm"] and st.interval > p["fast"] and \
@@ -168,10 +248,11 @@ class Throttle:
         h = host_of(url)
         if not h:
             return 0
-        p = self.params()
+        p = self.params_for(h)
         st = self._host(h)
         now = self._now()
         with st.lock:
+            st.inflight = max(0, st.inflight - 1)   # 重试会重新 acquire
             cool = max(float(retry_after or 0), p["cooldown"])
             if p["calm"]:                      # auto 档封顶, 手动档尊重 Retry-After
                 cool = min(cool, COOLDOWN_CAP)
@@ -194,11 +275,13 @@ class Throttle:
             return max(0.0, st.cooldown_until - self._now())
 
     def is_throttle_status(self, status, url):
-        """该状态码对该 URL 是否算限流(403 需该域近期成功过)。"""
+        """该状态码对该 URL 是否算限流(403 需该域近期成功过)。
+
+        只裁 429/403 —— 503 的判定依赖 Retry-After 头, 在
+        fetcher._throttle_hit 里做(本接口不带响应对象, 无法判)。
+        """
         if status == 429:
             return True
-        if status == 503:
-            return True                          # 仅在带 Retry-After 处再细化
         if status == 403:
             h = host_of(url)
             if not h:
@@ -238,8 +321,32 @@ def params():
     return POLICIES[_default.policy]
 
 
-def acquire(url):
-    _default.acquire(url)
+def set_domain(host, policy=None, workers=None):
+    return _default.set_domain(host, policy, workers)
+
+
+def remove_domain(host):
+    _default.remove_domain(host)
+
+
+def reset_domains():
+    _default.reset_domains()
+
+
+def domains():
+    return _default.domains()
+
+
+def params_for(host):
+    return _default.params_for(host)
+
+
+def max_concurrent_for(host):
+    return _default.max_concurrent_for(host)
+
+
+def acquire(url, stop=None):
+    return _default.acquire(url, stop=stop)
 
 
 def report_ok(url):

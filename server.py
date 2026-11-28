@@ -38,8 +38,11 @@ error(Android 线踩过"两参调用"的真 bug,此处固化防线)。
 (engine.load_book 的 "chapters" 字段),整本正文走 JSONL 无意义 —— 仅剔除该
 字段,其余字段名与 core 结构逐字同名;章级进度仍由 dlprog 事件承载。
 """
+import collections
+import http.server
 import json
 import os
+import secrets
 import shutil
 import sys
 import threading
@@ -54,6 +57,7 @@ import core
 from core import config as _config
 from core import mem as core_mem
 from core import auth_manager as core_auth
+from core import sitespeed as core_sitespeed
 from core.artifacts import (collect_groups, filter_by_group, is_verify_artifact,
                             load_auth_state, _url_host, file_fingerprint)
 from core.download import download_run
@@ -67,16 +71,19 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.42"
+VERSION = "1.43.1"
 
-# 重操作:同一时刻只允许一个(busy 语义)。下载/校验审查自 v1.42 起走任务注册表
-# (多进程并行 + 独立暂停/中断), 不再占用这个槽位。
-HEAVY_CMDS = ("search", "verify", "auth.fetch")
+# 重操作(auth.fetch)仍走单槽 busy 语义; v1.43 起 search/verify 也迁入任务
+# 注册表(可多会话并发、进进程表、可停止), busy 单槽只兜 auth.fetch。
 
 # 任务并发上限: 下载同时 2 个(章节抓取本身还有每书 DOWNLOAD_WORKERS 线程),
-# AI 审校同时 2 个(按量计费, 不放大并发)。超出的任务排队(queued)。
+# AI 审校同时 2 个(按量计费, 不放大并发), 搜索同时 3 个(多会话, 384 并发
+# 全量书源 ×3, 超出的排队), 书源校验同一时刻 1 个, 登录头批量 1 个。
 MAX_DL_TASKS = 2
 MAX_RV_TASKS = 2
+MAX_SEARCH_TASKS = 3
+MAX_VERIFY_TASKS = 1
+MAX_AUTH_TASKS = 1
 
 
 # ------------------------------------------------------------ JSONL 输出 -----
@@ -110,6 +117,19 @@ def _clamp_workers(v):
     return max(2, min(512, n))
 
 
+def _scope_of(kind):
+    """事件 kind → 日志页来源分组(v1.43 日志页筛选用, 非契约 kind 集)。"""
+    if kind.startswith("v"):
+        return "verify"
+    if kind.startswith("ar"):
+        return "review"
+    if kind.startswith("dl"):
+        return "download"
+    if kind in ("sprog", "hit", "sres"):
+        return "search"
+    return None
+
+
 def _project_payload(kind, payload):
     """事件 payload 的 JSON 投影。除 dlone/dldone 去正文外一律原样。
 
@@ -141,7 +161,7 @@ def _discover_files(source_dir):
     return sorted(p for p in source_dir.iterdir()
                   if p.is_file() and p.suffix.lower() == ".json"
                   and not is_verify_artifact(p.name)
-                  and p.name != "auth_state.json")
+                  and p.name not in ("auth_state.json", "ai_config.json"))
 
 
 def _seed_source(log=None):
@@ -238,6 +258,86 @@ def _merge_sources(source_dir, files=None, log=None, state_file=None):
 
 
 # ------------------------------------------------------------- 服务主体 ------
+class _BridgeHandler(http.server.BaseHTTPRequestHandler):
+    """AI 联动桥请求处理:仅 127.0.0.1、Bearer 令牌鉴权。"""
+
+    server_version = "bookdl-bridge/1.43.1"
+
+    def _authorized(self):
+        token = getattr(self.server, "token", "")
+        return bool(token) and self.headers.get("Authorization", "") == \
+            "Bearer " + token
+
+    def _reply(self, code, obj):
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self):
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            return None
+        if n <= 0 or n > 262144:
+            return None
+        try:
+            data = json.loads(self.rfile.read(n).decode("utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    def do_GET(self):
+        srv = self.server.srv
+        if not self._authorized():
+            self._reply(401, {"error": "unauthorized"})
+            return
+        if self.path.split("?")[0] == "/health":
+            self._reply(200, {"ok": True, "version": VERSION,
+                              "pid": os.getpid()})
+        elif self.path.split("?")[0] == "/events":
+            since = -1
+            wait = 0.0
+            for part in self.path.split("?")[1:]:
+                kv = part.split("=", 1)
+                try:
+                    if kv[0] == "since":
+                        since = int(kv[1])
+                    elif kv[0] == "wait":
+                        wait = float(kv[1])
+                except (IndexError, ValueError):
+                    pass
+            self._reply(200, srv.bridge_events(since, wait))
+        else:
+            self._reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        srv = self.server.srv
+        if not self._authorized():
+            self._reply(401, {"error": "unauthorized"})
+            return
+        if self.path.split("?")[0] == "/tasks":
+            with srv._task_lock:
+                items = [srv._task_payload(t) for t in
+                         sorted(srv._tasks.values(), key=lambda t: -t["id"])]
+            self._reply(200, {"items": items})
+            return
+        if self.path.split("?")[0] == "/cmd":
+            body = self._body()
+            if body is None or not body.get("cmd"):
+                self._reply(400, {"error": "bad request"})
+                return
+            self._reply(200, {"type": "result",
+                              "replies": srv.bridge_dispatch(body)})
+            return
+        self._reply(404, {"error": "not found"})
+
+    def log_message(self, *args):
+        pass    # 静默:不向 stderr 刷访问日志(避免污染诊断输出)
+
+
 class Server:
     """JSONL 命令服务:handle_line 逐行处理,emit 回调写事件。"""
 
@@ -261,22 +361,56 @@ class Server:
         self._task_lock = threading.Lock()
         self._dl_sem = threading.Semaphore(MAX_DL_TASKS)
         self._rv_sem = threading.Semaphore(MAX_RV_TASKS)
+        self._sr_sem = threading.Semaphore(MAX_SEARCH_TASKS)
+        self._vf_sem = threading.Semaphore(MAX_VERIFY_TASKS)
+        self._au_sem = threading.Semaphore(MAX_AUTH_TASKS)
+        # v1.43 AI 联动桥: 事件环形缓冲(供 GET /events 轮询) + 桥请求线程的
+        # 响应收集器(thread-local, 收集期间 reply 只进收集器不写 stdout)。
+        self._bridge = None
+        self._bridge_info = None
+        self._bridge_local = threading.local()
+        self._ev_lock = threading.Lock()
+        self._ev_cond = threading.Condition(self._ev_lock)
+        self._ev_seq = 0
+        self._ev_buf = collections.deque(maxlen=5000)
+        self._auth_task = None
+        try:
+            core_sitespeed.apply(throttle, core_sitespeed.load())
+        except Exception:
+            pass
         self.checked_files = self._load_checked()   # None = 清单未定(用全部)
         self._groups = None                     # 分组名缓存(sources 变更后置 None 重算)
 
     # ---------------------------------------------------------- 底层输出 ----
     def _write(self, obj):
-        """整行原子写(工作线程并发 emit 时防撕裂)。"""
+        """整行原子写(工作线程并发 emit 时防撕裂)。
+
+        v1.43 分流:桥请求线程(thread-local 收集器在位)的 reply 只进收集器
+        由 POST /cmd 返回;其余走 stdout,同时事件进入环形缓冲供桥轮询。
+        """
         line = json.dumps(obj, ensure_ascii=False)
+        collector = getattr(self._bridge_local, "reply", None)
+        if collector is not None:
+            collector.append(obj)
+            return
         with self._wlock:
             self.out.write(line + "\n")
             try:
                 self.out.flush()
             except Exception:
                 pass
+        if isinstance(obj, dict) and obj.get("type") == "event":
+            with self._ev_lock:
+                self._ev_seq += 1
+                self._ev_buf.append((self._ev_seq, obj))
+            with self._ev_cond:
+                self._ev_cond.notify_all()
 
-    def reply(self, typ, **kw):
+    def reply(self, typ, scope=None, **kw):
+        """v1.43: scope 可选标记事件来源(日志页筛选用), 随信封下发。"""
         obj = {"type": typ}
+        if scope:
+            obj["scope"] = scope
         obj.update(kw)
         self._write(obj)
 
@@ -289,11 +423,12 @@ class Server:
             obj["cmd"] = cmd
         self._write(obj)
 
-    def emit(self, ev):
+    def emit(self, ev, *, scope=None):
         """core 的 emit 回调:接收**单个 (kind, payload) 元组**。
 
         arity 不符(误写成 emit(kind, payload))时这里解包失败,回协议级
         error —— 固化"单元组 vs 两参"的真 bug 防线。
+        v1.43: 可选 scope 标记事件来源(日志页筛选用), 随信封下发。
         """
         try:
             kind, payload = ev
@@ -301,10 +436,11 @@ class Server:
             self.error("emit 契约错误:需要单个 (kind, payload) 单元组,收到 %r"
                        % (ev,))
             return
-        self.reply("event", kind=kind, payload=_project_payload(kind, payload))
+        self.reply("event", scope=scope, kind=kind,
+                   payload=_project_payload(kind, payload))
 
-    def emit_log(self, msg):
-        self.emit(("log", msg))
+    def emit_log(self, msg, *, scope=None):
+        self.emit(("log", msg), scope=scope)
 
     # ------------------------------------------------------ 重操作调度 ------
     def _start_heavy(self, cmd, fn):
@@ -365,24 +501,33 @@ class Server:
             self._tasks[tid] = task
 
         def run():
-            sem = self._dl_sem if kind == "download" else self._rv_sem
+            sem = {"download": self._dl_sem, "review": self._rv_sem,
+                   "search": self._sr_sem, "verify": self._vf_sem,
+                   "auth": self._au_sem}.get(kind, self._dl_sem)
             self._current_task_id.v = tid
             with sem:
                 if task["stop"].is_set():
-                    task["status"] = "cancel"
+                    with self._task_lock:
+                        task["status"] = "cancel"
                     return
-                task["status"] = "run"
+                # 排队期间被暂停的任务: 进槽后保持 pause 态, 不覆盖为 run
+                # (status 写入统一走 _task_lock, 与 task.pause 命令互斥)。
+                with self._task_lock:
+                    task["status"] = "pause" if task["pause"].is_set() \
+                        else "run"
                 try:
                     run_fn(task["stop"], task["pause"])
                 except Exception as e:
-                    task["status"] = "fail"
-                    task["note"] = str(e)[:200]
+                    with self._task_lock:
+                        task["status"] = "fail"
+                        task["note"] = str(e)[:200]
                     self.emit_log("[失败] %s任务《%s》: %s" % (kind, title, e))
                 else:
-                    if task["stop"].is_set():
-                        task["status"] = "cancel"
-                    elif task["status"] != "pause":
-                        task["status"] = "done"
+                    with self._task_lock:
+                        if task["stop"].is_set():
+                            task["status"] = "cancel"
+                        elif task["status"] != "pause":
+                            task["status"] = "done"
 
         th = threading.Thread(target=run, daemon=True)
         task["_thread"] = th
@@ -432,12 +577,19 @@ class Server:
         want = bool(msg.get("value", True))
         if want:
             task["pause"].set()
-            if task["status"] == "run":
-                task["status"] = "pause"
         else:
             task["pause"].clear()
-            if task["status"] == "pause":
-                task["status"] = "run"
+        with self._task_lock:
+            # 线程已收尾或已处终态的任务不改写状态 —— 防止刚完结的瞬间
+            # 收到 pause 把终态覆盖成"已暂停"永久卡显示(与 run() 的收尾
+            # 写入互斥, 消除 TOCTOU)。
+            finished = task["_thread"] is not None and \
+                not task["_thread"].is_alive()
+            if not finished:
+                if want and task["status"] == "run":
+                    task["status"] = "pause"
+                elif not want and task["status"] == "pause":
+                    task["status"] = "run"
         self.ack("task.pause", id=task["id"], paused=task["pause"].is_set())
 
     def _cmd_task_remove(self, msg):
@@ -644,10 +796,11 @@ class Server:
                         undone.append(name)
                     except Exception:
                         pass
+                n_moved = len(moved)
                 moved[:] = undone
                 self.error("data.setdir 迁移失败已回滚(%s): %s"
                            % (failed[0], "旧目录数据未动" if len(undone) ==
-                              len(moved) else "部分回滚,请检查"),
+                              n_moved else "部分回滚,请检查"),
                            cmd="data.setdir")
                 return
         _config.set_data_dir(new)
@@ -831,30 +984,48 @@ class Server:
         domain = msg.get("domain") or "自动"
         deep_only = bool(msg.get("deep_only", False))
         group = (msg.get("group") or "全部").strip()
-        self._start_heavy("search", lambda stop: self._run_search(
-            key, fuzzy, rel, domain, deep_only, group, stop,
-            workers=_clamp_workers(msg.get("workers"))))
+        # v1.43: 搜索迁入任务注册表(多会话并发, 事件带 task_id)。
+        self._spawn_task(
+            "search", "搜索 " + key, ("模糊搜索 · " if fuzzy else "精确 · ") + group,
+            lambda stop, pause: self._run_search(
+                key, fuzzy, rel, domain, deep_only, group, stop,
+                workers=_clamp_workers(msg.get("workers"))))
 
     def _run_search(self, key, fuzzy, rel, domain, deep_only, group, stop,
                     workers=None):
-        srcs = _merge_sources(self.source_dir, self._checked(), log=self.emit_log,
-                            state_file=self._state_file)
+        tid = getattr(self._current_task_id, "v", None)
+        task = self._tasks.get(tid) if tid is not None else None
+
+        def emit2(ev):
+            kind, payload = ev
+            if task is not None and kind == "sres":
+                task["done"] = task["total"]
+            self.reply("event", scope=_scope_of(kind), kind=kind,
+                       payload=_project_payload(kind, payload), task_id=tid)
+
+        srcs = _merge_sources(self.source_dir, self._checked(),
+                              log=lambda m: self.emit_log(m, scope="search"),
+                              state_file=self._state_file)
         if group and group != "全部":
             total = len(srcs)
             srcs = filter_by_group(srcs, group)
-            self.emit_log("分组「%s」: %d/%d 源参与搜索" % (group, len(srcs), total))
+            self.emit_log("分组「%s」: %d/%d 源参与搜索" % (group, len(srcs), total),
+                          scope="search")
         if deep_only:
             skipped = [s for s in srcs if engine.deep_search_ok(s) is False]
             if skipped:
                 srcs = [s for s in srcs if engine.deep_search_ok(s) is not False]
-                self.emit_log("深度过滤:跳过 %d 个试搜未通过源" % len(skipped))
+                self.emit_log("深度过滤:已跳过 %d 个试搜未通过源" % len(skipped),
+                              scope="search")
         if not srcs:
-            self.emit_log("没有可用书源,无法搜索。")
-            self.emit(("sres", (0, fuzzy, [])))  # 仍需收尾信号给前端解锁
+            self.emit_log("没有可用书源,无法搜索。", scope="search")
+            self.emit(("sres", (0, fuzzy, [])), scope="search")  # 收尾信号给前端解锁
             return
         keep = (lambda h: relevant(h, key, domain)) if rel else None
-        search_run(srcs, key, emit=self.emit, stop=stop, fuzzy=fuzzy, keep=keep,
-                   workers=workers)
+        progress_cb = (lambda d, t, m: task.update(done=d, total=t)) \
+            if task is not None else None
+        search_run(srcs, key, emit=emit2, stop=stop, fuzzy=fuzzy, keep=keep,
+                   workers=workers, progress_cb=progress_cb)
 
     def _cmd_verify(self, msg):
         deep = bool(msg.get("deep", False))
@@ -862,10 +1033,22 @@ class Server:
         if files is not None and not isinstance(files, list):
             self.error("verify 的 files 必须是数组", cmd="verify")
             return
-        self._start_heavy("verify", lambda stop: self._run_verify(
-            deep, files, stop, workers=_clamp_workers(msg.get("workers"))))
+        fl = self._verify_file_list(files)
+        if not fl:
+            # 保持旧契约: 空表仍发一次 vdone 收尾(前端据此解锁), 不登记任务。
+            self.emit_log("没有可校验的书源文件(书源目录为空或文件缺失)。",
+                          scope="verify")
+            self.emit(("vdone", (0, 0, 0, 0.0, False)), scope="verify")
+            return
+        # v1.43: 书源校验迁入任务注册表(进进程表, 可停止, 同一时刻 1 个)。
+        self._spawn_task(
+            "verify", "校验 %d 个文件" % len(fl),
+            "深度校验" if deep else "快速校验",
+            lambda stop, pause: self._run_verify(
+                deep, fl, stop, workers=_clamp_workers(msg.get("workers"))))
 
-    def _run_verify(self, deep, files, stop, workers=None):
+    def _verify_file_list(self, files):
+        """解析 verify 的 files 参数 → [(文件名, 路径)]; 相对路径拼 source_dir。"""
         if files:
             fl = []
             for f in files:
@@ -875,21 +1058,36 @@ class Server:
                 if p.exists():
                     fl.append((p.name, p))
                 else:
-                    self.emit_log("[注意] 校验跳过缺失文件: %s" % f)
-        else:
-            fl = [(p.name, p) for p in _discover_files(self.source_dir)]
-        if not fl:
-            self.emit_log("没有可校验的书源文件(书源目录为空或文件缺失)。")
-            self.emit(("vdone", (0, 0, 0, 0.0, False)))
-            return
-        verify_run(fl, emit=self.emit, stop=stop, deep=deep,
+                    self.emit_log("[注意] 校验跳过缺失文件: %s" % f,
+                                  scope="verify")
+            return fl
+        return [(p.name, p) for p in _discover_files(self.source_dir)]
+
+    def _run_verify(self, deep, fl, stop, workers=None):
+        tid = getattr(self._current_task_id, "v", None)
+        task = self._tasks.get(tid) if tid is not None else None
+
+        def emit2(ev):
+            kind, payload = ev
+            if task is not None and isinstance(payload, tuple) and \
+                    len(payload) >= 2 and kind in ("vfile", "vprog"):
+                task["done"], task["total"] = payload[0], payload[1]
+            elif task is not None and kind == "vdone":
+                task["done"] = task["total"]
+            self.reply("event", scope=_scope_of(kind) or "verify", kind=kind,
+                       payload=_project_payload(kind, payload), task_id=tid)
+
+        if deep:
+            self.emit_log("深度校验: 有效源追加 试搜 → 分类探测 → 抽正文 三段判定",
+                          scope="verify")
+        verify_run(fl, emit=emit2, stop=stop, deep=deep,
                    reload_files=[fn for fn, _ in fl],
                    state_file=self._state_file, workers=workers)
         if deep:
             # 深度校验写了新的 .deep.json → 重载判定表,搜索的 blocked 标记/深度
             # 过滤立即生效(与启动注入同口径)。
             core.set_deep(load_deep_tables([fn for fn, _ in fl]))
-            self.emit_log("深度判定表已重载。")
+            self.emit_log("深度判定表已重载。", scope="verify")
 
     def _cmd_download(self, msg):
         hits = msg.get("hits")
@@ -918,8 +1116,10 @@ class Server:
         try:
             Path(out).mkdir(parents=True, exist_ok=True)
         except Exception as e:
+            # emit 给前端即时显示, raise 让任务注册表标 fail(不能 return
+            # 假装完成)。
             self.emit(("dlerr", "导出目录创建失败: %s" % e))
-            return
+            raise
         tid = getattr(self._current_task_id, "v", None)
         task = self._tasks.get(tid) if tid is not None else None
 
@@ -939,7 +1139,7 @@ class Server:
                     task["total"] = task["total"] or payload[1]
                 elif kind in ("dldone", "dlcancel"):
                     task["done"] = task["total"]
-            self.reply("event", kind=kind,
+            self.reply("event", scope=_scope_of(kind) or "download", kind=kind,
                        payload=_project_payload(kind, payload), task_id=tid)
 
         download_run(hits, out, mode, fmt, emit=emit2, stop=stop,
@@ -954,9 +1154,10 @@ class Server:
             self.error("review 缺少非空 paths(成品文件路径)", cmd="review")
             return
         mode = msg.get("mode") or "local"
-        if mode not in ("local", "deep"):
-            self.error("review 的 mode 必须是 local 或 deep", cmd="review")
+        if mode not in ("local", "cross"):
+            self.error("review 的 mode 必须是 local 或 cross", cmd="review")
             return
+        ai = bool(msg.get("ai", False))      # v1.43: AI 审校定夺独立开关
         root = self._downloads_root()
         ok = []
         for raw in paths:
@@ -971,9 +1172,45 @@ class Server:
             return
         title = "校验 %d 本" % len(ok)
         self._spawn_task("review", title, {"mode": mode, "n": len(ok)},
-                         lambda stop, pause: self._run_review(ok, mode, stop))
+                         lambda stop, pause: self._run_review(
+                             ok, mode, stop, ai=ai))
 
-    def _run_review(self, paths, mode, stop):
+    def _cmd_repair_apply(self, msg):
+        """repair.apply: 报告勾选的问题真实写回 (v1.43 分类型人工处理)。
+
+        path: 目标文件; group_paths: 同名组全部版本(补章来源);
+        fixes: [{"kind","ch","action"}...]。
+        """
+        from core import repair as core_repair
+        path = msg.get("path")
+        fixes = msg.get("fixes")
+        if not path or not isinstance(fixes, list) or not fixes:
+            self.error("repair.apply 缺少 path 或 fixes", cmd="repair.apply")
+            return
+        root = self._downloads_root()
+        try:
+            p = Path(str(path)).resolve()
+        except Exception:
+            self.error("repair.apply 的 path 无效", cmd="repair.apply")
+            return
+        if p != root and root not in p.parents:
+            self.error("repair.apply 的路径不在下载目录内", cmd="repair.apply")
+            return
+        group_paths = [str(x) for x in (msg.get("group_paths") or [])
+                       if isinstance(x, str)]
+        tid = getattr(self._current_task_id, "v", None)
+        self._spawn_task(
+            "review", "修复 %s" % p.name, "应用修复 %d 项" % len(fixes),
+            lambda stop, pause: core_repair.apply_fixes(
+                str(p), group_paths,
+                [{"kind": f.get("kind", ""), "ch": f.get("ch", ""),
+                  "action": f.get("action", "manual")} for f in fixes
+                 if isinstance(f, dict)],
+                emit=lambda ev: self.reply(
+                    "event", scope="review",
+                    kind=ev[0], payload=ev[1], task_id=tid)))
+
+    def _run_review(self, paths, mode, stop, ai=False):
         tid = getattr(self._current_task_id, "v", None)
         task = self._tasks.get(tid) if tid is not None else None
 
@@ -988,18 +1225,27 @@ class Server:
                 task["done"], task["total"] = payload[1], payload[2]
             elif task is not None and kind == "ardone":
                 task["done"] = task["total"]
-            self.reply("event", kind=kind, payload=payload, task_id=tid)
-        review_run(paths, mode, emit2, stop=stop, gate=gate)
+            self.reply("event", scope=_scope_of(kind) or "review", kind=kind,
+                       payload=_project_payload(kind, payload), task_id=tid)
+        review_run(paths, mode, emit2, stop=stop, gate=gate, ai=ai)
 
     def _cmd_ai_config(self, msg):
         """AI 服务配置: 无参=读取; save=true=保存(url/model/key/provider/
-        allow_private); test=true=连通性测试(用请求里带的临时配置, 不落盘)。"""
+        allow_private); test=true=连通性测试(用请求里带的临时配置, 不落盘)。
+
+        key 空串 = 保留已存密钥(前端密钥框"留空则不修改"的承诺); 清除密钥
+        需手动删 shuyuan/ai_config.json。
+        """
         if msg.get("save"):
             cfg = {k: msg.get(k) for k in ("provider", "url", "model", "key",
                                            "allow_private")}
             if not (cfg.get("url") and cfg.get("model")):
                 self.error("ai.config 保存需要 url 与 model", cmd="ai.config")
                 return
+            if not (cfg.get("key") or "").strip():
+                old = load_ai_config().get("key") or ""
+                if old:
+                    cfg["key"] = old       # 只改 url/model 时不丢已存密钥
             save_ai_config(cfg)
             self.ack("ai.config", saved=True)
             return
@@ -1241,7 +1487,7 @@ class Server:
                  cookie=cookie or "")
 
     # ------------------------------------------------ 登录头批量三段式 -----
-    # 批量不进 HEAVY_CMDS:三段式是长驻操作(登录扫可能持续几十分钟),锁 busy
+    # 批量不占重操作槽:三段式是长驻操作(登录扫可能持续几十分钟),锁 busy
     # 会把搜索/校验/下载全堵死。与 _start_heavy 线程互不干扰;代价是批量期间
     # 再跑 384 并发搜索/校验会与 K 路浏览器标签叠加站点压力(文档已注明)。
     _AUTH_BATCH_PASSTHROUGH = ("pprog", "lprog", "login_stage", "auto_done",
@@ -1256,7 +1502,14 @@ class Server:
         """
         kind, payload = ev
         if kind in self._AUTH_BATCH_PASSTHROUGH:
-            self.emit(ev)
+            task = self._auth_task
+            if task is not None and kind == "pprog" and \
+                    isinstance(payload, tuple) and len(payload) >= 2:
+                task["done"], task["total"] = payload[0], payload[1]
+            if kind == "auto_done" and task is not None:
+                task["done"] = task["total"]
+                self._auth_task = None
+            self.emit(ev, scope="auth")
             if kind == "auto_done":
                 self._auth_mgr = None     # 状态机收尾(线程内赋值,GIL 安全)
             return
@@ -1318,8 +1571,18 @@ class Server:
                   k, auto=True)
         self._auth_mgr = mgr
         mgr.launch()
+        # v1.43: 批量抓取登记为任务(进程表可见/可停止); run_fn 只等待收尾,
+        # 真正的扫描线程仍在 AuthManager 内部。
+        def _auth_wait(stop, pause):
+            while not stop.is_set() and self._auth_mgr is not None:
+                time.sleep(0.5)
+            if stop.is_set() and self._auth_mgr is not None:
+                self._cmd_auth_batch_stop({})
+        self._auth_task = self._spawn_task(
+            "auth", "登录头批量抓取", "自动抓取 · 并行 %d 个标签页" % k,
+            _auth_wait)
         self.emit_log("批量抓取启动:%d/%d 站(跳过已配 %d)· 并行标签 %d。"
-                      % (len(targets), n_all, skipped, k))
+                      % (len(targets), n_all, skipped, k), scope="auth")
         self.ack("auth.batch.start", hosts=len(targets), skipped=skipped,
                  n_all=n_all, k=k)
 
@@ -1343,6 +1606,128 @@ class Server:
             mgr.active = False                # 秒过/并行扫阶段:立即止损
             mgr.close_browser()
         self.ack("auth.batch.stop", stopping=True)
+
+    # --------------------------------------------------- AI 联动桥 ---------
+    # 本机回环 HTTP 服务(v1.43): 只绑 127.0.0.1、Bearer 令牌鉴权, 供 AI
+    # 助手(Skill)在软件运行期间安全调用。默认关闭, 由侧边栏开关控制。
+    # 事件走环形缓冲( GET /events 轮询), 命令走 handle_line 原分发。
+
+    def bridge_dispatch(self, cmd_obj):
+        """桥命令执行: thread-local 收集本线程产生的 reply, 事件照常广播。"""
+        collector = []
+        self._bridge_local.reply = collector
+        try:
+            self.emit_log("[AI 联动] 调用 %s" % (cmd_obj.get("cmd") or "?"),
+                          scope="bridge")
+            self.handle_line(json.dumps(cmd_obj, ensure_ascii=False))
+        finally:
+            self._bridge_local.reply = None
+        return collector
+
+    def bridge_events(self, since, wait=0.0):
+        """环形缓冲增量事件; wait>0 时长轮询(秒), 有新事件或超时即返回。"""
+        deadline = time.time() + max(0.0, min(wait, 30.0))
+        # _ev_cond 是以 _ev_lock 为底的非重入锁: 持 condition 期间不能再进
+        # _ev_lock, 否则同线程二次获取直接死锁(会让全局事件发布一起卡死)。
+        with self._ev_cond:
+            while self._ev_seq <= since and time.time() < deadline:
+                self._ev_cond.wait(timeout=0.5)
+            items = [dict(e, seq=s) for s, e in self._ev_buf if s > since]
+            nxt = self._ev_seq
+        return {"events": items, "next": nxt}
+
+    def bridge_start(self):
+        if self._bridge is not None:
+            return self._bridge_info
+        token = secrets.token_urlsafe(24)
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BridgeHandler)
+        httpd.srv = self
+        httpd.token = token
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self._bridge = httpd
+        port = httpd.server_address[1]
+        info = {"port": port, "token": token, "pid": os.getpid(),
+                "version": VERSION,
+                "started_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        # 发现文件(原子写): Skill 与 AI 由此自动发现端口与令牌。
+        p = Path(_config.DATA_DIR) / "bridge.json"
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p)
+        self._bridge_info = info
+        self.emit_log("[AI 联动] 服务已启动 · http://127.0.0.1:%d" % port,
+                      scope="bridge")
+        return info
+
+    def bridge_stop(self):
+        if self._bridge is None:
+            return
+        try:
+            self._bridge.shutdown()
+            self._bridge.server_close()
+        except Exception:
+            pass
+        self._bridge = None
+        self._bridge_info = None
+        try:
+            (Path(_config.DATA_DIR) / "bridge.json").unlink()
+        except Exception:
+            pass
+        self.emit_log("[AI 联动] 服务已关闭", scope="bridge")
+
+    def _cmd_bridge_start(self, msg):
+        self.ack("bridge.start", **(self.bridge_start() or {}))
+
+    def _cmd_bridge_stop(self, msg):
+        self.bridge_stop()
+        self.ack("bridge.stop", stopped=True)
+
+    def _cmd_bridge_status(self, msg):
+        on = self._bridge is not None
+        self.ack("bridge.status", enabled=on,
+                 info=self._bridge_info if on else None)
+
+    # ------------------------------------------------------ 站点速度表 -----
+    def _cmd_site_list(self, msg):
+        data = core_sitespeed.load()
+        sites = [{"host": h, **cfg} for h, cfg in
+                 sorted(data["sites"].items())]
+        self.ack("site.list", sites=sites, default=throttle.policy())
+
+    def _cmd_site_set(self, msg):
+        host = (str(msg.get("host") or "")).strip().lower()
+        if not host:
+            self.error("site.set 缺少 host", cmd="site.set")
+            return
+        policy = msg.get("policy")
+        workers = msg.get("workers")
+        data = core_sitespeed.load()
+        cfg = data["sites"].setdefault(host, {})
+        if policy:
+            cfg["policy"] = str(policy)
+        if workers is not None:
+            try:
+                cfg["workers"] = max(1, min(64, int(workers)))
+            except (TypeError, ValueError):
+                pass
+        if not throttle.set_domain(host, cfg.get("policy"),
+                                   cfg.get("workers")):
+            self.error("未知速度档: %s" % cfg.get("policy"), cmd="site.set")
+            return
+        core_sitespeed.save(data)
+        self.ack("site.set", host=host, policy=cfg.get("policy"),
+                 workers=cfg.get("workers"))
+
+    def _cmd_site_remove(self, msg):
+        host = (str(msg.get("host") or "")).strip().lower()
+        if not host:
+            self.error("site.remove 缺少 host", cmd="site.remove")
+            return
+        data = core_sitespeed.load()
+        data["sites"].pop(host, None)
+        core_sitespeed.save(data)
+        throttle.remove_domain(host)
+        self.ack("site.remove", host=host, removed=True)
 
 
 # ------------------------------------------------------------- 自检 ----------
@@ -1377,6 +1762,7 @@ def main(argv=None):
                  % (VERSION, "已启用" if jsengine.HAS_JS else "未安装"))
     for line in sys.stdin:
         srv.handle_line(line)
+    srv.bridge_stop()          # 退出前清理 bridge.json 发现文件
     return 0
 
 

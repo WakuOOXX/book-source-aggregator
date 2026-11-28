@@ -124,11 +124,12 @@ public sealed class SettingsStore
     public const string OptVerifyWorkers = "verify_workers";    // 校验并发(null=默认)
     public const string OptDownloadWorkers = "download_workers"; // 下载并发(null=默认)
     public const string OptReviewMode = "review_mode";          // 校验页方式(local/deep)
+    public const string OptLogLevel = "log_level";              // 日志详细程度(brief/std/detail)
 
     private static readonly string[] KnownBoolKeys =
         { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify };
     private static readonly string[] KnownStringKeys =
-        { OptDomain, OptFormat, OptMode, OptReviewMode };
+        { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel };
     private static readonly string[] KnownIntKeys =
         { OptSearchWorkers, OptVerifyWorkers, OptDownloadWorkers };
 

@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+
+namespace NovelDownloader.ViewModels;
+
+/// <summary>
+/// 日志页 VM (v1.43): 全量运行日志, 按来源(scope)筛选, 支持导出与详细程度。
+///
+/// 纯逻辑, 不引用任何 WinUI 类型; 所有写入由 EventRouter 在 UI 线程调用。
+/// 来源 = log 事件信封的 scope 字段 (search/verify/review/download/auth/bridge,
+/// 空串 = 系统级)。详细程度三档: 简洁(仅开始/完成/失败) / 标准 / 详细(毫秒时间戳)。
+/// </summary>
+public sealed class LogViewModel : ObservableObject
+{
+    public const int Capacity = 2000;
+
+    /// <summary>来源筛选候选 (Value = scope 线协议值, Label = chips 文案)。</summary>
+    public static readonly IReadOnlyList<OptionItem> Sources = new[]
+    {
+        new OptionItem("", "全部"),
+        new OptionItem("verify", "校验"),
+        new OptionItem("search", "搜索"),
+        new OptionItem("download", "下载"),
+        new OptionItem("auth", "登录头"),
+        new OptionItem("bridge", "AI 联动"),
+    };
+
+    /// <summary>日志行 (不可变, 列表直接持有)。Ms 为 3 位毫秒, 详细档显示。</summary>
+    public sealed record LogLine(
+        string Time, string Ms, string Scope, string ScopeLabel,
+        string Message, bool IsFail);
+
+    private readonly List<LogLine> _all = new();
+    private string _filter = "";
+    private string _level = "std";
+    private string _status = "就绪";
+    private readonly Services.SettingsStore? _settings;
+
+    public LogViewModel(Services.SettingsStore? settings = null)
+    {
+        _settings = settings;
+        _level = settings?.GetOption(Services.SettingsStore.OptLogLevel, "std") ?? "std";
+        Lines.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(IsEmpty));
+        };
+    }
+
+    /// <summary>当前筛选视图 (已按来源/级别过滤)。</summary>
+    public ObservableCollection<LogLine> Lines { get; } = new();
+
+    /// <summary>来源筛选 ("" = 全部)。</summary>
+    public string Filter
+    {
+        get => _filter;
+        set { if (SetProperty(ref _filter, value ?? "")) Rebuild(); }
+    }
+
+    /// <summary>详细程度: brief/std/detail (设置页读写, 持久化)。</summary>
+    public string Level
+    {
+        get => _level;
+        set
+        {
+            if (SetProperty(ref _level, value ?? "std"))
+            {
+                _settings?.SetOption(Services.SettingsStore.OptLogLevel, _level);
+                Rebuild();
+            }
+        }
+    }
+
+    /// <summary>页面底部状态行 (当前校验进度等)。</summary>
+    public string Status
+    {
+        get => _status;
+        set => SetProperty(ref _status, value);
+    }
+
+    public bool IsEmpty => Lines.Count == 0;
+
+    /// <summary>当前筛选下的行快照 (导出用)。</summary>
+    public IReadOnlyList<LogLine> ExportRows() => Lines.ToList();
+
+    /// <summary>EventRouter 投递入口 (UI 线程)。time/ms 由路由层取时刻。</summary>
+    public void Append(string? scope, string message, string time, string ms)
+    {
+        var line = new LogLine(time, ms, scope ?? "",
+            ScopeLabel(scope), message,
+            message.StartsWith("[失败]", StringComparison.Ordinal));
+        _all.Add(line);
+        if (_all.Count > Capacity)
+        {
+            _all.RemoveRange(0, _all.Count - Capacity);
+        }
+        if (Passes(line))
+        {
+            Lines.Add(line);
+            if (Lines.Count > Capacity)
+            {
+                Lines.RemoveAt(0);
+            }
+        }
+    }
+
+    /// <summary>筛选变化 / 详细程度变化时整表重建。</summary>
+    public void Rebuild()
+    {
+        Lines.Clear();
+        foreach (var line in _all)
+        {
+            if (Passes(line))
+            {
+                Lines.Add(line);
+            }
+        }
+    }
+
+    public void Clear()
+    {
+        _all.Clear();
+        Rebuild();
+    }
+
+    private bool Passes(LogLine line)
+        => (_filter == "" || line.Scope == _filter)
+               && (_level != "brief" || line.IsFail
+               || line.Message.StartsWith("[完成]", StringComparison.Ordinal)
+               || line.Message.StartsWith("[失败]", StringComparison.Ordinal)
+               || line.Message.StartsWith("[操作]", StringComparison.Ordinal)
+               || line.Message.StartsWith("[提示]", StringComparison.Ordinal)
+               || line.Message.StartsWith("[启动]", StringComparison.Ordinal));
+
+    public static string ScopeLabel(string? scope) => scope switch
+    {
+        "verify" => "校验",
+        "search" => "搜索",
+        "download" => "下载",
+        "auth" => "登录头",
+        "bridge" => "AI 联动",
+        _ => "系统",
+    };
+}

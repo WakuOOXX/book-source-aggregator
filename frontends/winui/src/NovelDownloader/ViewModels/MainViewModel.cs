@@ -53,7 +53,7 @@ public sealed class MainViewModel : ObservableObject
         _relatedOnly = settings.GetOption(SettingsStore.OptRel, true);
         _deepOnly = settings.GetOption(SettingsStore.OptDeepOnly, false);
         _domain = settings.GetOption(SettingsStore.OptDomain, "自动");
-        _exportFormat = settings.GetOption(SettingsStore.OptFormat, "自动");
+        _exportFormat = settings.GetOption(SettingsStore.OptFormat, "TXT");
         _downloadMode = settings.GetOption(SettingsStore.OptMode, "万里挑一");
     }
 
@@ -70,13 +70,86 @@ public sealed class MainViewModel : ObservableObject
     private double _downloadProgress;
     private bool _downloadIndeterminate = true;
 
-    // 同书分组 (增量流不含引擎的 _group_key, 这里按"相邻同名"自建分组)。
-    private string? _lastHitName;
-    private int _groupIndex = -1;
-    private bool _currentGroupAlt;
+    // v1.43: 同书分组游标移入 SearchSession (多会话并发各自维护)。
 
-    /// <summary>逐条飞入的结果卡片来源 (hit 事件 Add)。</summary>
-    public ObservableCollection<HitItem> Hits { get; } = new();
+    /// <summary>
+    /// 一次搜索会话 (v1.43): 一次「搜索」点击 = 一个会话, 绑定后端任务 id。
+    /// 分组注记游标 (_lastHitName/_groupIndex/_currentGroupAlt) 挂会话上,
+    /// 多会话并发流式上屏互不串扰。
+    /// </summary>
+    public sealed class SearchSession
+    {
+        public int TaskId { get; set; } = -1;
+        public string Keyword { get; }
+        public ObservableCollection<HitItem> Hits { get; } = new();
+        public string State { get; set; } = "搜索中";
+        public string LastProgress { get; set; } = "";
+
+        // 相邻同名分组游标 (AddHitCore 用)
+        public string? LastHitName;
+        public int GroupIndex = -1;
+        public bool CurrentGroupAlt;
+
+        public SearchSession(string keyword) { Keyword = keyword; }
+
+        public string Badge => $"会话 #{TaskId}「{Keyword}」· {State}";
+    }
+
+    private readonly Dictionary<int, SearchSession> _sessions = new();
+    private SearchSession? _currentSession;
+    private readonly ObservableCollection<HitItem> _noHits = new();
+
+    // 无会话 fallback 的分组游标 (旧测试直调 AddHit 时用)。
+    private string? _fallbackLastHitName;
+    private int _fallbackGroupIndex = -1;
+    private bool _fallbackCurrentGroupAlt;
+
+    /// <summary>会话集合 (进程徽标/会话切换 UI 用)。</summary>
+    public IReadOnlyCollection<SearchSession> Sessions => _sessions.Values;
+
+    /// <summary>当前查看的会话 (切换时 OnPropertyChanged(Hits) 换视图引用)。</summary>
+    public SearchSession? CurrentSession
+    {
+        get => _currentSession;
+        private set
+        {
+            if (_currentSession == value)
+            {
+                return;
+            }
+
+            _currentSession = value;
+            OnPropertyChanged(nameof(Hits));
+            OnPropertyChanged(nameof(SessionBadge));
+            OnPropertyChanged(nameof(HasCurrentSession));
+        }
+    }
+
+    /// <summary>当前视图是否挂着会话 (无会话时结果区为空)。</summary>
+    public bool HasCurrentSession => _currentSession is not null;
+
+    /// <summary>结果区绑定: 当前会话的命中集合 (无会话 = 空集合)。</summary>
+    public ObservableCollection<HitItem> Hits => _currentSession?.Hits ?? _noHits;
+
+    /// <summary>会话徽标文案 (demo 同款: 会话 #N「关键词」· 状态)。</summary>
+    public string SessionBadge => _currentSession?.Badge ?? "尚无搜索会话";
+
+    /// <summary>按任务 id 取会话 (无则 null)。</summary>
+    public SearchSession? SessionOf(int taskId)
+        => _sessions.TryGetValue(taskId, out var s) ? s : null;
+
+    /// <summary>进程页「返回搜索页」: 切回该会话视图并恢复关键词。</summary>
+    public void SwitchSession(int taskId)
+    {
+        if (_sessions.TryGetValue(taskId, out var s))
+        {
+            CurrentSession = s;
+            Keyword = s.Keyword;
+            HitCount = s.Hits.Count;
+            SearchProgress = s.LastProgress;
+            OnPropertyChanged(nameof(HasCurrentSession));
+        }
+    }
 
     /// <summary>运行日志行 (log 事件 / 后端诊断)。</summary>
     public ObservableCollection<string> LogBuffer { get; } = new();
@@ -253,12 +326,17 @@ public sealed class MainViewModel : ObservableObject
     {
         get
         {
-            if (_isDownloading)
+            if (_downloadStopping)
             {
-                return $"停止下载 ({_downloadBookIndex + 1}/{_downloadBookCount})";
+                return "停止中…";
             }
 
-            return $"下载选中({_selectedCount})";
+            if (_isDownloading)
+            {
+                return $"停止下载（{_downloadBookIndex + 1}/{_downloadBookCount}）";
+            }
+
+            return $"下载选中（{_selectedCount}）";
         }
     }
 
@@ -295,8 +373,8 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>导出格式: 自动 (书源能力检测, EPUB 优先降级 TXT) / EPUB / TXT。</summary>
     public string ExportFormat
     {
-        get => _exportFormat;
-        set { if (SetProperty(ref _exportFormat, value)) _settings?.SetOption(SettingsStore.OptFormat, value); }
+        get => _exportFormat is "epub" or "EPUB" ? "EPUB" : "TXT";
+        set { if (SetProperty(ref _exportFormat, (value ?? "TXT").ToLowerInvariant() == "epub" ? "EPUB" : "TXT")) _settings?.SetOption(SettingsStore.OptFormat, _exportFormat); }
     }
 
     /// <summary>下载模式: 万里挑一 (换源试下, 一本成功即停) 或 全部下载 (每本选中各存一个文件)。</summary>
@@ -322,13 +400,14 @@ public sealed class MainViewModel : ObservableObject
     // ------------------------------------------------------------- 计算属性 --
 
     /// <summary>搜索按钮文案: 搜索中变「停止」。</summary>
-    public string SearchButtonText => _isSearching ? "停止" : "搜索";
+    /// <summary>v1.43: 搜索按钮恒「搜索」—— 搜索中再点一次即发起新会话 (多会话)。</summary>
+    public string SearchButtonText => "搜索";
 
     public string HitBadgeText => $"命中 {_hitCount} 本";
 
     public string SelectedBadgeText => $"已选 {_selectedCount} 本";
 
-    public bool CanDownload => _isDownloading || _selectedCount > 0;
+    public bool CanDownload => (_isDownloading && !_downloadStopping) || _selectedCount > 0;
 
     // --------------------------------------------------------------- 事件入口 --
 
@@ -400,7 +479,9 @@ public sealed class MainViewModel : ObservableObject
                 break;
 
             case DownloadErrorEvent err:
-                AppendLog("[失败] " + err.Message);
+                // dlerr 后没有 dldone/dlcancel 终结 —— 不解锁会永远卡在
+                // "下载中"。AbortDownload 复位状态并记日志。
+                AbortDownload(err.Message);
                 break;
 
             // vfile/vprog/vfile_done/vdeep/vdone: M1 不接, 由 EventParsed 出口旁路。
@@ -428,35 +509,133 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>开始搜索: 清空上一轮结果, 进入搜索态。</summary>
+    /// <summary>
+    /// 开始搜索 (v1.43 多会话): 创建会话占位 (taskId 由 task ack 回填),
+    /// 立即切换为当前视图。旧会话不受影响, 继续在进程页跑。
+    /// </summary>
     public void BeginSearch(string keyword)
     {
         Keyword = keyword;
-        ClearHits();
         EngineHitCount = 0;
         SelectedCount = 0;
         SearchProgress = $"搜索中… ({_domain})";
+
+        var session = new SearchSession(keyword);
+        _pendingSessions.Enqueue(session);
+        CurrentSession = session;
+        HitCount = 0;                       // 新会话空视图
+        OnPropertyChanged(nameof(Hits));
+        OnPropertyChanged(nameof(SessionBadge));
         AppendLog($"[开始] 搜索「{keyword}」· 分组 {SourceGroup} · 域 {_domain} · 模糊 {(Fuzzy ? "开" : "关")}"
                   + $" · 只看相关 {(RelatedOnly ? "开" : "关")}"
                   + $" · 只搜试搜通过源 {(DeepOnly ? "开" : "关")}");
         IsSearching = true;
     }
 
-    /// <summary>sres 结算: 退出搜索态, 落定计数, 并按后端给出的相关度顺序重排结果。</summary>
+    private readonly Queue<SearchSession> _pendingSessions = new();
+
+    /// <summary>
+    /// task ack (kind=search) 到达: 从待绑定队列取最早未绑定的会话回填任务 id。
+    /// stdin 命令顺序 = ack 顺序, 按序配对是准确的。
+    /// </summary>
+    public void OnSearchTaskAccepted(int taskId, string title)
+    {
+        var pending = _pendingSessions.Count > 0 ? _pendingSessions.Dequeue() : null;
+        if (pending is null)
+        {
+            // 前端重启等场景: 直接按标题建会话兜底。
+            pending = new SearchSession(title.StartsWith("搜索 ", StringComparison.Ordinal)
+                ? title["搜索 ".Length..]
+                : title);
+        }
+
+        pending.TaskId = taskId;
+        _sessions[taskId] = pending;
+        if (_currentSession == pending)
+        {
+            OnPropertyChanged(nameof(SessionBadge));
+        }
+    }
+
+    /// <summary>是否存在仍在运行的搜索会话 (任一)。</summary>
+    private void RefreshSearchingFlag()
+    {
+        IsSearching = _sessions.Values.Any(s => s.State == "搜索中");
+    }
+
+    /// <summary>停止当前正在查看的会话 (页面调用, 发 task.stop)。</summary>
+    public int? CurrentSearchTaskId => _currentSession is { TaskId: > 0, State: "搜索中" }
+        ? _currentSession.TaskId
+        : null;
+
+    /// <summary>「停止本次搜索」按钮可用 = 当前会话在跑。</summary>
+    public bool HasCurrentSearch => CurrentSearchTaskId is not null;
+
+    /// <summary>sres 结算: 会话标已完成; 当前视图同步进度与相关度重排。</summary>
     public void FinishSearch(SearchResultEvent sres)
     {
-        TraceLog.Write($"sres: ui={Hits.Count} engine={sres.HitCount} fuzzy={sres.Fuzzy}");
-        EngineHitCount = sres.HitCount;
-        HitCount = Hits.Count;
-        IsSearching = false;
+        var session = ev_session(sres);
+        // v1.43: 无会话 (旧后端/旧测试直调) 时以 _noHits 为视图, 行为与旧单会话一致。
+        var hits = session?.Hits ?? _noHits;
+        var isCurrent = session is null || _currentSession == session;
 
-        var suffix = sres.Fuzzy ? "(模糊)" : "(精确)";
-        var extra = sres.HitCount != Hits.Count
-            ? $" · 引擎全量 {sres.HitCount} 本"
-            : "";
-        SearchProgress = $"搜索结束: 命中 {Hits.Count} 本{suffix}{extra}";
-        AppendLog("[完成] " + SearchProgress);
-        ReorderHitsByRelevance(sres.Order);
+        TraceLog.Write($"sres: task={session?.TaskId} ui={hits.Count} engine={sres.HitCount} fuzzy={sres.Fuzzy}");
+        if (session is not null)
+        {
+            session.State = "已完成";
+            session.LastProgress = $"搜索结束: 命中 {hits.Count} 本{(sres.Fuzzy ? "(模糊)" : "")}";
+        }
+
+        EngineHitCount = sres.HitCount;
+        if (isCurrent)
+        {
+            HitCount = hits.Count;
+            IsSearching = false;
+            var suffix = sres.Fuzzy ? "(模糊)" : "(精确)";
+            var extra = sres.HitCount != hits.Count
+                ? $" · 引擎全量 {sres.HitCount} 本"
+                : "";
+            SearchProgress = $"搜索结束: 命中 {hits.Count} 本{suffix}{extra}";
+            AppendLog("[完成] " + SearchProgress);
+        }
+
+        ReorderHitsByRelevance(sres.Order, session);
+        RefreshSearchingFlag();
+        if (_currentSession == session)
+        {
+            OnPropertyChanged(nameof(SessionBadge));
+            OnPropertyChanged(nameof(HasCurrentSearch));
+        }
+    }
+
+    /// <summary>事件 → 所属会话 (task_id 归属; 缺失时视为当前会话, 兼容旧后端)。</summary>
+    private SearchSession? ev_session(BackendEvent ev)
+    {
+        if (ev.TaskId is int id && _sessions.TryGetValue(id, out var s))
+        {
+            return s;
+        }
+
+        return _currentSession;
+    }
+
+    /// <summary>v1.43: 搜索进度归所属会话; 无会话 (兼容旧后端/旧测试) 直接更新进度行。</summary>
+    public void ApplySearchProgress(string text, int? taskId)
+    {
+        var session = taskId is { } id && _sessions.TryGetValue(id, out var s)
+            ? s
+            : _currentSession;
+        if (session is null)
+        {
+            SearchProgress = text;
+            return;
+        }
+
+        session.LastProgress = text;
+        if (_currentSession == session)
+        {
+            SearchProgress = text;
+        }
     }
 
     /// <summary>
@@ -466,19 +645,25 @@ public sealed class MainViewModel : ObservableObject
     /// order 为空 (旧后端/解析失败) 时保持到达序。重建会清空当前选中。
     /// </summary>
     public void ReorderHitsByRelevance(IReadOnlyList<IReadOnlyList<string>> order)
+        => ReorderHitsByRelevance(order, _currentSession);
+
+    /// <summary>会话级重排 (v1.43): 相同算法, 分组游标挂会话。</summary>
+    public void ReorderHitsByRelevance(
+        IReadOnlyList<IReadOnlyList<string>> order, SearchSession? session)
     {
-        if (order.Count == 0 || Hits.Count == 0)
+        var hits = session?.Hits ?? _noHits;    // 无会话 = 兜底集合
+        if (order.Count == 0 || hits.Count == 0)
         {
             return;
         }
 
-        var map = new Dictionary<string, HitItem>(Hits.Count);
-        foreach (var h in Hits)
+        var map = new Dictionary<string, HitItem>(hits.Count);
+        foreach (var h in hits)
         {
             map[$"{h.BookUrl}\n{h.SourceName}"] = h;
         }
 
-        var reordered = new List<HitItem>(Hits.Count);
+        var reordered = new List<HitItem>(hits.Count);
         var taken = new HashSet<HitItem>();
         foreach (var key in order)
         {
@@ -489,7 +674,7 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
-        foreach (var h in Hits)                     // 键序列之外的按原顺序补尾
+        foreach (var h in hits)                     // 键序列之外的按原顺序补尾
         {
             if (taken.Add(h))
             {
@@ -497,22 +682,34 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
-        if (reordered.Count == Hits.Count
-            && reordered.Zip(Hits, (a, b) => ReferenceEquals(a, b)).All(x => x))
+        if (reordered.Count == hits.Count
+            && reordered.Zip(hits, (a, b) => ReferenceEquals(a, b)).All(x => x))
         {
             return;                                 // 顺序未变, 不重建
         }
 
-        Hits.Clear();
-        _lastHitName = null;
-        _groupIndex = -1;
-        _currentGroupAlt = false;
+        hits.Clear();
+        if (session is not null)
+        {
+            session.LastHitName = null;
+            session.GroupIndex = -1;
+            session.CurrentGroupAlt = false;
+        }
+        else
+        {
+            _fallbackLastHitName = null;
+            _fallbackGroupIndex = -1;
+            _fallbackCurrentGroupAlt = false;
+        }
         foreach (var item in reordered)
         {
-            AddHitCore(item);                       // 重算同书分组注记 (相邻同名)
+            AddHitCore(item, session);              // 重算同书分组注记 (相邻同名)
         }
 
-        HitCount = Hits.Count;
+        if (session is null || _currentSession == session)
+        {
+            HitCount = hits.Count;
+        }
         OnPropertyChanged(nameof(ShowEmptyHint));
         TraceLog.Write($"reorder: n={reordered.Count}");
     }
@@ -520,9 +717,15 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>搜索被后端拒绝 (busy) 或协议错误时回到空闲态。</summary>
     public void AbortSearch(string reason)
     {
-        IsSearching = false;
         SearchProgress = reason;
         AppendLog("[失败] " + reason);
+        if (_pendingSessions.Count > 0)
+        {
+            var dropped = _pendingSessions.Dequeue();
+            dropped.State = "已停止";
+        }
+
+        RefreshSearchingFlag();
     }
 
     /// <summary>清空结果 (保留日志)。</summary>
@@ -530,63 +733,151 @@ public sealed class MainViewModel : ObservableObject
     {
         Hits.Clear();
         HitCount = 0;
-        _lastHitName = null;
-        _groupIndex = -1;
-        _currentGroupAlt = false;
+        if (_currentSession is not null)
+        {
+            _currentSession.LastHitName = null;
+            _currentSession.GroupIndex = -1;
+            _currentSession.CurrentGroupAlt = false;
+        }
+        else
+        {
+            _fallbackLastHitName = null;
+            _fallbackGroupIndex = -1;
+            _fallbackCurrentGroupAlt = false;
+        }
+
         OnPropertyChanged(nameof(ShowEmptyHint));
     }
 
-    /// <summary>命中逐条上屏 (含同书相邻分组注记)。</summary>
+    /// <summary>命中逐条上屏 (含同书相邻分组注记)。v1.43: 归当前会话。</summary>
     public void AddHit(HitItem item)
     {
-        AddHitCore(item);
-        HitCount = Hits.Count;
-        OnPropertyChanged(nameof(ShowEmptyHint));
+        AddHit(item, _currentSession?.TaskId);
     }
 
-    /// <summary>
-    /// 批量命中上屏 (UiThrottle 排空路径): 分组注记逐条计算, 但
-    /// HitCount/占位只在整批后刷新一次 —— 数百条 hit 一个 UI 回合只触发
-    /// 一次计数通知与显隐重估, 配合关闭入场动画后 ListView 单回合一次布局。
-    /// </summary>
+    /// <summary>批量命中上屏 (UiThrottle 排空路径)。v1.43: 归所属会话。</summary>
     public void AddHitsRange(IReadOnlyList<HitItem> items)
+    {
+        AddHitsRange(items, null);
+    }
+
+    /// <summary>会话归属版 (EventRouter 按 task_id 分段调用; null = 当前会话)。</summary>
+    public void AddHitsRange(IReadOnlyList<HitItem> items, int? taskId)
     {
         if (items.Count == 0)
         {
             return;
         }
 
-        TraceLog.Write($"AddHitsRange n={items.Count}");
+        TraceLog.Write($"AddHitsRange n={items.Count} task={taskId}");
+        var session = taskId is { } id && _sessions.TryGetValue(id, out var s)
+            ? s
+            : _currentSession;
+        if (session is null)
+        {
+            foreach (var item in items)
+            {
+                AddHitCore(item, null);     // 无会话 (旧测试直调): 进兜底集合
+            }
+
+            HitCount = _noHits.Count;
+            OnPropertyChanged(nameof(ShowEmptyHint));
+            return;
+        }
 
         foreach (var item in items)
         {
-            AddHitCore(item);
+            AddHitCore(item, session);
         }
 
-        HitCount = Hits.Count;
-        OnPropertyChanged(nameof(ShowEmptyHint));
+        session.LastProgress = $"已命中 {session.Hits.Count} 本";
+        if (_currentSession == session)
+        {
+            HitCount = session.Hits.Count;
+            OnPropertyChanged(nameof(ShowEmptyHint));
+        }
+    }
+
+    /// <summary>命中逐条上屏 (含同书相邻分组注记)。v1.43: 归所属会话。</summary>
+    public void AddHit(HitItem item, int? taskId)
+    {
+        var session = taskId is { } id && _sessions.TryGetValue(id, out var s)
+            ? s
+            : _currentSession;
+        if (session is null)
+        {
+            AddHitCore(item, null);         // 无会话 (旧测试直调): 进兜底集合
+            HitCount = _noHits.Count;
+            OnPropertyChanged(nameof(ShowEmptyHint));
+            return;
+        }
+
+        AddHitCore(item, session);
+        session.LastProgress = $"已命中 {session.Hits.Count} 本";
+        if (_currentSession == session)
+        {
+            HitCount = session.Hits.Count;
+            OnPropertyChanged(nameof(ShowEmptyHint));
+        }
     }
 
     /// <summary>分组注记 + Hits.Add (不触碰计数, 供单条/批量两条路径复用)。</summary>
-    private void AddHitCore(HitItem item)
+    private void AddHitCore(HitItem item, SearchSession? session)
     {
-        if (item.Name == _lastHitName && _groupIndex >= 0)
+        string? last;
+        int gi;
+        bool alt;
+        if (session is not null)
         {
-            // 同一本书的下一个源: 属当前组, 非首项。
-            item.IsGroupContinuation = true;
-            item.IsAltGroup = _currentGroupAlt;
+            last = session.LastHitName;
+            gi = session.GroupIndex;
+            alt = session.CurrentGroupAlt;
         }
         else
         {
-            _groupIndex++;
-            _lastHitName = item.Name;
-            _currentGroupAlt = _groupIndex % 2 == 1;
-            item.IsGroupContinuation = false;
-            item.IsAltGroup = _currentGroupAlt;
+            // 无会话 fallback (旧测试直调): 游标挂实例字段。
+            last = _fallbackLastHitName;
+            gi = _fallbackGroupIndex;
+            alt = _fallbackCurrentGroupAlt;
         }
 
-        Hits.Add(item);
+        if (item.Name == last && gi >= 0)
+        {
+            // 同一本书的下一个源: 属当前组, 非首项。
+            item.IsGroupContinuation = true;
+            item.IsAltGroup = alt;
+        }
+        else
+        {
+            gi++;
+            item.IsGroupContinuation = false;
+            item.IsAltGroup = gi % 2 == 1;
+            if (session is not null)
+            {
+                session.GroupIndex = gi;
+                session.LastHitName = item.Name;
+                session.CurrentGroupAlt = gi % 2 == 1;
+            }
+            else
+            {
+                _fallbackGroupIndex = gi;
+                _fallbackLastHitName = item.Name;
+                _fallbackCurrentGroupAlt = gi % 2 == 1;
+            }
+        }
+
+        if (session is not null)
+        {
+            session.Hits.Add(item);
+        }
+        else
+        {
+            _noHits.Add(item);      // 无会话 (兼容旧测试直调): 进兜底集合
+        }
     }
+
+    /// <summary>v1.43: 本地提示转投日志页 (scope=sys, EventRouter 订阅)。</summary>
+    public event Action<string>? LocalLogged;
 
     /// <summary>追加一行日志 (超上限丢最旧)。</summary>
     public void AppendLog(string? message)
@@ -606,6 +897,7 @@ public sealed class MainViewModel : ObservableObject
         _log.Add(message);
         LogBuffer.Add(message);
         TrimLogs();
+        LocalLogged?.Invoke(message);
     }
 
     /// <summary>批量日志 (UiThrottle 排空路径): 整批入队后一次性修剪到上限。</summary>
@@ -685,6 +977,39 @@ public sealed class MainViewModel : ObservableObject
     // ------------------------------------------------------------- 下载方法 (M2) --
 
     /// <summary>开始下载: 进入下载态, 清空下载队列。</summary>
+    /// <summary>v1.43: 下载任务 id (task ack 到达时记录, 停止发 task.stop)。</summary>
+    public int? CurrentDownloadTaskId { get; private set; }
+
+    private bool _downloadStopping;
+
+    /// <summary>停止请求已发出 (按钮置灰为「停止中…」)。</summary>
+    public bool IsDownloadStopping
+    {
+        get => _downloadStopping;
+        private set
+        {
+            if (SetProperty(ref _downloadStopping, value))
+            {
+                OnPropertyChanged(nameof(CanDownload));
+            }
+        }
+    }
+
+    /// <summary>task ack (kind=download) 到达: 记录下载任务 id (停止要用)。</summary>
+    public void OnDownloadTaskAccepted(int taskId)
+    {
+        CurrentDownloadTaskId = taskId;
+    }
+
+    /// <summary>v1.43: 请求停止当前下载任务 (task.stop), 置「停止中」态。</summary>
+    public void RequestDownloadStop()
+    {
+        if (CurrentDownloadTaskId is { } id && IsDownloading)
+        {
+            IsDownloadStopping = true;
+        }
+    }
+
     public void BeginDownload(int bookCount, string mode, string fmt)
     {
         DownloadQueue.Clear();
@@ -697,6 +1022,7 @@ public sealed class MainViewModel : ObservableObject
         DownloadStatus = $"准备下载 {bookCount} 本 ({mode}/{fmt})…";
         DownloadProgress = 0;
         IsDownloadIndeterminate = true;
+        IsDownloadStopping = false;
         IsDownloading = true;
         AppendLog($"[开始] 下载: {bookCount} 本 · 模式 {mode} · 格式 {fmt}");
     }
@@ -707,6 +1033,8 @@ public sealed class MainViewModel : ObservableObject
         IReadOnlyList<DownloadFailItemDto> failList)
     {
         IsDownloading = false;
+        IsDownloadStopping = false;
+        CurrentDownloadTaskId = null;
         var okCount = okList.Count;
         var failCount = failList.Count;
         DownloadStatus = $"下载结束: 成功 {okCount} 本, 失败 {failCount} 本";

@@ -26,7 +26,7 @@ public sealed class ReviewViewModel : ObservableObject
     public static readonly IReadOnlyList<OptionItem> Modes = new[]
     {
         new OptionItem("local", "本地规则"),
-        new OptionItem("deep", "多源交叉 + AI 审校"),
+        new OptionItem("cross", "多源交叉"),
     };
 
     /// <summary>AI 服务商候选 (选中即填地址与模型; 自定义 = 清空手填)。</summary>
@@ -91,7 +91,7 @@ public sealed class ReviewViewModel : ObservableObject
         if (settings is not null)
         {
             var saved = settings.GetOption(SettingsStore.OptReviewMode, "local");
-            _mode = saved == "deep" ? "deep" : "local";
+            _mode = saved == "cross" ? "cross" : "local";
         }
     }
 
@@ -103,7 +103,7 @@ public sealed class ReviewViewModel : ObservableObject
         get => _mode;
         set
         {
-            var norm = value == "deep" ? "deep" : "local";
+            var norm = value == "cross" ? "cross" : "local";
             if (!SetProperty(ref _mode, norm))
             {
                 return;
@@ -111,6 +111,7 @@ public sealed class ReviewViewModel : ObservableObject
 
             OnPropertyChanged(nameof(ModeLabel));
             OnPropertyChanged(nameof(IsDeep));
+            OnPropertyChanged(nameof(IsAiJudgeEnabled));
             OnPropertyChanged(nameof(ModeDescription));
             _settings?.SetOption(SettingsStore.OptReviewMode, norm);
         }
@@ -131,12 +132,30 @@ public sealed class ReviewViewModel : ObservableObject
     }
 
     /// <summary>是否深度校验 (AI 服务卡片仅此模式可见)。</summary>
-    public bool IsDeep => _mode == "deep";
+    public bool IsDeep => _mode == "cross";
 
     /// <summary>方式说明文字 (随选项切换)。</summary>
-    public string ModeDescription => _mode == "deep"
-        ? "同名书有多个版本时自动逐章交叉比对（找单源错字与缺章），其余交 AI 审校语义问题。"
+    public string ModeDescription => _mode == "cross"
+        ? "先按规则对齐章节，再逐章交叉比对；勾选「AI 审校定夺」可将差异交 AI 判定，否则按类型分组交人工处理。单版本书的章号或页数差异不报告。"
         : "水印残留、引号配对、错别字候选对、章号断档、异常短章、乱码与重复段落。";
+
+    private bool _aiJudge;
+
+    /// <summary>v1.43: AI 审校定夺独立开关 (仅多源交叉可用; 关闭时差异按类型分组交人工)。</summary>
+    public bool AiJudge
+    {
+        get => _aiJudge;
+        set
+        {
+            if (SetProperty(ref _aiJudge, value))
+            {
+                _settings?.SetOption("review_ai", value);
+            }
+        }
+    }
+
+    /// <summary>AI 开关仅多源交叉时可用 (XAML IsEnabled 绑定)。</summary>
+    public bool IsAiJudgeEnabled => _mode == "cross";
 
     // ------------------------------------------------------------ AI 服务卡 --
 
@@ -202,6 +221,15 @@ public sealed class ReviewViewModel : ObservableObject
         private set => SetProperty(ref _hasKey, value);
     }
 
+    private bool _allowPrivate;
+
+    /// <summary>允许内网/本机 AI 端点(本地网关用户; 对应 ai_config 的 allow_private)。</summary>
+    public bool AllowPrivate
+    {
+        get => _allowPrivate;
+        set => SetProperty(ref _allowPrivate, value);
+    }
+
     /// <summary>密钥框占位提示。</summary>
     public string KeyPlaceholder => _hasKey ? "已保存，留空则不修改" : "sk-…";
 
@@ -261,6 +289,7 @@ public sealed class ReviewViewModel : ObservableObject
         Url = result.Url;
         Model = result.Model;
         HasKey = result.HasKey;
+        AllowPrivate = result.AllowPrivate;
         KeyInput = "";
         OnPropertyChanged(nameof(KeyPlaceholder));
         if (result.HasKey || (!string.IsNullOrWhiteSpace(result.Model) && !string.IsNullOrWhiteSpace(result.Url)))
@@ -442,18 +471,20 @@ public sealed class ReviewViewModel : ObservableObject
     {
         ReportGroups.Clear();
 
-        // 归组: kind → 组 (保持 KindDisplayOrder 的展示顺序, 未知 kind 追加在后)。
+        // 归组: 按分组显示名归组 —— "empty"/"short" 两个 kind 同叫"短章空壳"
+        // 自然合成一组 (保持 KindDisplayOrder 的展示顺序, 未知 kind 追加在后)。
         var groups = new Dictionary<string, ReportGroup>(StringComparer.Ordinal);
         var ordered = new List<ReportGroup>();
         ReportGroup GroupOf(string kind, string engine)
         {
-            if (groups.TryGetValue(kind, out var g))
+            var name = KindDisplay(kind, engine);
+            if (groups.TryGetValue(name, out var g))
             {
                 return g;
             }
 
-            g = new ReportGroup(kind, KindDisplay(kind, engine));
-            groups[kind] = g;
+            g = new ReportGroup(name, kind);
+            groups[name] = g;
             ordered.Add(g);
             return g;
         }
@@ -461,18 +492,19 @@ public sealed class ReviewViewModel : ObservableObject
         foreach (var issue in report.Issues)
         {
             GroupOf(issue.Kind, issue.Engine).Issues.Add(new ReportIssueRow(
-                issue.Ch, EngineDisplay(issue.Engine), issue.Text));
+                issue.Ch, EngineDisplay(issue.Engine), issue.Text,
+                issue.Fix ?? "", issue.Action ?? "manual"));
         }
 
-        // 组排序: 已知 kind 按 KindDisplayOrder 的固定顺序, 未知 kind 排最后。
+        // 组排序: 按静态表的 display 顺序, 未知分组排最后。
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < KindDisplayOrder.Count; i++)
         {
-            rank[KindDisplayOrder[i].Kind] = i;
+            rank.TryAdd(KindDisplayOrder[i].Display, i);
         }
 
-        foreach (var g in ordered.OrderBy(g => rank.TryGetValue(g.Kind, out var r) ? r : int.MaxValue)
-                                 .ThenBy(g => g.Kind, StringComparer.Ordinal))
+        foreach (var g in ordered.OrderBy(g => rank.TryGetValue(g.KindName, out var r) ? r : int.MaxValue)
+                                 .ThenBy(g => g.KindName, StringComparer.Ordinal))
         {
             ReportGroups.Add(g);
         }
@@ -584,23 +616,70 @@ public sealed class ReviewBookRow : ObservableObject
     }
 }
 
-/// <summary>报告的一个 kind 分组 (标题 + 组内问题行)。</summary>
+/// <summary>报告的一个分组 (显示名 + 组内问题行; "短章空壳"一类的同名 kind 自动合组)。</summary>
 public sealed class ReportGroup
 {
-    public ReportGroup(string kind, string kindName)
+    public ReportGroup(string kindName, string kindWire)
     {
-        Kind = kind;
         KindName = kindName;
+        KindWire = kindWire;
     }
-
-    /// <summary>分组 kind 原值 (typo/gap/…, 排序键)。</summary>
-    public string Kind { get; }
 
     /// <summary>分组中文名 (错别字/缺章断号/…)。</summary>
     public string KindName { get; }
 
+    /// <summary>分组 kind 线协议值 (repair.apply 按 kind 定位分类型动作)。</summary>
+    public string KindWire { get; }
+
     public ObservableCollection<ReportIssueRow> Issues { get; } = new();
 }
 
-/// <summary>报告一行问题: 章节 + 引擎徽标 + 描述。</summary>
-public sealed record ReportIssueRow(string Chapter, string EngineDisplay, string Text);
+/// <summary>报告一行问题: 章节 + 引擎徽标 + 描述 + 分类型修复动作 (v1.43)。</summary>
+public sealed class ReportIssueRow : ObservableObject
+{
+    public ReportIssueRow(string chapter, string engineDisplay, string text,
+        string note = "", string action = "manual")
+    {
+        Chapter = chapter;
+        EngineDisplay = engineDisplay;
+        Text = text;
+        Note = note;
+        Action = action;
+    }
+
+    public string Chapter { get; }
+    public string EngineDisplay { get; }
+    public string Text { get; }
+
+    /// <summary>修复说明 (补章来源/水印策略等, demo 同款 note)。</summary>
+    public string Note { get; }
+
+    /// <summary>分类型动作: replace/refetch/manual (后端 repair.apply 按 此分派)。</summary>
+    public string Action { get; }
+
+    private bool _selected;
+    public bool Selected
+    {
+        get => _selected;
+        set => SetProperty(ref _selected, value);
+    }
+
+    private string _result = "";
+    /// <summary>修复结果 (空 = 未处理)。</summary>
+    public string Result
+    {
+        get => _result;
+        set
+        {
+            if (SetProperty(ref _result, value))
+            {
+                OnPropertyChanged(nameof(IsDone));
+            }
+        }
+    }
+
+    public bool IsDone => Result.Length > 0;
+
+    /// <summary>可自动修复 (replace/refetch 才给勾选; manual 项只报不动)。</summary>
+    public bool CanRepair => Action is "replace" or "refetch";
+}

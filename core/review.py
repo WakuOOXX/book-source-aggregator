@@ -157,15 +157,21 @@ TYPO_PAIRS = [("其它", "其他"), ("做为", "作为"), ("帐号", "账号"),
               ("必需", "必须")]
 
 
-def local_scan(title, chapters, on_progress=None, stop=None):
-    """本地规则扫描, 返回 issue 列表。issue: engine/kind/ch/text/fix。"""
+def local_scan(title, chapters, on_progress=None, stop=None,
+               include_gap=True):
+    """本地规则扫描, 返回 issue 列表。issue: engine/kind/ch/text/fix。
+
+    v1.43: include_gap=False 时跳过章号断档检测 —— 单版本的书没有对照,
+    章号/页数差异不可判, 按"单版本不报不管"原则直接不产出 (多版本组由
+    cross_scan 的交叉逻辑报缺口, 并给出补章来源)。
+    """
     issues = []
     total = max(1, len(chapters))
     typo_count = {w: [] for w, _ in TYPO_PAIRS}
 
     for i, (name, text) in enumerate(chapters):
         if on_progress:
-            on_progress(i + 1, total, "本地规则")
+            on_progress(i + 1, total, "章节分类")
         if stop is not None and stop.is_set():
             break
         n = len(norm_text(text))
@@ -208,6 +214,8 @@ def local_scan(title, chapters, on_progress=None, stop=None):
                               % (wrong, len(chs), right),
                               "全书替换 %s → %s" % (wrong, right)))
 
+    if not include_gap:
+        return issues
     nums = [n for n in (chap_no(t) for t, _ in chapters) if n is not None]
     nums.sort()
     if len(nums) >= 2:
@@ -229,7 +237,24 @@ def local_scan(title, chapters, on_progress=None, stop=None):
 
 
 def _is(engine, kind, ch, text, fix):
-    return {"engine": engine, "kind": kind, "ch": ch, "text": text, "fix": fix}
+    return {"engine": engine, "kind": kind, "ch": ch, "text": text, "fix": fix,
+            "action": _ACTION.get(kind, "manual")}
+
+
+# v1.43: 分类型处理动作映射 (报告"应用修复"按 action 分派)。
+_ACTION = {
+    "typo": "replace",           # 人工确认后文本替换
+    "watermark": "replace",      # AI 广告段识别并剔除
+    "garbled": "replace",        # 文本替换
+    "gap": "refetch",            # 多版本: 从另一源重抓单章补入
+    "missing": "refetch",
+    "empty": "refetch",          # 空壳章同缺章处理
+    "short": "manual",
+    "quote": "manual",
+    "para": "manual",
+    "mismatch": "manual",
+    "contradiction": "manual",
+}
 
 
 # ------------------------------------------------------------- 多源交叉 ----
@@ -253,7 +278,7 @@ def cross_scan(group, on_progress=None, stop=None):
     total = max(1, len(all_nums))
     for i, num in enumerate(all_nums):
         if on_progress:
-            on_progress(i + 1, total, "多源交叉")
+            on_progress(i + 1, total, "章节对比")
         if stop is not None and stop.is_set():
             break
         have = [j for j in range(len(group)) if num in keyed[j]]
@@ -273,10 +298,13 @@ def cross_scan(group, on_progress=None, stop=None):
             buckets.setdefault(t, []).append(j)
         base_text = max(buckets, key=lambda t: len(buckets[t]))
         base_team = buckets[base_text]
-        if len(base_team) == 1 and len(group) == 2:
-            label, judge = "两版差异", False      # 2 版无从表决, 只报差异
-        else:
+        # 表决资格: 基准队 ≥2 版才算真多数; 2 版或各版全不同(无多数)只报
+        # 差异不判对错 —— 单票基准不构成"采用基准版"的依据。
+        if len(base_team) >= 2:
             label, judge = "单源差异", True
+        else:
+            label = "两版差异" if len(group) == 2 else "多版差异"
+            judge = False
         for j in range(len(group)):
             if j in base_team:
                 continue
@@ -371,8 +399,12 @@ def _guard_url(url, cfg):
     return url
 
 
-def ai_request(cfg, messages, max_tokens=1024):
-    """单次 OpenAI 兼容对话请求。成功返回 content 文本, 失败抛 RuntimeError。"""
+def ai_request(cfg, messages, max_tokens=4096):
+    """单次 OpenAI 兼容对话请求。成功返回 content 文本, 失败抛 RuntimeError。
+
+    max_tokens 只封顶不计费(正常无问题时输出极短), 给足上限防止问题多的
+    批次输出 JSON 被截断 —— 截断后既解析不出也不报错, 等于静默丢结果。
+    """
     url = _guard_url(_chat_url(cfg.get("url")), cfg)
     if not cfg.get("model"):
         raise RuntimeError("AI 服务未配置模型")
@@ -406,24 +438,30 @@ def test_ai_config(cfg) -> tuple:
 
 
 def _parse_ai_issues(content):
-    """从模型输出里提取 JSON 数组(容忍 ```json 围栏与前后废话)。"""
+    """从模型输出里提取 JSON 数组(容忍 ```json 围栏与前后废话)。
+
+    返回 list(可为空 = 模型确认无问题); 找不到合法数组返回 None
+    (无法解析 —— 输出被 max_tokens 截断或模型未按格式回复)。调用方必须
+    把 None 当批次失败处理, 不能静默当作"无问题"。
+    """
     t = re.sub(r"```(?:json)?", "", content or "")
     lft, rgt = t.find("["), t.rfind("]")
     if lft < 0 or rgt <= lft:
-        return []
+        return None
     try:
         data = json.loads(t[lft:rgt + 1])
     except Exception:
-        return []
+        return None
+    if not isinstance(data, list):
+        return None
     out = []
-    if isinstance(data, list):
-        for it in data:
-            if isinstance(it, dict) and it.get("type") in AI_KIND:
-                out.append({"engine": "ai", "kind": AI_KIND[it["type"]],
-                            "ch": str(it.get("ch") or "")[:40],
-                            "text": "「%s」%s" % (str(it.get("quote") or "")[:40],
-                                                 str(it.get("suggest") or "")),
-                            "fix": None})
+    for it in data:
+        if isinstance(it, dict) and it.get("type") in AI_KIND:
+            out.append({"engine": "ai", "kind": AI_KIND[it["type"]],
+                        "ch": str(it.get("ch") or "")[:40],
+                        "text": "「%s」%s" % (str(it.get("quote") or "")[:40],
+                                             str(it.get("suggest") or "")),
+                        "fix": None})
     return out
 
 
@@ -460,7 +498,11 @@ def ai_scan(book, cfg, on_progress=None, stop=None, gate=None):
         content = "\n\n".join("【%s】\n%s" % (n, t) for n, t in batch)
         out = ai_request(cfg, [{"role": "system", "content": AI_SYSTEM},
                                {"role": "user", "content": content}])
-        return bi, _parse_ai_issues(out)
+        got = _parse_ai_issues(out)
+        if got is None:
+            raise RuntimeError("AI 输出无法解析(疑被截断/未按格式回复): %s"
+                               % (out or "")[:80])
+        return bi, got
 
     with ThreadPoolExecutor(max_workers=max(1, _config.AI_CONCURRENCY)) as ex:
         futs = [ex.submit(run_one, i) for i in range(len(batches))]
@@ -485,6 +527,11 @@ def ai_scan(book, cfg, on_progress=None, stop=None, gate=None):
     for got in issues:
         if got:
             out.extend(got)
+    if fails:
+        # 部分批次失败(请求异常或输出无法解析)不能无声吞掉 —— 报告里留痕。
+        out.append(_is("ai", "parse_warn", "AI 批次",
+                       "%d/%d 个 AI 批次失败(请求异常或输出无法解析), "
+                       "该批结果缺失" % (len(fails), len(batches)), None))
     return out
 
 
@@ -502,14 +549,16 @@ def _write_report(path, payload):
     tmp.replace(path)
 
 
-def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None):
+def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
+               ai=False):
     """校验编排入口(server / cli 工作线程调用)。
 
-    paths: 成品文件路径列表; mode: "local" | "deep"(交叉+AI)。
-    同名多版本自动归组交叉; AI 未配置时跳过并 log, 不算失败。
+    paths: 成品文件路径列表; mode: "local" | "cross"(多源交叉)。
+    ai: 是否启用 AI 审校定夺(仅 cross 有意义)—— False 时差异按类型分组
+    交人工处理。单版本书的章号/页数差异不报不管(v1.43 定稿)。
     gate: 暂停门闸(AI 批次开跑前等待)。
     """
-    if mode not in ("local", "deep"):
+    if mode not in ("local", "cross"):
         emit(("arerr", "未知校验方式: %s" % mode))
         return
     books = []
@@ -526,10 +575,10 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None):
     for b in books:
         groups.setdefault(norm_title(b["title"]), []).append(b)
 
-    cfg = load_ai_config() if mode == "deep" else {}
-    if mode == "deep" and not (cfg.get("url") and cfg.get("model")):
-        emit(("log", "[注意] AI 服务未配置, 本轮只做本地规则与多源交叉"
-                    "(「校验」页可配置 AI 服务)。"))
+    cfg = load_ai_config() if (mode == "cross" and ai) else {}
+    if mode == "cross" and ai and not (cfg.get("url") and cfg.get("model")):
+        emit(("log", "[注意] AI 服务未配置, 本轮差异将按类型分组交人工处理;"
+                    "可在「校验」页配置 AI 服务后重新校验。"))
 
     for _, group in groups.items():
         if stop is not None and stop.is_set():
@@ -537,21 +586,27 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None):
         primary = max(group, key=lambda b: len(b["chapters"]))
         title = primary["title"]
         all_issues = []
+        ai_on = bool(cfg.get("url") and cfg.get("model"))
 
         def prog(done, total, stage):
             emit(("arprog", (title, done, total, stage)))
 
         try:
+            prog(1, 3, "章节分类")
+            # 单版本书: 章号/页数差异不可判, 不报 gap (v1.43 定稿)。
             all_issues.extend(local_scan(title, primary["chapters"],
-                                         on_progress=prog, stop=stop))
-            if mode == "deep":
+                                         on_progress=prog, stop=stop,
+                                         include_gap=len(group) >= 2))
+            if mode == "cross":
+                prog(2, 3, "章节对比")
                 if len(group) >= 2:
                     all_issues.extend(cross_scan(group, on_progress=prog,
                                                  stop=stop))
                 else:
                     emit(("log", "[注意] 《%s》只有 1 个版本, 跳过多源交叉"
                                 "(搜索页同名书选多个源下载即可凑版本)" % title))
-                if cfg.get("url") and cfg.get("model"):
+                prog(3, 3, "AI 定夺" if ai_on else "分类型人工处理")
+                if ai_on:
                     all_issues.extend(ai_scan(primary, cfg, on_progress=prog,
                                               stop=stop, gate=gate))
         except Exception as e:

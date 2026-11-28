@@ -87,10 +87,13 @@ def score_hit(h, key):
 
 
 # ------------------------------------------------------------- 搜索编排 ----
-def search_run(srcs, key, *, emit, stop, fuzzy=True, workers=None, keep=None):
+def search_run(srcs, key, *, emit, stop, fuzzy=True, workers=None, keep=None,
+               progress_cb=None):
     """并发搜索并按事件上报。返回引擎全量结果列表。
 
-    - 进度 → ("sprog", "done/total 源 · msg");
+    - 进度 → ("sprog", "done/total 源 · msg");v1.43 新增可选 progress_cb
+      (done, total, msg):server 侧任务计数用,数字源,不影响 wire 格式
+      (模糊重试轮次会归零重计,调用方自行处理);
     - 每条命中 → ("hit", h):先按 (book_url, 书源名) 去重(保持引擎去重
       语义:同一URL只入一次),再过 keep 谓词(「只看相关结果」,UI 传入;
       keep=None 不过滤)—— 过滤从 UI 的 hit 事件分支上移至此,UI 只渲染;
@@ -108,6 +111,11 @@ def search_run(srcs, key, *, emit, stop, fuzzy=True, workers=None, keep=None):
     emitted = []
 
     def prog(done, total, msg):
+        if progress_cb is not None:
+            try:
+                progress_cb(done, total, msg)
+            except Exception:
+                pass
         emit(("sprog", "%d/%d 源 · %s" % (done, total, msg)))
 
     def onhit(h):

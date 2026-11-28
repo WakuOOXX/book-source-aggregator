@@ -45,6 +45,29 @@ public sealed partial class LogSettingsPage : Page
                 ThemeSystemRadio.IsChecked = true;
                 break;
         }
+
+        // v1.43: 日志详细程度 / 导出格式 radio 初值 = 当前 VM 记忆值。
+        switch (App.LogVM?.Level ?? "std")
+        {
+            case "brief":
+                LogLevelBrief.IsChecked = true;
+                break;
+            case "detail":
+                LogLevelDetail.IsChecked = true;
+                break;
+            default:
+                LogLevelStd.IsChecked = true;
+                break;
+        }
+
+        if (App.MainVM?.ExportFormat == "EPUB")
+        {
+            ExportEpubRadio.IsChecked = true;
+        }
+        else
+        {
+            ExportTxtRadio.IsChecked = true;
+        }
     }
 
     // ------------------------------------------------------------- 主题 --
@@ -72,6 +95,37 @@ public sealed partial class LogSettingsPage : Page
             _ => ElementTheme.Default,
         });
     }
+
+    // -------------------------------------------- 日志/导出/导引 (v1.43) --
+
+    private void LogLevel_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { IsChecked: true } rb || rb.Tag is not string tag)
+        {
+            return;
+        }
+
+        if (App.LogVM is { } logVm)
+        {
+            logVm.Level = tag;            // std/brief/detail, 日志页立即生效
+        }
+    }
+
+    private void ExportFmt_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { IsChecked: true } rb || rb.Tag is not string tag)
+        {
+            return;
+        }
+
+        if (App.MainVM is { } main)
+        {
+            main.ExportFormat = tag;      // txt/epub, 搜索页格式下拉同步
+        }
+    }
+
+    private void Retour_Click(object sender, RoutedEventArgs e)
+        => (App.Window as MainWindow)?.StartTour();
 
     // ------------------------------------------------------------- 数据区 --
 

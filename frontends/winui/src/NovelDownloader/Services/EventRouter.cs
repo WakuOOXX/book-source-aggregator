@@ -47,6 +47,8 @@ public sealed class EventRouter : IDisposable
     private DownloadsViewModel? _downloadsVm;
     private ReviewViewModel? _reviewVm;
     private ProcessesViewModel? _processesVm;
+    private LogViewModel? _logVm;
+    private BridgeViewModel? _bridgeVm;
     private bool _disposed;
 
     public EventRouter(BackendClient client, DispatcherQueue? dispatcher)
@@ -115,6 +117,9 @@ public sealed class EventRouter : IDisposable
         lock (_sync)
         {
             _vm = vm;
+            // v1.43: 本地操作提示转投日志页 (来源=系统)。
+            vm.LocalLogged += m => LogVm()?.Append(
+                "sys", m, DateTime.Now.ToString("HH:mm:ss"), DateTime.Now.ToString("fff"));
         }
     }
 
@@ -169,6 +174,24 @@ public sealed class EventRouter : IDisposable
         lock (_sync)
         {
             _processesVm = vm;
+        }
+    }
+
+    /// <summary>把日志页 VM 接上全部 log 事件 (v1.43, 按来源 scope 分组)。</summary>
+    public void Attach(LogViewModel vm)
+    {
+        lock (_sync)
+        {
+            _logVm = vm;
+        }
+    }
+
+    /// <summary>把 AI 联动页 VM 接上 bridge.* ack 与 scope=bridge 调用记录。</summary>
+    public void Attach(BridgeViewModel vm)
+    {
+        lock (_sync)
+        {
+            _bridgeVm = vm;
         }
     }
 
@@ -241,10 +264,16 @@ public sealed class EventRouter : IDisposable
                     ReviewVm()?.OnBackendError(msg);
                 }
 
-                // 任务/限流策略命令错误: 进程页状态行显示原因。
+                // 任务/限流/站点速度命令错误: 进程页状态行显示原因。
                 if (IsProcessesCmd(errCmd))
                 {
                     ProcessesVm()?.OnBackendError(errCmd, msg);
+                }
+
+                // bridge.* 命令错误: AI 联动页状态行显示原因。
+                if (IsBridgeCmd(errCmd))
+                {
+                    BridgeVm()?.OnBridgeError(errCmd, msg);
                 }
             }));
             return;
@@ -451,13 +480,24 @@ public sealed class EventRouter : IDisposable
 
         if (env.Cmd == "task")
         {
-            // download/review 受理 ack: {"cmd":"task","id":N,"kind":...,"title":...}
+            // 受理 ack: {"cmd":"task","id":N,"kind":...,"title":...}
+            // v1.43: kind=search/download 额外通知主 VM (会话绑定/下载停止要用)。
             var task = BackendEventParser.ParseTaskAck(env);
             return new ActionOp(() =>
             {
-                if (task is { } t)
+                if (task is not { } t)
                 {
-                    ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title);
+                    return;
+                }
+
+                ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title);
+                if (t.Kind == "search")
+                {
+                    Vm()?.OnSearchTaskAccepted(t.Id, t.Title);
+                }
+                else if (t.Kind == "download")
+                {
+                    Vm()?.OnDownloadTaskAccepted(t.Id);
                 }
             });
         }
@@ -584,7 +624,90 @@ public sealed class EventRouter : IDisposable
                 AuthVm()?.OnBatchPauseAck(ExtraBool(env, "paused") ?? false));
         }
 
+        // ---------------- v1.43: AI 联动桥 / 站点速度表 ----------------
+        if (env.Cmd == "bridge.start")
+        {
+            var port = ExtraInt(env, "port") ?? 0;
+            var token = ExtraString(env, "token") ?? "";
+            var started = ExtraString(env, "started_at") ?? "";
+            return new ActionOp(() => BridgeVm()?.ApplyStartAck(port, token, started));
+        }
+
+        if (env.Cmd == "bridge.stop")
+        {
+            return new ActionOp(() => BridgeVm()?.ApplyStopAck());
+        }
+
+        if (env.Cmd == "bridge.status")
+        {
+            var enabled = ExtraBool(env, "enabled") ?? false;
+            var port = ExtraInt(env, "port") ?? 0;
+            string? token = null;
+            string? started = null;
+            if (env.Extra is not null
+                && env.Extra.TryGetValue("info", out var info)
+                && info.ValueKind == JsonValueKind.Object)
+            {
+                if (info.TryGetProperty("token", out var tk)
+                    && tk.ValueKind == JsonValueKind.String)
+                {
+                    token = tk.GetString();
+                }
+                if (info.TryGetProperty("started_at", out var sa)
+                    && sa.ValueKind == JsonValueKind.String)
+                {
+                    started = sa.GetString();
+                }
+            }
+            return new ActionOp(() => BridgeVm()?.ApplyStatusAck(
+                enabled, port, token ?? "", started ?? ""));
+        }
+
+        if (env.Cmd == "site.list")
+        {
+            var sites = new List<(string Host, string Policy, int? Workers)>();
+            if (env.Extra is not null
+                && env.Extra.TryGetValue("sites", out var arr)
+                && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var it in arr.EnumerateArray())
+                {
+                    var host = it.TryGetProperty("host", out var h)
+                        ? h.GetString() ?? "" : "";
+                    var pol = it.TryGetProperty("policy", out var p)
+                              && p.ValueKind == JsonValueKind.String
+                        ? p.GetString() ?? "auto" : "auto";
+                    int? w = it.TryGetProperty("workers", out var wk)
+                             && wk.ValueKind == JsonValueKind.Number
+                        ? wk.GetInt32() : null;
+                    if (!string.IsNullOrEmpty(host))
+                    {
+                        sites.Add((host, pol, w));
+                    }
+                }
+            }
+
+            var def = ExtraString(env, "default");
+            return new ActionOp(() => ProcessesVm()?.ApplySiteList(sites, def));
+        }
+
+        if (env.Cmd == "site.set" || env.Cmd == "site.remove")
+        {
+            // 站点速度表改动 → 进程页重新拉取整表 (数据源单一: site.list)。
+            return new ActionOp(() =>
+            {
+                ProcessesVm()?.OnSiteChanged();
+                _ = Task.Run(async () => await SendAfterSinkAsync("site.list"));
+            });
+        }
+
         return NullOp;
+    }
+
+    /// <summary>sink 回调里安全地补发一条查询命令 (事件动作内禁止 await)。</summary>
+    private async Task SendAfterSinkAsync(string line)
+    {
+        await _client.SendAsync(line);
     }
 
     /// <summary>ack 顶层扩展字段里的整数; 缺失/非数字返回 null。</summary>
@@ -766,41 +889,57 @@ public sealed class EventRouter : IDisposable
 
                 case EventOp { Event: HitEvent }:
                 {
-                    var items = new List<HitItem>();
+                    // v1.43 多会话: 连续 hit 按 task_id 分段, 各归各的会话
+                    // (两个搜索并发流式上屏时, 批内会交错)。
                     var j = idx;
-                    while (j < ops.Count && ops[j] is EventOp { Event: HitEvent h })
+                    while (j < ops.Count && ops[j] is EventOp { Event: HitEvent })
                     {
-                        items.Add(HitItem.FromDto(h.Hit));
-                        j++;
+                        var tid = ((EventOp)ops[j]).Event.TaskId;
+                        var items = new List<HitItem>();
+                        while (j < ops.Count && ops[j] is EventOp inner
+                               && inner.Event is HitEvent h2
+                               && inner.Event.TaskId == tid)
+                        {
+                            items.Add(HitItem.FromDto(h2.Hit));
+                            j++;
+                        }
+
+                        vm?.AddHitsRange(items, tid);
                     }
 
-                    vm?.AddHitsRange(items);
                     idx = j;
                     continue;
                 }
 
                 case EventOp { Event: LogEvent }:
                 {
-                    var msgs = new List<string>();
+                    // v1.43: 全量日志入日志页(按 scope 分组), bridge 来源同时
+                    // 供联动页"最近调用"显示。
+                    var now = DateTime.Now;
                     var j = idx;
                     while (j < ops.Count && ops[j] is EventOp { Event: LogEvent l })
                     {
-                        msgs.Add(l.Message);
+                        var scope = l.Scope ?? "";
+                        LogVm()?.Append(scope, l.Message,
+                            now.ToString("HH:mm:ss"),
+                            now.ToString("fff"));
+                        if (scope == "bridge")
+                        {
+                            BridgeVm()?.ApplyCall(l.Message, now.ToString("HH:mm:ss"));
+                        }
                         j++;
                     }
 
-                    vm?.AppendLogsRange(msgs);
-                    svm?.AppendLogs(msgs);   // 校验日志镜像到书源页进度区
-                    avm?.AppendLogs(msgs);   // 全局日志镜像到登录头页日志区
                     idx = j;
                     continue;
                 }
 
                 case EventOp { Event: SearchProgressEvent prog }:
                 {
+                    // v1.43: 进度归所属会话 (当前视图的才更新 SearchProgress)。
                     if (idx == lastSprog && vm is not null)
                     {
-                        vm.SearchProgress = prog.Text;
+                        vm.ApplySearchProgress(prog.Text, prog.TaskId);
                     }
 
                     idx++;
@@ -933,6 +1072,22 @@ public sealed class EventRouter : IDisposable
         }
     }
 
+    private LogViewModel? LogVm()
+    {
+        lock (_sync)
+        {
+            return _logVm;
+        }
+    }
+
+    private BridgeViewModel? BridgeVm()
+    {
+        lock (_sync)
+        {
+            return _bridgeVm;
+        }
+    }
+
     /// <summary>ack 顶层扩展字段 (JsonExtensionData) 里的字符串; 缺失/非字符串返回 null。</summary>
     private static string? ExtraString(BackendEnvelope env, string key)
     {
@@ -955,10 +1110,15 @@ public sealed class EventRouter : IDisposable
     private static bool IsReviewCmd(string cmd)
         => cmd is "review" or "ai.config" or "reports.get";
 
-    /// <summary>进程页命令族: task.* / tasks.* / policy.set。</summary>
+    /// <summary>进程页命令族: task.* / tasks.* / policy.set / site.*。</summary>
     private static bool IsProcessesCmd(string cmd)
         => cmd.StartsWith("task", StringComparison.Ordinal)
+           || cmd.StartsWith("site.", StringComparison.Ordinal)
            || cmd == "policy.set";
+
+    /// <summary>AI 联动页命令族: bridge.* (错误与状态都路由到联动页)。</summary>
+    private static bool IsBridgeCmd(string cmd)
+        => cmd.StartsWith("bridge.", StringComparison.Ordinal);
 
     public void Dispose()
     {

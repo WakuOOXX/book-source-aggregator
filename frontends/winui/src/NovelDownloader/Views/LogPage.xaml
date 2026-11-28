@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NovelDownloader.Views.LogPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NovelDownloader.ViewModels"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="Transparent">
+
+    <!-- 日志页 (v1.43): 全量运行日志按来源筛选, 可导出 txt。
+         全局「运行日志」面板已从主窗口移除, 这里是唯一日志视图。 -->
+    <Grid Margin="{ThemeResource PageMargin}" RowSpacing="{ThemeResource SpacingL}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="日志"
+                       FontFamily="{ThemeResource DisplayFontFamily}"
+                       FontSize="{ThemeResource FontSizeTitleLarge}"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextPrimaryBrush}" />
+            <TextBlock Text="全部运行日志：校验、搜索、下载、登录头、AI 联动。原窗口底部的常驻日志栏已移除。"
+                       TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextSecondaryBrush}" />
+        </StackPanel>
+
+        <!-- 工具行: 来源筛选 chips + 自动滚动 + 导出 + 清空 -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+            <StackPanel.Resources>
+                <Style TargetType="ToggleButton" x:Key="ChipStyle">
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="MinHeight" Value="30" />
+                    <Setter Property="Padding" Value="12,4" />
+                    <Setter Property="CornerRadius" Value="12" />
+                </Style>
+            </StackPanel.Resources>
+            <ToggleButton x:Name="ChipAll" Content="全部" IsChecked="True" Style="{StaticResource ChipStyle}"
+                          Click="Chip_Click" Tag="" />
+            <ToggleButton x:Name="ChipVerify" Content="校验" Style="{StaticResource ChipStyle}"
+                          Click="Chip_Click" Tag="verify" />
+            <ToggleButton x:Name="ChipSearch" Content="搜索" Style="{StaticResource ChipStyle}"
+                          Click="Chip_Click" Tag="search" />
+            <ToggleButton x:Name="ChipDownload" Content="下载" Style="{StaticResource ChipStyle}"
+                          Click="Chip_Click" Tag="download" />
+            <ToggleButton x:Name="ChipAuth" Content="登录头" Style="{StaticResource ChipStyle}"
+                          Click="Chip_Click" Tag="auth" />
+            <ToggleButton x:Name="ChipBridge" Content="AI 联动" Style="{StaticResource ChipStyle}"
+                          Click="Chip_Click" Tag="bridge" />
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+                <CheckBox x:Name="AutoScrollCheck" Content="自动滚动" IsChecked="True" MinWidth="0" />
+                <Button Content="导出" Click="Export_Click" />
+                <Button Content="清空" Click="Clear_Click" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- 日志列表 -->
+        <Border Grid.Row="2"
+                Background="{ThemeResource BackgroundDeepBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}">
+            <ListView x:Name="LogList"
+                      Padding="8,4"
+                      SelectionMode="None"
+                      IsItemClickEnabled="False"
+                      ItemsSource="{Binding Lines}">
+                <ListView.ItemContainerTransitions>
+                    <TransitionCollection />
+                </ListView.ItemContainerTransitions>
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="Padding" Value="12,2" />
+                        <Setter Property="MinHeight" Value="0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LogViewModel+LogLine">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding Time}"
+                                       FontFamily="{ThemeResource MonoFontFamily}"
+                                       FontSize="{ThemeResource FontSizeCaption}"
+                                       Foreground="{ThemeResource TextTertiaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border Grid.Column="1" VerticalAlignment="Center"
+                                    Padding="6,1" CornerRadius="3"
+                                    Background="{ThemeResource AccentLightBrush}">
+                                <TextBlock Text="{Binding ScopeLabel}"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource AccentTextBrush}" />
+                            </Border>
+                            <TextBlock Grid.Column="3" Text="{Binding Message}"
+                                       FontFamily="{ThemeResource MonoFontFamily}"
+                                       FontSize="{ThemeResource FontSizeCaption}"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+    </Grid>
+</Page>

@@ -9,11 +9,12 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <!-- 进程页 (v1.42): 下载/校验任务的注册表镜像。
+    <!-- 进程页 (v1.43): 所有耗时操作的注册表镜像 + 站点速度表。
          表格 = 表头 Grid + ListView 定宽列 (列宽一律定宽/比例, Auto 会按表头与行内容
          各自自适应把后面的列推错位 —— 项目既有教训)。 -->
     <Grid Margin="{ThemeResource PageMargin}" RowSpacing="{ThemeResource SpacingL}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -27,12 +28,12 @@
                        FontSize="{ThemeResource FontSizeTitleLarge}"
                        FontWeight="SemiBold"
                        Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="下载与校验任务都在这里跑: 可暂停、中断、移除; 下载域触发限流时任务会显示冷却倒计时。"
+            <TextBlock Text="所有耗时操作集中于此：搜索、下载、校验、批量抓取登录头。支持暂停、停止与一键返回操作界面。"
                        TextWrapping="Wrap"
                        Foreground="{ThemeResource TextSecondaryBrush}" />
         </StackPanel>
 
-        <!-- 顶部行: 统计徽标 + 限流策略 + 清空已完成 -->
+        <!-- 顶部行: 统计徽标 + 清空已完成 -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12">
             <Border VerticalAlignment="Center"
                     Padding="10,4" CornerRadius="{ThemeResource ControlCornerRadiusSmall}"
@@ -41,22 +42,94 @@
                            FontSize="{ThemeResource FontSizeCaption}"
                            Foreground="{ThemeResource AccentTextBrush}" />
             </Border>
-            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock Text="限流策略" VerticalAlignment="Center"
-                           Foreground="{ThemeResource TextSecondaryBrush}" />
-                <ComboBox x:Name="PolicyCombo"
-                          MinWidth="180"
-                          AutomationProperties.Name="限流策略"
-                          SelectionChanged="PolicyCombo_SelectionChanged" />
-            </StackPanel>
             <Button x:Name="ClearDoneButton"
                     Content="清空已完成"
                     Click="ClearDone_Click"
                     VerticalAlignment="Center" />
         </StackPanel>
 
-        <!-- 任务表格 -->
+        <!-- 站点速度表 (v1.43): 一个域名对应一个速度档, 可单独提并发; 全局默认档兜底 -->
         <Border Grid.Row="2"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Padding="12,10" ColumnSpacing="8"
+                      Background="{ThemeResource CardSoftBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="站点速度" FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <TextBlock Grid.Column="1" Text="未单独配置的站点使用全局默认速度档"
+                               VerticalAlignment="Center"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextTertiaryBrush}" />
+                    <TextBlock Grid.Column="2" Text="全局默认速度档" VerticalAlignment="Center"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <ComboBox Grid.Column="3" x:Name="PolicyCombo"
+                              MinWidth="170"
+                              AutomationProperties.Name="全局默认速度档"
+                              SelectionChanged="PolicyCombo_SelectionChanged" />
+                    <Button Grid.Column="4" Content="添加站点" Click="AddSite_Click"
+                            VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock Grid.Row="1" Padding="12,8" Text="站点速度表 (site.list) 将在此显示。"
+                           Foreground="{ThemeResource TextTertiaryBrush}" />
+
+                <ListView x:Name="SitesView"
+                          Grid.Row="2"
+                          SelectionMode="None"
+                          HorizontalContentAlignment="Stretch"
+                          ItemsSource="{Binding Sites}">
+                    <ListView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ListView.ItemContainerTransitions>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SiteRow">
+                            <Grid Padding="0,4" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="90" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Host}" VerticalAlignment="Center"
+                                           FontFamily="{ThemeResource MonoFontFamily}"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextPrimaryBrush}" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding PolicyOptions}"
+                                          SelectedItem="{Binding PolicyText, Mode=TwoWay}"
+                                          MinWidth="160" />
+                                <TextBox Grid.Column="2" Text="{Binding WorkersText, Mode=TwoWay}" />
+                                <Button Grid.Column="3" Content="移除" Click="RemoveSite_Click" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
+
+<!-- 任务表格 -->
+        <Border Grid.Row="3"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
@@ -81,7 +154,7 @@
                     <TextBlock Grid.Column="0" Text="类型" FontWeight="SemiBold"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="1" Text="名称" FontWeight="SemiBold"
+                    <TextBlock Grid.Column="1" Text="任务名称" FontWeight="SemiBold"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
                     <TextBlock Grid.Column="2" Text="方式" FontWeight="SemiBold"
@@ -174,14 +247,16 @@
                                             Visibility="{Binding ShowPause, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     <Button Content="继续" Click="Resume_Click"
                                             Visibility="{Binding ShowResume, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <Button Content="中断" Style="{StaticResource DangerButtonStyle}" Click="Stop_Click"
+                                    <Button Content="停止" Style="{StaticResource DangerButtonStyle}" Click="Stop_Click"
                                             Visibility="{Binding ShowStop, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     <Button Content="移除" Click="Remove_Click"
                                             Visibility="{Binding ShowRemove, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <Button Content="返回校验" Style="{StaticResource AccentButtonStyle}" Click="OpenReview_Click"
+                                    <Button Content="返回搜索页" Style="{StaticResource AccentButtonStyle}" Click="OpenSearch_Click"
+                                            Visibility="{Binding ShowBackSearch, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="查看书籍" Click="OpenBook_Click"
+                                            Visibility="{Binding ShowOpenBook, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="返回校验页" Style="{StaticResource AccentButtonStyle}" Click="OpenReview_Click"
                                             Visibility="{Binding ShowOpenReview, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <Button Content="返回搜索" Click="OpenSearch_Click"
-                                            Visibility="{Binding ShowOpenSearch, Converter={StaticResource BoolToVisibilityConverter}}" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -189,7 +264,7 @@
                 </ListView>
 
                 <TextBlock Grid.Row="1"
-                           Text="还没有进程。下载或校验发起后会出现在这里。"
+                           Text="暂无后台任务 · 搜索、校验、下载、批量抓取登录头的进度将在此显示"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            Foreground="{ThemeResource TextTertiaryBrush}"

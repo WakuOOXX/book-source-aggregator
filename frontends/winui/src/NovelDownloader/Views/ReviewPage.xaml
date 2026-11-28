@@ -113,6 +113,9 @@
                         <Button Content="测试连接" Click="TestAi_Click" Margin="12,0,0,0" />
                         <Button Content="保存" Style="{StaticResource AccentButtonStyle}" Click="SaveAi_Click" />
                     </StackPanel>
+                    <CheckBox Content="允许内网/本机端点(使用本地 AI 网关时勾选, 如 new-api)"
+                              IsChecked="{Binding AllowPrivate, Mode=TwoWay}"
+                              AutomationProperties.Name="允许内网端点" />
                     <TextBlock Text="{Binding AiStatus}"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
@@ -228,7 +231,7 @@
                        Foreground="{ThemeResource TextTertiaryBrush}" />
         </StackPanel>
 
-        <!-- 校验报告卡 (有报告时展开, 与书卡对半分空间) -->
+        <!-- 校验报告卡 (有报告时展开; v1.43 分类型分组 + 人工勾选修复) -->
         <Border Grid.Row="5"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
@@ -245,6 +248,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="校验报告"
                                VerticalAlignment="Center"
@@ -256,6 +260,8 @@
                                VerticalAlignment="Center"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <Button Grid.Column="2" Content="应用修复" Click="ApplyRepair_Click"
+                            VerticalAlignment="Center" />
                 </Grid>
 
                 <ListView x:Name="ReportView"
@@ -276,25 +282,34 @@
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="vm:ReportGroup">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="{Binding KindName}"
-                                           FontWeight="SemiBold"
-                                           Foreground="{ThemeResource TextPrimaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding KindName}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                                    <Button Content="全选本组" Click="GroupSelectAll_Click"
+                                            MinHeight="26" Padding="8,2"
+                                            FontSize="{ThemeResource FontSizeCaption}" />
+                                </StackPanel>
                                 <ItemsControl ItemsSource="{Binding Issues}"
                                               HorizontalContentAlignment="Stretch">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ReportIssueRow">
                                             <Grid Padding="0,2" ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="160" />
                                                     <ColumnDefinition Width="48" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Chapter}"
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                          IsEnabled="{Binding CanRepair}"
+                                                          VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Chapter}"
                                                            VerticalAlignment="Center"
                                                            FontSize="{ThemeResource FontSizeCaption}"
                                                            Foreground="{ThemeResource TextSecondaryBrush}"
                                                            TextTrimming="CharacterEllipsis" />
-                                                <Border Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                <Border Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                         Padding="6,1" CornerRadius="4"
                                                         Background="{ThemeResource CardSoftBrush}"
                                                         BorderBrush="{ThemeResource BorderBrush}"
@@ -303,7 +318,7 @@
                                                                FontSize="{ThemeResource FontSizeCaption}"
                                                                Foreground="{ThemeResource TextSecondaryBrush}" />
                                                 </Border>
-                                                <TextBlock Grid.Column="2" Text="{Binding Text}"
+                                                <TextBlock Grid.Column="3" Text="{Binding Text}"
                                                            VerticalAlignment="Center"
                                                            FontSize="{ThemeResource FontSizeCaption}"
                                                            Foreground="{ThemeResource TextPrimaryBrush}"

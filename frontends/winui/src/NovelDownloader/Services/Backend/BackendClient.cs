@@ -343,19 +343,68 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// review: 校验已下载的成品。paths 为 downloads/ 下的绝对路径 (同名多版本全部带上),
     /// mode = "local" (本地规则) | "deep" (多源交叉 + AI 审校)。进度经 arprog/arhit/ardone/arerr 回流。
     /// </summary>
-    public Task ReviewStartAsync(IReadOnlyList<string> paths, string mode, CancellationToken ct = default)
+    /// <summary>review v1.43: mode=local/cross(两项化), ai=是否启用 AI 审校定夺。</summary>
+    public Task ReviewStartAsync(IReadOnlyList<string> paths, string mode,
+        bool ai = false, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "review",
             ["paths"] = paths,
             ["mode"] = mode,
+            ["ai"] = ai,
         }), ct);
+
+    /// <summary>repair.apply: 报告勾选的问题真实写回 (替换文本/重抓补章)。</summary>
+    public Task RepairApplyAsync(string path,
+        IReadOnlyList<Dictionary<string, object?>> fixes, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "repair.apply",
+            ["path"] = path,
+            ["fixes"] = fixes,
+        }), ct);
+
+    /// <summary>site.list: 站点速度表 + 全局默认速度档。</summary>
+    public Task SiteListAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "site.list" }), ct);
+
+    /// <summary>site.set: 为单个域名设置速度档(可选)与并发上限(可选)。</summary>
+    public Task SiteSetAsync(string host, string? policy = null, int? workers = null,
+        CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "site.set",
+            ["host"] = host,
+            ["policy"] = policy,
+            ["workers"] = workers,
+        }), ct);
+
+    /// <summary>site.remove: 移除单域覆盖, 回落全局默认速度档。</summary>
+    public Task SiteRemoveAsync(string host, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "site.remove",
+            ["host"] = host,
+        }), ct);
+
+    /// <summary>bridge.start: 启动 AI 联动桥 (ack 带 port/token/pid/version)。</summary>
+    public Task BridgeStartAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "bridge.start" }), ct);
+
+    /// <summary>bridge.stop: 关闭联动桥并删除发现文件。</summary>
+    public Task BridgeStopAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "bridge.stop" }), ct);
+
+    /// <summary>bridge.status: 查询联动桥运行状态与连接信息。</summary>
+    public Task BridgeStatusAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "bridge.status" }), ct);
 
     /// <summary>ai.config 无参: 读取 AI 服务配置 (ack 带 provider/url/model/has_key, 密钥本体不下发)。</summary>
     public Task AiConfigGetAsync(CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "ai.config" }), ct);
 
-    /// <summary>ai.config save=true: 保存 AI 配置 (key 传空串 = 清除; allow_private 允许内网地址)。</summary>
+    /// <summary>ai.config save=true: 保存 AI 配置 (key 留空 = 保留已存密钥, 与密钥框
+    /// "留空则不修改"一致; allow_private 允许内网/本机端点)。</summary>
     public Task AiConfigSaveAsync(string provider, string url, string model, string key,
         bool allowPrivate = false, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>

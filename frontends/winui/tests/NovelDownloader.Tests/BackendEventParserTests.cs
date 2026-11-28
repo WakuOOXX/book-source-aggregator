@@ -469,15 +469,16 @@ public class BackendEventParserTests
     public void ParseAiConfigAck_ReadForms()
     {
         var get = BackendEventParser.ParseAiConfigAck(BackendEventParser.ParseEnvelope(
-            """{"type":"ack","cmd":"ai.config","provider":"DeepSeek","url":"https://api.deepseek.com","model":"deepseek-chat","has_key":true}""", out _)!);
+            """{"type":"ack","cmd":"ai.config","provider":"DeepSeek","url":"https://api.deepseek.com","model":"deepseek-chat","has_key":true,"allow_private":true}""", out _)!);
         Assert.NotNull(get);
-        Assert.Equal(("DeepSeek", "https://api.deepseek.com", "deepseek-chat", true, false, false),
-            (get!.Provider, get.Url, get.Model, get.HasKey, get.Saved, get.Tested));
+        Assert.Equal(("DeepSeek", "https://api.deepseek.com", "deepseek-chat", true, true, false, false),
+            (get!.Provider, get.Url, get.Model, get.HasKey, get.AllowPrivate, get.Saved, get.Tested));
 
         var saved = BackendEventParser.ParseAiConfigAck(BackendEventParser.ParseEnvelope(
             """{"type":"ack","cmd":"ai.config","saved":true}""", out _)!);
         Assert.NotNull(saved);
         Assert.True(saved!.Saved);
+        Assert.False(saved.AllowPrivate);      // 未带字段回默认 false
 
         var tested = BackendEventParser.ParseAiConfigAck(BackendEventParser.ParseEnvelope(
             """{"type":"ack","cmd":"ai.config","tested":true,"ok":false,"note":"401"}""", out _)!);

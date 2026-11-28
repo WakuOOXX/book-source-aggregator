@@ -185,17 +185,22 @@ def _throttle_hit(code, url, retry_after):
     return False
 
 
-def _send(s, method, url, *, headers, body, timeout, retry):
+def _send(s, method, url, *, headers, body, timeout, retry, stop=None):
     """限流感知的请求执行(fetch 路径): acquire → 请求 → 限流码冷却后重试。
 
     非限流失败(连接异常/普通 4xx 5xx)行为与旧实现完全一致(_raw_request 的
     退避重试 + curl→requests 兼容回退), 由调用方 raise_for_status 收口。
     返回最后一个 response(可能仍是限流状态, 至多重试 THROTTLE_RETRIES 次)。
+    stop 置位时放弃等待/重试并返回 None(任务取消时不必干等冷却, 调用方
+    须判 None 中止, 不能当成功响应用)。
     """
     attempts = throttle.THROTTLE_RETRIES + 1
     resp = None
     for attempt in range(attempts):
-        throttle.acquire(url)
+        if stop is not None and stop.is_set():
+            break
+        if not throttle.acquire(url, stop=stop):
+            break                       # 等待槽位/冷却时被取消
         try:
             resp = _raw_request(s, method, url, headers=headers, body=body,
                                 timeout=timeout, retry=retry)
@@ -219,10 +224,12 @@ def _send(s, method, url, *, headers, body, timeout, retry):
 
 def fetch(key: str, url: str, method: str = "GET", body=None,
           headers=None, timeout: float = 12.0, referer: str = "",
-          retry: int = 0, charset: str = "") -> tuple:
+          retry: int = 0, charset: str = "", stop=None) -> tuple:
     """返回 (final_url, text)。失败抛出异常由调用方决定是否吞掉。
 
     retry/charset 来自 URL option ,{"retry":N,"charset":"gbk"}(rules.parse_request)。
+    stop: 取消信号 —— 主要为打断限流冷却等待(冷却期可达分钟级, 不该让
+    "停止任务"干等); 置位后抛 RuntimeError("已取消")。
     """
     s = _session(key)
     hdrs = dict(headers or {})
@@ -231,7 +238,9 @@ def fetch(key: str, url: str, method: str = "GET", body=None,
     hdrs = _merge_cookie_header(s, hdrs, url)
     body_bytes = body.encode("utf-8") if isinstance(body, str) else body
     resp = _send(s, method, url, headers=hdrs or None, body=body_bytes,
-                 timeout=timeout, retry=retry)
+                 timeout=timeout, retry=retry, stop=stop)
+    if resp is None:
+        raise RuntimeError("已取消")
     resp.raise_for_status()
     raw = resp.content
     if charset:

@@ -108,6 +108,8 @@ public class MainViewModelTests
         vm.ApplyLine(HitLine("诡秘之主"));
         vm.ApplyLine(HitLine("宿命之环"));
 
+        Console.WriteLine($"TEST hits={vm.Hits.Count} hitCount={vm.HitCount} " +
+            $"curNull={vm.CurrentSession is null}");
         Assert.Equal(3, vm.Hits.Count);
         Assert.Equal(3, vm.HitCount);
         Assert.Equal(3, raised);
@@ -135,7 +137,7 @@ public class MainViewModelTests
         vm.BeginSearch("我的");
         Assert.True(vm.IsSearching);
         Assert.False(vm.IsIdle);
-        Assert.Equal("停止", vm.SearchButtonText);
+        Assert.Equal("搜索", vm.SearchButtonText);   // v1.43: 按钮恒「搜索」, 再点即新会话
 
         vm.ApplyLine(SprogLine("10/384 源 · 抓取中"));
         vm.ApplyLine(HitLine("我的1979"));
@@ -181,6 +183,7 @@ public class MainViewModelTests
         Assert.Empty(vm.Hits);
         Assert.Equal(0, vm.HitCount);
         Assert.True(vm.IsSearching);
+        Assert.True(vm.HasCurrentSession);
     }
 
     [Fact]
@@ -352,7 +355,7 @@ public class MainViewModelTests
         var vm = new MainViewModel();
 
         Assert.Equal("万里挑一", vm.DownloadMode);
-        Assert.Equal("自动", vm.ExportFormat);
+        Assert.Equal("TXT", vm.ExportFormat);
         Assert.Equal("", vm.OutDir);
 
         vm.ApplyHello(new BackendHello("1.31", Js: true, Sources: 1, Files: 1, Checked: 1,
@@ -386,7 +389,7 @@ public class MainViewModelTests
 
         Assert.True(vm.IsDownloading);
         Assert.Equal("万里挑一", vm.DownloadMode);
-        Assert.Equal("自动", vm.ExportFormat);
+        Assert.Equal("TXT", vm.ExportFormat);
         Assert.Contains("停止下载", vm.DownloadButtonText);
         Assert.Contains(vm.LogSnapshot(), l => l.Contains("[开始] 下载"));
     }
@@ -487,12 +490,16 @@ public class MainViewModelTests
     }
 
     [Fact]
-    public void DownloadErrorEvent_IsLogged()
+    public void DownloadErrorEvent_IsLoggedAndUnlocks()
     {
         var vm = new MainViewModel();
 
+        // dlerr 后没有 dldone/dlcancel —— 不解锁会永远卡在"下载中"。
+        vm.BeginDownload(1, "万里挑一", "自动");
+        Assert.True(vm.IsDownloading);
         vm.ApplyLine("""{"type":"event","kind":"dlerr","payload":"导出目录创建失败"}""");
 
+        Assert.False(vm.IsDownloading);
         Assert.Contains(vm.LogSnapshot(), l => l.Contains("导出目录创建失败"));
     }
 

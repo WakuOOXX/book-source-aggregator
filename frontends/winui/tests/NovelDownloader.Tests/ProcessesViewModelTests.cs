@@ -39,7 +39,7 @@ public class ProcessesViewModelTests
         Assert.Equal("校验", vm.Tasks[1].KindDisplay);
         Assert.All(vm.Tasks, t => Assert.Equal("queued", t.StatusRaw));
         Assert.All(vm.Tasks, t => Assert.Equal("排队中", t.StatusText));
-        Assert.Equal("共 2 个 · 进行中 2", vm.HeaderText);
+        Assert.Equal("共 2 个任务 · 进行中 2", vm.HeaderText);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class ProcessesViewModelTests
         Assert.Equal(2, vm.Tasks[0].Id);
         Assert.Equal("run", vm.Tasks[0].StatusRaw);
         Assert.Equal("deep", vm.Tasks[0].MetaMode);
-        Assert.Equal("交叉+AI", vm.Tasks[0].MetaDisplay);
+        Assert.Equal("深度", vm.Tasks[0].MetaDisplay);
         Assert.Equal("3/10", vm.Tasks[0].ProgressText);
         Assert.Equal(1, vm.RunningCount);
         Assert.True(vm.Tasks[1].IsFinished);
@@ -83,7 +83,7 @@ public class ProcessesViewModelTests
         vm.ApplyTaskEvent(new DownloadDoneEvent("batch", "epub", Array.Empty<DownloadOkItemDto>(), Array.Empty<DownloadFailItemDto>()) { TaskId = 1 });
         Assert.Equal("done", vm.Tasks[0].StatusRaw);
         Assert.Equal(0, vm.RunningCount);
-        Assert.True(vm.Tasks[0].ShowOpenSearch);
+        Assert.True(vm.Tasks[0].ShowOpenBook);
         Assert.False(vm.Tasks[0].ShowOpenReview);
     }
 
@@ -101,15 +101,18 @@ public class ProcessesViewModelTests
     }
 
     [Fact]
-    public void TaskEvent_DlerrOnlyRecordsNote_DoesNotFailRow()
+    public void TaskEvent_DlerrFailsRow()
     {
+        // dlerr = 下载线程异常终止, 后端(v1.42.1)随后把任务标 fail 且不发
+        // dldone 终结 → 前端同步置 fail, 行不至于卡"进行中"。
         var vm = new ProcessesViewModel();
         vm.ApplyTaskAck(1, "download", "书");
 
         vm.ApplyTaskEvent(new DownloadErrorEvent("导出目录创建失败") { TaskId = 1 });
 
-        Assert.Equal("queued", vm.Tasks[0].StatusRaw);
+        Assert.Equal("fail", vm.Tasks[0].StatusRaw);
         Assert.Equal("导出目录创建失败", vm.Tasks[0].Note);
+        Assert.True(vm.Tasks[0].ShowRemove);
     }
 
     // -------------------------------------------------------- 事件归行 (校验) --
@@ -134,7 +137,7 @@ public class ProcessesViewModelTests
         Assert.Equal("诡秘之主.review.json", vm.Tasks[0].ReportFileName);
         Assert.Equal("诡秘之主.review.json", reportedName);
         Assert.True(vm.Tasks[0].ShowOpenReview);
-        Assert.False(vm.Tasks[0].ShowOpenSearch);
+        Assert.False(vm.Tasks[0].ShowOpenBook);
     }
 
     [Fact]

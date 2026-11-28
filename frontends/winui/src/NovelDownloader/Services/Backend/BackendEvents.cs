@@ -39,10 +39,13 @@ namespace NovelDownloader.Services.Backend;
 /// <summary>
 /// 所有后端 core 事件的基类。Kind 为事件映射表里的 20 种之一。
 /// TaskId 为 v1.42 起的任务归属 (下载/审查事件由信封填入, 供「进程」页按 id 归行; 其余为 null)。
+/// Scope 为 v1.43 起的日志页来源分组 (log 事件由信封填入: search/verify/review/download/auth/bridge; 其余为 null)。
 /// </summary>
 public abstract record BackendEvent(string Kind)
 {
     public int? TaskId { get; init; }
+
+    public string? Scope { get; init; }
 }
 
 /// <summary>
@@ -243,6 +246,10 @@ public sealed class BackendEnvelope
 
     // v1.42: 事件信封带任务归属 (下载/审查事件携带, 其余为 null)。task ack 的 id 也走这里。
     [JsonPropertyName("task_id")] public int? TaskId { get; init; }
+
+    // v1.43: log 事件带来源分组 (search/verify/review/download/auth/bridge), 其余为 null。
+    [JsonPropertyName("scope")] public string? Scope { get; init; }
+
     [JsonPropertyName("cmd")] public string? Cmd { get; init; }
     [JsonPropertyName("message")] public string? Message { get; init; }
     [JsonPropertyName("running")] public string? Running { get; init; }
@@ -409,13 +416,16 @@ public sealed class DownloadsListResult
 
 // ---------------------- 校验审查 / 任务化 ack 数据 (v1.42) ----------------------
 
-/// <summary>arhit 单条问题 / 报告 issues 单项: engine/kind/ch/text/fix (字段名与 core.review 逐字同名)。</summary>
+/// <summary>arhit 单条问题 / 报告 issues 单项: engine/kind/ch/text/fix (字段名与 core.review 逐字同名)。
+/// v1.43 加 note (修复说明) 与 action (replace/refetch/manual 分类型动作)。</summary>
 public sealed record ReviewIssueDto(
     [property: JsonPropertyName("engine")] string Engine,
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("ch")] string Ch,
     [property: JsonPropertyName("text")] string Text,
-    [property: JsonPropertyName("fix")] string? Fix);
+    [property: JsonPropertyName("fix")] string? Fix = null,
+    [property: JsonPropertyName("note")] string? Note = null,
+    [property: JsonPropertyName("action")] string? Action = null);
 
 /// <summary>reports.get 的 report 本体 (downloads/reports/&lt;书名&gt;.review.json, server 原样回传)。</summary>
 public sealed record ReportDto(
@@ -463,6 +473,7 @@ public sealed class AiConfigResult
     public string Url { get; init; } = "";
     public string Model { get; init; } = "";
     public bool HasKey { get; init; }
+    public bool AllowPrivate { get; init; }
     public bool Saved { get; init; }
     public bool Tested { get; init; }
     public bool Ok { get; init; }
@@ -518,8 +529,12 @@ public static class BackendEventParser
         try
         {
             var ev = ParseEvent(env.Kind!, env.Payload);
-            // task_id 在信封上, 事件本体经 with 补上 (供进程页按 id 归行)。
-            return env.TaskId is int tid ? ev with { TaskId = tid } : ev;
+            // task_id / scope 在信封上, 事件本体经 with 补上
+            // (供进程页按 id 归行 / 日志页按来源筛选)。
+            var withMeta = env.TaskId is int tid ? ev with { TaskId = tid } : ev;
+            return string.IsNullOrEmpty(env.Scope)
+                ? withMeta
+                : withMeta with { Scope = env.Scope };
         }
         catch (Exception ex)
         {
@@ -947,6 +962,7 @@ public static class BackendEventParser
             Url = env.Url ?? ExtraString(env, "url") ?? "",
             Model = ExtraString(env, "model") ?? "",
             HasKey = ExtraBool(env, "has_key"),
+            AllowPrivate = ExtraBool(env, "allow_private"),
             Saved = ExtraBool(env, "saved"),
             Tested = ExtraBool(env, "tested"),
             Ok = ExtraBool(env, "ok"),

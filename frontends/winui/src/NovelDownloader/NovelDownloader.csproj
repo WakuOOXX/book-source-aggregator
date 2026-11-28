@@ -18,9 +18,9 @@
     <LangVersion>latest</LangVersion>
 
     <!-- 版本号与 server.py 的 VERSION 同步 (需求 12): 改版本必须两处一起改。 -->
-    <Version>1.42.0</Version>
-    <AssemblyVersion>1.42.0</AssemblyVersion>
-    <FileVersion>1.42.0</FileVersion>
+    <Version>1.43.1</Version>
+    <AssemblyVersion>1.43.0</AssemblyVersion>
+    <FileVersion>1.43.0</FileVersion>
 
     <!-- 非打包 / 自包含 Windows App SDK 运行时 -->
     <WindowsPackageType>None</WindowsPackageType>
