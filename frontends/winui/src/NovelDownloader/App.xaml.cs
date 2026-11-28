@@ -44,6 +44,12 @@ public partial class App : Application
     /// <summary>进程页 VM (ProcessesPage 直接取用; tasks.*/policy.set ack + 带 task_id 事件路由目标)。</summary>
     public static ProcessesViewModel? ProcessesVM { get; private set; }
 
+    /// <summary>日志页 VM (v1.43): 全量运行日志按来源分组。</summary>
+    public static LogViewModel? LogVM { get; private set; }
+
+    /// <summary>AI 联动页 VM (v1.43): 本机回环桥开关与连接信息。</summary>
+    public static BridgeViewModel? BridgeVM { get; private set; }
+
     /// <summary>本地设置存储 (主题 / 首启引导, %LOCALAPPDATA%\NovelDownloader\settings.json)。</summary>
     public static Services.SettingsStore? Settings { get; private set; }
 
@@ -95,6 +101,14 @@ public partial class App : Application
         // 进程页 VM: tasks.*/policy.set ack + 带 task_id 事件 (按 id 归行)。
         ProcessesVM = new ProcessesViewModel();
         Router.Attach(ProcessesVM);
+
+        // 日志页 VM (v1.43): 全量 log 事件按 scope 分组; 详细程度持久化。
+        LogVM = new LogViewModel(Settings);
+        Router.Attach(LogVM);
+
+        // AI 联动页 VM (v1.43): bridge.* ack + scope=bridge 调用记录。
+        BridgeVM = new BridgeViewModel();
+        Router.Attach(BridgeVM);
 
         Router.HelloReceived += OnHelloReceived;
 

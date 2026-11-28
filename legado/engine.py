@@ -569,7 +569,7 @@ def fetch_toc(source, book_url, on_progress=None, stop=None, timeout=None, deadl
     return chapters
 
 
-def _fetch_chapter(source, url, base, headers):
+def _fetch_chapter(source, url, base, headers, stop=None):
     req = rules.parse_request(url, {})
     hd = dict(headers or {})
     if req.get("headers"):
@@ -577,7 +577,7 @@ def _fetch_chapter(source, url, base, headers):
     page_url, text = fetch(source.get("bookSourceName", "?"), req["url"], req["method"],
                            req.get("body", ""), hd, _clamp_timeout(source),
                            retry=req.get("retry") or 0,
-                           charset=req.get("charset") or "")
+                           charset=req.get("charset") or "", stop=stop)
     dom = rules.parse_dom(text)
     rules.set_page_context(base_url=page_url, page_text=text,
                            src_key=source.get("bookSourceName", "?"))
@@ -620,7 +620,7 @@ def _fetch_chapter(source, url, base, headers):
             break
         seen_pages.add(nurl)
         cur_page, text = fetch(source.get("bookSourceName", "?"), nurl, "GET",
-                               "", hd, _clamp_timeout(source))
+                               "", hd, _clamp_timeout(source), stop=stop)
         cur_dom = rules.parse_dom(text)
         rules.set_page_context(base_url=cur_page, page_text=text)
     body = "\n".join(p for p in parts if p)
@@ -665,14 +665,14 @@ def load_book(hit, on_progress=None, stop=None, workers=8, toc=None, gate=None):
             if stop.is_set():
                 break
             try:
-                body = _fetch_chapter(source, cu, base, headers)
+                body = _fetch_chapter(source, cu, base, headers, stop=stop)
                 if not body.strip():
                     raise RuntimeError("正文为空")
                 return i, nm, body, None
             except Exception as e:
                 err = str(e)
                 if attempt < CHAPTER_RETRIES - 1:
-                    time.sleep(CHAPTER_RETRY_DELAY)
+                    stop.wait(CHAPTER_RETRY_DELAY)   # 可被取消打断
         return i, nm, "", err
 
     done = 0

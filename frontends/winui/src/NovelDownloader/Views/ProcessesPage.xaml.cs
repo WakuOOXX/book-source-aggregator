@@ -34,6 +34,10 @@ public sealed partial class ProcessesPage : Page
         // policy.set ack / config.get 的 download_policy 回填后, 同步下拉选中项
         // (SelectionChanged 里值相同会早退, 不会回环)。
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+
+        // v1.43: 行内编辑提交 → site.set; 站点表变更 → 整表重拉。
+        ViewModel.SiteEdited += OnSiteEdited;
+        ViewModel.SiteChanged += OnSiteChanged;
     }
 
     private BackendClient? Backend => App.Backend;
@@ -44,6 +48,7 @@ public sealed partial class ProcessesPage : Page
 
         _ = RefreshAsync();
         _ = SendConfigGetAsync();
+        _ = SendSiteListAsync();
 
         // 1 秒心跳: 刷新冷却倒计时 (VM.Tick), 页面离开即停。
         var dispatcher = DispatcherQueue.GetForCurrentThread();
@@ -64,6 +69,76 @@ public sealed partial class ProcessesPage : Page
         }
 
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+    }
+
+    // --------------------------------------------------- 站点速度表 (v1.43) --
+
+    private async void OnSiteEdited((string Host, string Policy, int? Workers) edit)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.SiteSetAsync(edit.Host, edit.Policy, edit.Workers);
+        // ack → EventRouter OnSiteChanged → 重拉 site.list。
+    }
+
+    private void OnSiteChanged()
+    {
+        _ = SendSiteListAsync();
+    }
+
+    private async void AddSite_Click(object sender, RoutedEventArgs e)
+    {
+        // 域名输入: 用 ContentDialog 内嵌 TextBox (正式版与演示一致)。
+        var input = new TextBox { PlaceholderText = "example.com" };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "添加站点",
+            Content = input,
+            PrimaryButtonText = "添加",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        var result = await dialog.ShowAsync();
+        var host = (input.Text ?? "").Trim().ToLowerInvariant();
+        if (result != ContentDialogResult.Primary || host.Length == 0)
+        {
+            return;
+        }
+
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.SiteSetAsync(host, policy: "auto", workers: 10);
+    }
+
+    private async void RemoveSite_Click(object sender, RoutedEventArgs e)
+    {
+        var host = (sender as FrameworkElement)?.DataContext as SiteRow;
+        if (host is null || Backend is not { } backend || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.SiteRemoveAsync(host.Host);
+    }
+
+    private async System.Threading.Tasks.Task SendSiteListAsync()
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+
+        await backend.SiteListAsync();
     }
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -191,6 +266,10 @@ public sealed partial class ProcessesPage : Page
         var keyword = row.TitleDisplay.Split(" 等 ", 2)[0];
         (App.Window as MainWindow)?.NavigateToSearchWithKeyword(keyword);
     }
+
+    /// <summary>查看书籍: 下载完成后跳转下载页 (v1.43, 消除"返回搜索"歧义)。</summary>
+    private void OpenBook_Click(object sender, RoutedEventArgs e)
+        => (App.Window as MainWindow)?.NavigateToTag("downloads");
 
     /// <summary>返回校验: 带 ardone 记下的报告文件名进校验页并拉报告。</summary>
     private void OpenReview_Click(object sender, RoutedEventArgs e)

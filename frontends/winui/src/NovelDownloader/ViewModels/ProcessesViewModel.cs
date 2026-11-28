@@ -29,6 +29,35 @@ public sealed class ProcessesViewModel : ObservableObject
 
     public ObservableCollection<TaskRow> Tasks { get; } = new();
 
+    /// <summary>站点速度表 (v1.43): 域名 / 速度档 / 并发上限, site.list 整表重建。</summary>
+    public ObservableCollection<SiteRow> Sites { get; } = new();
+
+    /// <summary>行内编辑提交 (页面订阅后发 site.set)。</summary>
+    public event Action<(string Host, string Policy, int? Workers)>? SiteEdited;
+
+    /// <summary>site.list ack: 整表重建 + 全局默认档回填。</summary>
+    public void ApplySiteList(
+        IReadOnlyList<(string Host, string Policy, int? Workers)> sites,
+        string? defaultPolicy)
+    {
+        Sites.Clear();
+        foreach (var (host, policy, workers) in sites)
+        {
+            var row = new SiteRow(host, SiteRow.WireToText(policy), workers);
+            row.OnChanged = () =>
+            {
+                int? w = int.TryParse(row.WorkersText, out var v) && v > 0 ? v : null;
+                SiteEdited?.Invoke((row.Host, row.PolicyWire, w));
+            };
+            Sites.Add(row);
+        }
+
+        if (!string.IsNullOrEmpty(defaultPolicy))
+        {
+            ApplyPolicy(defaultPolicy);
+        }
+    }
+
     private string _policy = "auto";
     private string _status = "就绪";
 
@@ -54,7 +83,7 @@ public sealed class ProcessesViewModel : ObservableObject
     public int RunningCount => Tasks.Count(t => !t.IsFinished);
 
     /// <summary>顶部统计徽标: 「共 N 个 · 进行中 M」。</summary>
-    public string HeaderText => $"共 {TotalCount} 个 · 进行中 {RunningCount}";
+    public string HeaderText => $"共 {TotalCount} 个任务 · 进行中 {RunningCount}";
 
     /// <summary>限流策略 (auto/gentle/std/aggr; 来源 config.get 的 download_policy / policy.set ack)。</summary>
     public string Policy
@@ -219,6 +248,9 @@ public sealed class ProcessesViewModel : ObservableObject
                 break;
 
             case DownloadErrorEvent err:
+                // dlerr = 下载线程异常终止(v1.42.1 起后端随后把任务标 fail,
+                // 事件流无 dldone 终结) → 这里同步置 fail, 行不至于卡"进行中"。
+                row.UpdateStatus("fail");
                 row.Note = err.Message;
                 break;
 
@@ -250,6 +282,82 @@ public sealed class ProcessesViewModel : ObservableObject
                 row.UpdateStatus("fail");
                 row.Note = arerr.Message;
                 break;
+
+            // ---- v1.43: 搜索/书源校验/登录头批量任务链路 ----
+            case SearchProgressEvent sp:
+                if (row.StatusRaw == "queued")
+                {
+                    row.UpdateStatus("run");
+                }
+
+                row.Note = sp.Text;
+                break;
+
+            case HitEvent hit:
+                if (row.Total > 0)
+                {
+                    row.Done = Math.Min(row.Done + 1, row.Total);
+                }
+
+                row.Note = $"{hit.Hit.Name} ({hit.Hit.SourceName})";
+                break;
+
+            case SearchResultEvent sres:
+                row.UpdateStatus("done");
+                row.Done = row.Total;
+                row.Note = $"命中 {sres.HitCount} 本";
+                break;
+
+            case VerifyFileEvent vfile:
+                if (row.StatusRaw == "queued")
+                {
+                    row.UpdateStatus("run");
+                }
+
+                row.Done = vfile.FileIndex;
+                row.Total = Math.Max(row.Total, vfile.FileCount);
+                row.Note = vfile.FileName;
+                break;
+
+            case VerifyProgressEvent vprog:
+                if (row.StatusRaw == "queued")
+                {
+                    row.UpdateStatus("run");
+                }
+
+                row.Done = vprog.FileIndex;
+                row.Total = Math.Max(row.Total, vprog.FileCount);
+                row.Note = $"{vprog.FileName} · {vprog.OkCount} 有效 / {vprog.BadCount} 失效";
+                break;
+
+            case VerifyFileDoneEvent vfd:
+                row.Note = $"{vfd.FileName} · 有效 {vfd.OkCount} / 失效 {vfd.BadCount}";
+                break;
+
+            case VerifyDeepEvent vdeep:
+                row.Note = $"{vdeep.FileName} · {vdeep.Phase} ({vdeep.Done}/{vdeep.Total})";
+                break;
+
+            case VerifyDoneEvent vdone:
+                row.UpdateStatus(vdone.Aborted ? "cancel" : "done");
+                row.Done = row.Total;
+                row.Note = $"校验完成 · 有效 {vdone.TotalOk} / 失效 {vdone.TotalBad}";
+                break;
+
+            case ParaProgressEvent pp:
+                if (row.StatusRaw == "queued")
+                {
+                    row.UpdateStatus("run");
+                }
+
+                row.Done = Math.Min(pp.Done, Math.Max(row.Total, pp.Total));
+                row.Total = Math.Max(row.Total, pp.Total);
+                break;
+
+            case AutoDoneEvent:
+                row.UpdateStatus("done");
+                row.Done = row.Total;
+                break;
         }
 
         RefreshCounts();
@@ -257,6 +365,16 @@ public sealed class ProcessesViewModel : ObservableObject
 
     /// <summary>单本校验完成 (报告文件名) 通知 — 校验页订阅, 主动拉 reports.get。</summary>
     public event Action<string, string?>? ReportReadyArrived;
+
+    /// <summary>站点速度表变更通知 (site.set/site.remove ack) → 页面整表重拉。</summary>
+    public event Action? SiteChanged;
+
+    public void OnSiteChanged() => SiteChanged?.Invoke();
+
+    public void OnBridgeError(string cmd, string message)
+    {
+        Status = $"[失败] {message}";
+    }
 
     // ------------------------------------------------------------- 定时器 --
 
@@ -328,6 +446,11 @@ public sealed class ProcessesViewModel : ObservableObject
     private static string GuessKind(BackendEvent ev) => ev switch
     {
         ReviewProgressEvent or ReviewDoneEvent or ReviewErrorEvent or ReviewHitEvent => "review",
+        SearchProgressEvent or HitEvent or SearchResultEvent => "search",
+        VerifyFileEvent or VerifyProgressEvent or VerifyFileDoneEvent
+            or VerifyDeepEvent or VerifyDoneEvent => "verify",
+        ParaProgressEvent or LoginStageEvent or LoginProgressEvent
+            or AutoDoneEvent => "auth",
         _ => "download",
     };
 
@@ -389,11 +512,25 @@ public sealed class TaskRow : ObservableObject
         }
     }
 
-    /// <summary>类型显示: 下载 / 校验。</summary>
-    public string KindDisplay => _kindRaw == "review" ? "校验" : "下载";
+    /// <summary>类型显示: 搜索 / 下载 / 书源校验 / 校验 / 登录头 (v1.43 扩展)。</summary>
+    public string KindDisplay => _kindRaw switch
+    {
+        "search" => "搜索",
+        "verify" => "书源校验",
+        "review" => "校验",
+        "auth" => "登录头",
+        _ => "下载",
+    };
 
-    /// <summary>类型图标 glyph (E896=下载, E73E=校验勾选, 与导航一致)。</summary>
-    public string KindGlyph => _kindRaw == "review" ? "\uE73E" : "\uE896";
+    /// <summary>类型图标 glyph (与侧边栏导航一致: E721=搜索 E8F1=书源 E896=下载 E73E=校验 E72E=登录头)。</summary>
+    public string KindGlyph => _kindRaw switch
+    {
+        "search" => "\uE721",
+        "verify" => "\uE8F1",
+        "review" => "\uE73E",
+        "auth" => "\uE72E",
+        _ => "\uE896",
+    };
 
     public string Title
     {
@@ -415,7 +552,13 @@ public sealed class TaskRow : ObservableObject
     public string MetaMode
     {
         get => _metaMode;
-        set => SetProperty(ref _metaMode, value);
+        set
+        {
+            if (SetProperty(ref _metaMode, value))
+            {
+                OnPropertyChanged(nameof(MetaDisplay));
+            }
+        }
     }
 
     public string MetaDisplay => _metaMode switch
@@ -424,7 +567,8 @@ public sealed class TaskRow : ObservableObject
         "batch" => "批量",
         "merge" => "批量",
         "local" => "本地规则",
-        "deep" => "交叉+AI",
+        "cross" => "多源交叉",
+        "deep" => "深度",
         "" => "—",
         _ => _metaMode,
     };
@@ -564,7 +708,14 @@ public sealed class TaskRow : ObservableObject
     public bool ShowResume => _statusRaw == "pause";
     public bool ShowStop => _statusRaw is "run" or "pause" or "queued";
     public bool ShowRemove => IsFinished;
-    public bool ShowOpenSearch => _statusRaw == "done" && _kindRaw != "review";
+
+    /// <summary>v1.43: 搜索任务(进行中/已完成)一键返回当时的搜索界面。</summary>
+    public bool ShowBackSearch
+        => _kindRaw == "search" && _statusRaw is "run" or "done";
+
+    /// <summary>下载完成 → 查看书籍 (跳下载页, v1.43 消除"返回搜索"歧义)。</summary>
+    public bool ShowOpenBook => _statusRaw == "done" && _kindRaw == "download";
+
     public bool ShowOpenReview => _statusRaw == "done" && _kindRaw == "review";
 
     /// <summary>冷却边界 (开始/结束) 刷新显示: 状态徽标与「暂停」按钮显隐都依赖 IsCooling。</summary>
@@ -582,8 +733,85 @@ public sealed class TaskRow : ObservableObject
         OnPropertyChanged(nameof(ShowResume));
         OnPropertyChanged(nameof(ShowStop));
         OnPropertyChanged(nameof(ShowRemove));
-        OnPropertyChanged(nameof(ShowOpenSearch));
+        OnPropertyChanged(nameof(ShowBackSearch));
+        OnPropertyChanged(nameof(ShowOpenBook));
         OnPropertyChanged(nameof(ShowOpenReview));
         OnPropertyChanged(nameof(IsFinished));
     }
+}
+
+/// <summary>
+/// 站点速度表一行 (v1.43): 域名 / 速度档(覆盖全局默认) / 并发上限。
+/// Policy 与 WorkersText 由页面双向绑定, site.set 由页面在编辑提交时发起。
+/// </summary>
+public sealed class SiteRow : ObservableObject
+{
+    /// <summary>速度档候选 (与全局默认档同一组语义); 实例属性供行模板绑定。</summary>
+    public static readonly IReadOnlyList<string> PolicyList = new[]
+    {
+        "自动 · 先快后慢", "温和 · 3.5 秒/请求", "标准 · 1.5 秒/请求", "激进 · 0.5 秒/请求",
+    };
+
+    public IReadOnlyList<string> PolicyOptions => PolicyList;
+
+    public SiteRow(string host, string policy, int? workers)
+    {
+        _policyText = WireToText(policy);
+        _workersText = workers is > 0 ? workers.Value.ToString() : "";
+    }
+
+    public string Host { get; }
+
+    private string _policyText;
+    private string _workersText;
+
+    public string PolicyText
+    {
+        get => _policyText;
+        set
+        {
+            if (SetProperty(ref _policyText, value))
+            {
+                RaiseChanged();
+            }
+        }
+    }
+
+    public string WorkersText
+    {
+        get => _workersText;
+        set
+        {
+            if (SetProperty(ref _workersText, value))
+            {
+                RaiseChanged();
+            }
+        }
+    }
+
+    /// <summary>行内任一字段变更回调 (ApplySiteList 装配, 页面据此发 site.set)。</summary>
+    public Action? OnChanged { get; set; }
+
+    private void RaiseChanged() => OnChanged?.Invoke();
+
+    public string PolicyWire
+    {
+        get
+        {
+            if (_policyText.StartsWith("自动")) return "auto";
+            if (_policyText.StartsWith("温和")) return "gentle";
+            if (_policyText.StartsWith("标准")) return "std";
+            if (_policyText.StartsWith("激进")) return "aggr";
+            return "auto";
+        }
+    }
+
+    public static string WireToText(string wire) => wire switch
+    {
+        "auto" => "自动 · 先快后慢",
+        "gentle" => "温和 · 3.5 秒/请求",
+        "std" => "标准 · 1.5 秒/请求",
+        "aggr" => "激进 · 0.5 秒/请求",
+        _ => "自动 · 先快后慢",
+    };
 }

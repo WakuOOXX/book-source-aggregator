@@ -110,7 +110,8 @@ public sealed partial class ReviewPage : Page
         ViewModel.Model = ModelBox.Text.Trim();
         ViewModel.AiStatus = "正在测试连接…";
         await backend.AiConfigTestAsync(
-            ViewModel.Provider, ViewModel.Url, ViewModel.Model, KeyBox.Password);
+            ViewModel.Provider, ViewModel.Url, ViewModel.Model, KeyBox.Password,
+            ViewModel.AllowPrivate);
         // 结果经 ai.config ack (tested=true) 回流 → VM.AiStatus。
     }
 
@@ -134,8 +135,9 @@ public sealed partial class ReviewPage : Page
         ViewModel.KeyInput = KeyBox.Password;
         ViewModel.AiStatus = "正在保存…";
         await backend.AiConfigSaveAsync(
-            ViewModel.Provider, ViewModel.Url, ViewModel.Model, KeyBox.Password);
-        // ack (saved=true) → VM 折叠整卡为摘要。
+            ViewModel.Provider, ViewModel.Url, ViewModel.Model, KeyBox.Password,
+            ViewModel.AllowPrivate);
+        // ack (saved=true) → VM 折叠整卡为摘要。密钥留空 = 保留已存密钥(后端口径)。
     }
 
     // ------------------------------------------------------------ 校验对象 --
@@ -229,6 +231,57 @@ public sealed partial class ReviewPage : Page
                 ModelBox.Text = ViewModel.Model;
                 break;
         }
+    }
+
+    // --------------------------------------------------- 分类型修复 (v1.43) --
+
+    /// <summary>组内全选 (manual 项 IsEnabled=False 不受影响)。</summary>
+    private void GroupSelectAll_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ReportGroup group)
+        {
+            return;
+        }
+
+        foreach (var row in group.Issues.Where(r => r.CanRepair && !r.IsDone))
+        {
+            row.Selected = true;
+        }
+    }
+
+    /// <summary>应用修复: 勾选项发 repair.apply (后端替换/补章后重新导出覆盖)。</summary>
+    private async void ApplyRepair_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "[失败] 后端未运行, 无法应用修复。";
+            return;
+        }
+
+        var fixes = new List<Dictionary<string, object?>>();
+        foreach (var g in ViewModel.ReportGroups)
+        {
+            foreach (var row in g.Issues.Where(r => r.Selected && !r.IsDone))
+            {
+                fixes.Add(new Dictionary<string, object?>
+                {
+                    ["kind"] = g.KindWire,
+                    ["ch"] = row.Chapter,
+                    ["action"] = row.Action,
+                });
+            }
+        }
+
+        if (fixes.Count == 0)
+        {
+            ViewModel.Status = "请先勾选要修复的问题 (人工定夺项不自动修改)。";
+            return;
+        }
+
+        var report = ViewModel.PendingReportName ?? ViewModel.ReportTitle;
+        await backend.RepairApplyAsync(report, fixes);
+        ViewModel.Status = $"已提交 {fixes.Count} 项修复, 结果见日志页。";
     }
 
     private void ApplyReportRowLayout()

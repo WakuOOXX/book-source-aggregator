@@ -18,12 +18,12 @@
 
         <!-- 页头 -->
         <StackPanel Grid.Row="0">
-            <TextBlock Text="日志与设置"
+            <TextBlock Text="设置"
                        FontFamily="{ThemeResource DisplayFontFamily}"
                        FontSize="{ThemeResource FontSizeTitleLarge}"
                        FontWeight="SemiBold"
                        Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="外观、数据与关于信息。"
+            <TextBlock Text="外观、日志、导出、数据及关于。"
                        TextWrapping="Wrap"
                        Foreground="{ThemeResource TextSecondaryBrush}" />
         </StackPanel>
@@ -76,6 +76,80 @@
                                              Tag="Dark"
                                              AutomationProperties.Name="深色主题"
                                              Checked="ThemeRadio_Checked" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
+                                <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 日志: 详细程度三选 (v1.43) ============ -->
+                <Border Background="{ThemeResource CardBrush}"
+                        BorderBrush="{ThemeResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{ThemeResource CardCornerRadius}"
+                        Padding="{ThemeResource CardPadding}">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE9D9;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                            <TextBlock Text="日志"
+                                       VerticalAlignment="Center"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                        </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="详细程度 (影响「日志」页输出密度)"
+                                       FontSize="{ThemeResource FontSizeCaption}"
+                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Spacing="24">
+                                <RadioButton x:Name="LogLevelBrief" Content="简洁"
+                                             GroupName="LogLevelGroup" Tag="brief"
+                                             AutomationProperties.Name="简洁日志"
+                                             Checked="LogLevel_Checked" />
+                                <RadioButton x:Name="LogLevelStd" Content="标准"
+                                             GroupName="LogLevelGroup" Tag="std" IsChecked="True"
+                                             AutomationProperties.Name="标准日志"
+                                             Checked="LogLevel_Checked" />
+                                <RadioButton x:Name="LogLevelDetail" Content="详细（毫秒时间戳）"
+                                             GroupName="LogLevelGroup" Tag="detail"
+                                             AutomationProperties.Name="详细日志"
+                                             Checked="LogLevel_Checked" />
+                            </StackPanel>
+                            <TextBlock Text="简洁：仅记录开始、完成、失败；详细：记录全部日志并附加毫秒级时间戳。"
+                                       FontSize="{ThemeResource FontSizeCaption}"
+                                       Foreground="{ThemeResource TextTertiaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 导出: 默认格式 (v1.43) ============ -->
+                <Border Background="{ThemeResource CardBrush}"
+                        BorderBrush="{ThemeResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{ThemeResource CardCornerRadius}"
+                        Padding="{ThemeResource CardPadding}">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE898;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                            <TextBlock Text="导出"
+                                       VerticalAlignment="Center"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                        </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="默认导出格式 (「自动」已按反馈移除)"
+                                       FontSize="{ThemeResource FontSizeCaption}"
+                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Spacing="24">
+                                <RadioButton x:Name="ExportTxtRadio" Content="TXT"
+                                             GroupName="ExportFmtGroup" Tag="txt" IsChecked="True"
+                                             AutomationProperties.Name="默认导出 TXT"
+                                             Checked="ExportFmt_Checked" />
+                                <RadioButton x:Name="ExportEpubRadio" Content="EPUB"
+                                             GroupName="ExportFmtGroup" Tag="epub"
+                                             AutomationProperties.Name="默认导出 EPUB"
+                                             Checked="ExportFmt_Checked" />
                             </StackPanel>
                         </StackPanel>
                     </StackPanel>
@@ -228,7 +302,7 @@
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <FontIcon Glyph="&#xE9D5;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="并发档位"
+                            <TextBlock Text="并发默认档"
                                        VerticalAlignment="Center"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextPrimaryBrush}" />

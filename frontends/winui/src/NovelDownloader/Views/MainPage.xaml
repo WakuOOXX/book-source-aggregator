@@ -63,10 +63,16 @@
             <Button x:Name="SearchButton"
                     Grid.Column="2"
                     Style="{StaticResource AccentButtonStyle}"
-                    Content="{Binding SearchButtonText}"
+                    Content="搜索"
                     MinWidth="96"
                     AutomationProperties.Name="开始搜索"
                     Click="SearchButton_Click" />
+            <Button x:Name="StopCurrentButton"
+                    Grid.Column="3"
+                    Content="停止本次搜索"
+                    IsEnabled="{Binding HasCurrentSearch}"
+                    Click="StopCurrent_Click"
+                    AutomationProperties.Name="停止本次搜索" />
         </Grid>
 
         <!-- ==================== 搜索选项行: 只放三个 CheckBox (结果选择工具并到下一行的计数行) ==================== -->
@@ -84,8 +90,18 @@
         </StackPanel>
 
         <!-- ==================== 计数行 + 结果选择工具 ==================== -->
+        <!-- ==================== 计数行 + 结果选择工具 ==================== -->
         <Grid Grid.Row="3" Margin="0,0,0,8">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <!-- v1.43 多会话: 当前视图对应的搜索会话徽标 (进程页可一键返回) -->
+                <Border x:Name="SessionBadgeBorder"
+                        Background="{ThemeResource AccentLightBrush}"
+                        CornerRadius="10"
+                        Padding="10,3">
+                    <TextBlock Text="{Binding SessionBadge}"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource AccentTextBrush}" />
+                </Border>
                 <Border Background="{ThemeResource AccentLightBrush}"
                         CornerRadius="10"
                         Padding="10,3">
@@ -261,13 +277,11 @@
                      绑定, 让 VM 上的 ExportFormat / DownloadMode 收到的是字符串而非 ComboBoxItem 对象。 -->
                 <ComboBox x:Name="FormatCombo"
                           MinWidth="120"
-                          ToolTipService.ToolTip="自动: 先按 EPUB 导出, 书源不支持时改存 TXT。"
                           AutomationProperties.Name="导出格式"
                           SelectedValuePath="Content"
                           SelectedValue="{Binding ExportFormat, Mode=TwoWay}">
-                    <ComboBoxItem Content="自动" />
-                    <ComboBoxItem Content="EPUB" />
                     <ComboBoxItem Content="TXT" />
+                    <ComboBoxItem Content="EPUB" />
                 </ComboBox>
                 <ComboBox x:Name="CombineCombo"
                           MinWidth="140"

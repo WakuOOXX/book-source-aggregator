@@ -267,8 +267,11 @@ def cmd_download(args):
     box = []
 
     def go_dl(stop):
-        download_run(sel, str(out), mode, args.fmt, emit=report, stop=stop)
-        box.append(1)
+        try:
+            download_run(sel, str(out), mode, args.fmt, emit=report, stop=stop)
+            box.append(1)
+        except Exception:
+            pass    # log/dlerr 事件已上报; 接壳免线程默认堆栈, box 空 → 退出码 1
 
     run_with_cancel(go_dl)
     return 0 if box else 1

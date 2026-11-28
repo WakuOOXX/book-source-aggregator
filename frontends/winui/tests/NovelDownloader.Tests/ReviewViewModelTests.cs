@@ -40,7 +40,7 @@ public class ReviewViewModelTests
         Assert.False(vm.IsDeep);
         Assert.Contains("水印", vm.ModeDescription);
 
-        vm.Mode = "deep";
+        vm.Mode = "cross";
         Assert.True(vm.IsDeep);
         Assert.Contains("交叉", vm.ModeDescription);
         Assert.Contains("AI", vm.ModeDescription);
@@ -50,10 +50,10 @@ public class ReviewViewModelTests
     public void Mode_UnknownValueFallsToLocal_AndPersists()
     {
         var dir = TempDir();
-        var vm = new ReviewViewModel(new SettingsStore(dir)) { Mode = "deep" };
+        var vm = new ReviewViewModel(new SettingsStore(dir)) { Mode = "cross" };
 
         var reloaded = new ReviewViewModel(new SettingsStore(dir));
-        Assert.Equal("deep", reloaded.Mode);
+        Assert.Equal("cross", reloaded.Mode);
 
         reloaded.Mode = "bogus";
         Assert.Equal("local", reloaded.Mode);
@@ -87,7 +87,7 @@ public class ReviewViewModelTests
         vm.ApplyAiConfig(new AiConfigResult
         {
             Provider = "DeepSeek", Url = "https://api.deepseek.com",
-            Model = "deepseek-chat", HasKey = true,
+            Model = "deepseek-chat", HasKey = true, AllowPrivate = true,
         });
 
         Assert.True(vm.AiConfigured);
@@ -95,6 +95,7 @@ public class ReviewViewModelTests
         Assert.Equal("已配置 DeepSeek · deepseek-chat", vm.AiSummaryText);
         Assert.Equal("已保存，留空则不修改", vm.KeyPlaceholder);
         Assert.True(vm.HasKey);
+        Assert.True(vm.AllowPrivate);          // 内网端点开关随配置回填
     }
 
     [Fact]
@@ -224,7 +225,7 @@ public class ReviewViewModelTests
         var vm = new ReviewViewModel();
 
         vm.ApplyReport(new ReportDto(
-            "诡秘之主", "deep", "2026-10-26 10:00:00",
+            "诡秘之主", "cross", "2026-10-26 10:00:00",
             new[] { "诡秘之主_源A.epub", "诡秘之主_源B.epub" },
             new Dictionary<string, int> { ["local"] = 2, ["ai"] = 1, ["cross"] = 1 },
             new[]
@@ -264,6 +265,25 @@ public class ReviewViewModelTests
         Assert.False(vm.HasReport);
         Assert.Empty(vm.ReportGroups);
         Assert.Contains("没有发现问题", vm.Status);
+    }
+
+    [Fact]
+    public void ApplyReport_EmptyAndShortKinds_MergeIntoOneGroup()
+    {
+        // "empty"/"short" 两个 kind 同叫"短章空壳" → 报告里合成一组, 不重复。
+        var vm = new ReviewViewModel();
+
+        vm.ApplyReport(new ReportDto("乙", "local", "t", Array.Empty<string>(),
+            new Dictionary<string, int> { ["local"] = 2 },
+            new[]
+            {
+                new ReviewIssueDto("local", "empty", "第3章", "正文仅 120 字", null),
+                new ReviewIssueDto("local", "short", "第9章", "正文仅 260 字", null),
+            }));
+
+        var g = Assert.Single(vm.ReportGroups);
+        Assert.Equal("短章空壳", g.KindName);
+        Assert.Equal(2, g.Issues.Count);
     }
 
     [Fact]

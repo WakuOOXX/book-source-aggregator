@@ -52,13 +52,6 @@ public sealed partial class MainWindow : Window
         SelectNavItem("search");
         NavigateTo("search");
 
-        // 全局日志面板: 绑定到 MainVM.LogBuffer, 自动滚到底。
-        if (App.MainVM is { } mvm)
-        {
-            GlobalLogList.ItemsSource = mvm.LogBuffer;
-            mvm.LogBuffer.CollectionChanged += OnGlobalLogChanged;
-        }
-
         // 内容加载完成后再弹首启引导 (此时 XamlRoot 已可用)。
         ContentFrame.Loaded += OnContentFrameLoaded;
     }
@@ -162,75 +155,166 @@ public sealed partial class MainWindow : Window
             => (int)Math.Ceiling(Math.Min(logical * scale, workspacePx * 0.9));
     }
 
-    /// <summary>首次启动 (无「已见引导」标记) 用 ContentDialog 展示三连提示; 可手动关, 关后落标记。</summary>
+    /// <summary>首次启动 (无「已见引导」标记) 弹新手导引; 可在设置页「关于」卡重看。</summary>
     private void MaybeShowOnboarding()
     {
-        // TeachingTip 将在后续提交中实现; 当前先用 ContentDialog 保持兼容。
         var settings = App.Settings;
         if (settings is null || settings.SeenOnboarding)
         {
             return;
         }
 
-        try
-        {
-            var tips = new StackPanel { Spacing = 10 };
-            tips.Children.Add(TipRow("1", "先准备书源文件", "到「书源」页点「+ 添加书源文件」, 选择自备的 Legado 格式书源 JSON, 加入后即可参与搜索。"));
-            tips.Children.Add(TipRow("2", "点「校验书源」或「深度校验」", "校验后有效源会标记为绿色状态点, 失效源标红。"));
-            tips.Children.Add(TipRow("3", "回「搜索」页输入书名开始下载", "搜索 → 勾选结果 → 点「下载选中」, 支持 TXT / EPUB。"));
-            tips.Children.Add(new TextBlock
-            {
-                Text = "提示仅此一次, 之后可在「日志与设置」页随时查看关于信息。",
-                FontSize = 12,
-                Opacity = 0.7,
-                TextWrapping = TextWrapping.Wrap,
-            });
-
-            var dialog = new ContentDialog
-            {
-                Title = "欢迎使用书源聚合下载器",
-                Content = tips,
-                PrimaryButtonText = "开始使用",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = ContentFrame.XamlRoot,
-            };
-            _ = dialog.ShowAsync();
-            settings.MarkOnboardingSeen();
-        }
-        catch
-        {
-            // 弹窗异常不致命: 下次启动仍会尝试引导。
-        }
+        settings.MarkOnboardingSeen();
+        StartTour();
     }
 
-    private static StackPanel TipRow(string num, string title, string desc)
+    // ------------------------------------------------- 新手导引 (v1.43) ----
+    // TeachingTip 分步序列: 每步导航到目标页并指向对应元素, 下一步/跳过驱动。
+
+    private Microsoft.UI.Xaml.Controls.TeachingTip? _tourTip;
+    private int _tourStep;
+
+    /// <summary>导引步骤表: (导航 tag, 目标元素名, 标题, 说明)。null 元素 = 居中欢迎/结束卡。</summary>
+    private static readonly (string? Tag, string Target, string Title, string Text)[] TourSteps =
+    {
+        (null, "", "欢迎使用书源聚合下载器",
+         "导入「阅读」App 的书源，一次搜全网，批量下载成 TXT / EPUB。接下来用 10 步走完核心流程，随时可点「跳过导引」。"),
+        ("sources", "AddSourceButton", "第一步：导入书源文件",
+         "软件不内置书源，先导入才有内容。点击「添加书源文件」，选择「阅读」（Legado）导出的 JSON 书源文件，可以一次选中多个批量导入。"),
+        ("sources", "VerifyButton", "第二步：校验书源",
+         "导入后点「校验书源」：自动测试每个源能否搜索，打不开的失效源会标红。书源很多时勾选「深度校验」，给有效源标注质量等级。"),
+        ("search", "SearchButton", "第三步：搜索",
+         "书源就绪了。输入书名或作者，点击「搜索」，结果会逐条实时出现。一次搜不完？再点一次「搜索」——新搜索立刻可用，刚才那次会转入进程页继续跑。"),
+        ("search", "DownloadButton", "第四步：选择并下载",
+         "同一个书常有多个来源。点选想要的版本（按住 Ctrl 可多选），然后点「下载选中」。导出格式默认 TXT，想收 EPUB 就去「设置」里改。"),
+        ("processes", "TasksView", "第五步：进程页盯着进度",
+         "所有耗时的操作都在这里：搜索、下载、校验、批量抓取，进度条实时刷新。任何任务都能暂停、停止；搜索任务还能一键返回当时的搜索界面。"),
+        ("logs", "LogList", "第六步：出问题看日志",
+         "搜索没结果、下载失败时，来这里查原因。顶部按来源筛选：校验、搜索、下载、登录头、AI 联动；右上角可一键导出日志文件。"),
+        ("review", "ModeCombo", "第七步：校验下载好的书",
+         "下载的书可能有错字、缺章、乱码。选「多源交叉」：先对齐章节，再逐章比对多个版本。报告按类型分组，勾选后可直接应用修复。"),
+        ("bridge", "BridgeSwitch", "第八步：让 AI 替你操作",
+         "打开这个开关，复制下方「安装提示词」发给 AI 助手——之后一句话就能让它帮你搜书、批量下载、盯进度。"),
+        ("settings", "rdLight", "第九步：按习惯调一调",
+         "深浅色主题、默认导出格式（TXT / EPUB）、日志详细程度、并发档位都在这里设置。点「完成」结束导引。"),
+    };
+
+    /// <summary>启动新手导引 (设置页「重看新手导引」按钮也走这里)。</summary>
+    public void StartTour()
+    {
+        if (TourSteps.Length == 0)
+        {
+            return;
+        }
+
+        _tourStep = 0;
+        NavigateTo(TourSteps[0].Tag ?? "search");
+        DispatcherQueue.TryEnqueue(new Microsoft.UI.Dispatching.DispatcherQueueHandler(() => ShowTourStep()));
+    }
+
+    private void ShowTourStep()
+    {
+        if (_tourTip is not null)
+        {
+            _tourTip.IsOpen = false;
+        }
+
+        _tourTip = null;
+        if (_tourStep < 0 || _tourStep >= TourSteps.Length)
+        {
+            return;
+        }
+
+        var (tag, target, title, text) = TourSteps[_tourStep];
+        if (tag is not null)
+        {
+            NavigateTo(tag);
+        }
+
+        var isLast = _tourStep == TourSteps.Length - 1;
+        var nextBtn = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Content = isLast ? "完成" : (_tourStep == 0 ? "开始导引" : "下一步"),
+            Style = (Microsoft.UI.Xaml.Style)Application.Current.Resources["AccentButtonStyle"],
+        };
+        nextBtn.Click += (_, _) =>
+        {
+            _tourStep = isLast ? -1 : _tourStep + 1;
+            if (_tourStep >= 0)
+            {
+                ShowTourStep();
+            }
+        };
+
+        var skipBtn = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Content = "跳过导引",
+            Margin = new Thickness(0, 0, 8, 0),
+        };
+        skipBtn.Click += (_, _) =>
+        {
+            if (_tourTip is not null)
+            {
+                _tourTip.IsOpen = false;
+            }
+
+            _tourTip = null;
+            _tourStep = -1;
+        };
+
+        var body = new StackPanel { Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 14,
+            LineHeight = 22,
+        });
+        var btnRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        btnRow.Children.Add(skipBtn);
+        btnRow.Children.Add(nextBtn);
+        body.Children.Add(btnRow);
+
+        var tip = new Microsoft.UI.Xaml.Controls.TeachingTip
+        {
+            Title = title,
+            Content = body,
+            IsLightDismissEnabled = true,
+            PlacementMargin = new Thickness(12),
+            PreferredPlacement = Microsoft.UI.Xaml.Controls.TeachingTipPlacementMode.Bottom,
+        };
+
+        // 目标元素在当前页面内: 通过 Page.FindName 查找 (NameScope 归属页面)。
+        if (ContentFrame.Content is Microsoft.UI.Xaml.FrameworkElement page
+            && page.FindName(target) is Microsoft.UI.Xaml.FrameworkElement fe)
+        {
+            tip.Target = fe;
+        }
+
+        _tourTip = tip;
+        tip.IsOpen = true;
+    }
+
+    private static Microsoft.UI.Xaml.Controls.StackPanel BuildTourBody(string text)
         => new()
         {
-            Spacing = 2,
+            Spacing = 0,
             Children =
             {
-                new TextBlock
+                new Microsoft.UI.Xaml.Controls.TextBlock
                 {
-                    Text = $"{num}. {title}",
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    TextWrapping = TextWrapping.Wrap,
-                },
-                new TextBlock
-                {
-                    Text = desc,
-                    Opacity = 0.8,
-                    TextWrapping = TextWrapping.Wrap,
+                    Text = text,
+                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                    FontSize = 14,
+                    LineHeight = 22,
                 },
             },
         };
-
-    private void OnGlobalLogChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (e.Action == NotifyCollectionChangedAction.Add && GlobalLogList is { Items.Count: > 0 })
-        {
-            GlobalLogList.ScrollIntoView(GlobalLogList.Items[^1]);
-        }
-    }
 
     // ------------------------------------------------------------ 导航窗格 --
 
@@ -282,7 +366,7 @@ public sealed partial class MainWindow : Window
     private void SetNavTexts(bool visible)
     {
         var textVis = visible ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var row in new[] { NavRowSearch, NavRowSources, NavRowDownloads, NavRowAuth, NavRowReview, NavRowProcesses, NavRowSettings })
+        foreach (var row in new[] { NavRowSearch, NavRowSources, NavRowDownloads, NavRowAuth, NavRowReview, NavRowBridge, NavRowProcesses, NavRowLogs, NavRowSettings })
         {
             ((TextBlock)row.Children[1]).Visibility = textVis;
         }
@@ -376,7 +460,9 @@ public sealed partial class MainWindow : Window
         NavPillDownloads.Visibility = PillOn(current, "downloads");
         NavPillAuth.Visibility = PillOn(current, "auth");
         NavPillReview.Visibility = PillOn(current, "review");
+        NavPillBridge.Visibility = PillOn(current, "bridge");
         NavPillProcesses.Visibility = PillOn(current, "processes");
+        NavPillLogs.Visibility = PillOn(current, "logs");
         NavPillSettings.Visibility = PillOn(current, "settings");
     }
 
@@ -392,7 +478,9 @@ public sealed partial class MainWindow : Window
             "downloads" => typeof(DownloadsPage),
             "auth" => typeof(AuthPage),
             "review" => typeof(ReviewPage),
+            "bridge" => typeof(BridgePage),
             "processes" => typeof(ProcessesPage),
+            "logs" => typeof(LogPage),
             "settings" => typeof(LogSettingsPage),
             _ => typeof(MainPage),
         };

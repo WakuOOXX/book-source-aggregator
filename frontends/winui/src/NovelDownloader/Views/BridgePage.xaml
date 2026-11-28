@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NovelDownloader.Views.BridgePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:NovelDownloader.ViewModels"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="Transparent">
+
+    <!-- AI 联动页 (v1.43): 本机回环桥开关/连接信息/安装提示词/最近调用。
+         默认关闭; 开启后 AI 助手凭令牌调用, 关闭即断开。 -->
+    <Grid Margin="{ThemeResource PageMargin}" RowSpacing="{ThemeResource SpacingL}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="AI 联动"
+                       FontFamily="{ThemeResource DisplayFontFamily}"
+                       FontSize="{ThemeResource FontSizeTitleLarge}"
+                       FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextPrimaryBrush}" />
+            <TextBlock Text="允许本机 AI 助手（Skill）通过安全接口控制本软件：搜索、下载、校验、登录头、书籍管理、进程控制。软件需保持运行。"
+                       TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextSecondaryBrush}" />
+        </StackPanel>
+
+        <!-- 总开关卡 -->
+        <Border Grid.Row="1"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}"
+                Padding="16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Text="联动服务" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <TextBlock Text="开启后将在本机回环地址（127.0.0.1）开放控制接口，AI 凭令牌调用；关闭后立即断开。"
+                               TextWrapping="Wrap"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}"
+                               Margin="0,4,0,0" />
+                </StackPanel>
+                <Border Grid.Column="1" VerticalAlignment="Center"
+                        Padding="10,4" CornerRadius="{ThemeResource ControlCornerRadiusSmall}"
+                        Background="{ThemeResource CardSoftBrush}">
+                    <TextBlock Text="{Binding Status}"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                </Border>
+                <ToggleSwitch Grid.Column="2" x:Name="BridgeSwitch"
+                              Margin="16,0,0,0"
+                              OnContent="" OffContent=""
+                              Toggled="BridgeSwitch_Toggled" />
+            </Grid>
+        </Border>
+
+        <!-- 连接信息卡 (运行中才可见) -->
+        <Border Grid.Row="2"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}"
+                Padding="16"
+                Visibility="{Binding Running, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel Spacing="6">
+                <TextBlock Text="连接信息" FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextPrimaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="监听地址" VerticalAlignment="Center"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding ListenAddress}" VerticalAlignment="Center"
+                               FontFamily="{ThemeResource MonoFontFamily}"
+                               FontSize="{ThemeResource FontSizeCaption}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="访问令牌" VerticalAlignment="Center"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding TokenDisplay}" VerticalAlignment="Center"
+                               FontFamily="{ThemeResource MonoFontFamily}"
+                               FontSize="{ThemeResource FontSizeCaption}" />
+                    <Button Content="显示/隐藏" Click="TokenToggle_Click" MinHeight="28" />
+                    <Button Content="复制" Click="TokenCopy_Click" MinHeight="28" />
+                    <Button Content="重置" Click="TokenReset_Click" MinHeight="28" />
+                </StackPanel>
+                <TextBlock Text="发现文件：%LOCALAPPDATA%\BookSourceAggregator\bridge.json"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextSecondaryBrush}" />
+                <TextBlock Text="仅监听 127.0.0.1 · 请求须携带 Bearer 令牌 · 关闭软件或关闭开关后令牌即失效"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextTertiaryBrush}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 安装提示词卡 -->
+        <Border Grid.Row="3"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}"
+                Padding="16">
+            <StackPanel Spacing="8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Skill 安装提示词" FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <Button Grid.Column="1" Content="复制完整提示词"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="CopyPrompt_Click" />
+                </Grid>
+                <TextBlock Text="将以下完整提示词发送给 AI（ZCode、Claude 等），它将自动发现并接入当前运行的软件，无需额外说明："
+                           TextWrapping="Wrap"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextSecondaryBrush}" />
+                <TextBox x:Name="PromptBox"
+                         IsReadOnly="True"
+                         Height="220"
+                         TextWrapping="NoWrap"
+                         AcceptsReturn="True"
+                         FontFamily="{ThemeResource MonoFontFamily}"
+                         FontSize="{ThemeResource FontSizeCaption}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 最近调用 -->
+        <Border Grid.Row="4"
+                Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource CardCornerRadius}"
+                Padding="16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="最近调用" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                </StackPanel>
+                <ListView Grid.Row="1" x:Name="CallsView"
+                          Margin="0,8,0,0"
+                          SelectionMode="None"
+                          HorizontalContentAlignment="Stretch"
+                          ItemsSource="{Binding Calls}">
+                    <ListView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ListView.ItemContainerTransitions>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="Padding" Value="0,2" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BridgeViewModel+CallRow">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Time}"
+                                           FontFamily="{ThemeResource MonoFontFamily}"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextTertiaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding Command}"
+                                           FontFamily="{ThemeResource MonoFontFamily}"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>
