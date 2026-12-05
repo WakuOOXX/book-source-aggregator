@@ -24,9 +24,9 @@ mr_datas, mr_binaries, mr_hidden = collect_all("py_mini_racer")
 
 hiddenimports = [
     # 仓库内模块: server.py 静态 import 大多能被分析到, 列全是为了防 try/except 守卫式导入被漏。
-    "cdp_cookie",
     "core.artifacts",
     "core.auth_manager",
+    "core.cdp_cookie",
     "core.config",
     "core.download",
     "core.merge",

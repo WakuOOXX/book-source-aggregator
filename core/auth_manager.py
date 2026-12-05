@@ -31,7 +31,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import cdp_cookie
+from core import cdp_cookie
 from legado import engine
 
 from core import config as _config
