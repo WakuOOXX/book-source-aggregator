@@ -127,6 +127,9 @@ public sealed partial class AuthPage : Page
     // ------------------------------------------------------------ 详情操作 --
 
     private async void SaveButton_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("保存登录头", () => SaveButton_ClickAsync(sender, e));
+
+    private async Task SaveButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -151,6 +154,9 @@ public sealed partial class AuthPage : Page
     }
 
     private async void DeleteButton_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("删除登录头", () => DeleteButton_ClickAsync(sender, e));
+
+    private async Task DeleteButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -183,6 +189,9 @@ public sealed partial class AuthPage : Page
 
     /// <summary>「浏览器登录抓取」两段式: idle→launch(打开浏览器) / launched→grab(抓取)。</summary>
     private async void FetchButton_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("浏览器登录抓取", () => FetchButton_ClickAsync(sender, e));
+
+    private async Task FetchButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -212,10 +221,10 @@ public sealed partial class AuthPage : Page
     // ------------------------------------------------------------ 批量抓取 --
 
     private async void AutoGrab_Click(object sender, RoutedEventArgs e)
-        => await StartBatchAsync(auto: true);
+        => await UiGuard.Run("自动抓取登录头", async () => await StartBatchAsync(auto: true));
 
     private async void ManualGrab_Click(object sender, RoutedEventArgs e)
-        => await StartBatchAsync(auto: false);
+        => await UiGuard.Run("手动逐站抓取", async () => await StartBatchAsync(auto: false));
 
     private async System.Threading.Tasks.Task StartBatchAsync(bool auto)
     {
@@ -283,6 +292,9 @@ public sealed partial class AuthPage : Page
     /// "勾了跳过已配站且全空" → 弹旧版 v1.6.6 语义确认框 (要忽略跳过、全部重抓吗?)。
     /// </summary>
     private async void OnBatchStartAck(int hosts, int skipped, int nAll)
+        => await UiGuard.Run("处理批量抓取结果", () => OnBatchStartAckAsync(hosts, skipped, nAll));
+
+    private async Task OnBatchStartAckAsync(int hosts, int skipped, int nAll)
     {
         if (hosts > 0)
         {
@@ -320,7 +332,7 @@ public sealed partial class AuthPage : Page
 
     /// <summary>批量收尾 (auto_done): 刷新登录头列表状态点。</summary>
     private async void OnBatchFinished()
-        => await RefreshAuthListAsync("批量完成");
+        => await UiGuard.Run("批量抓取完成后的刷新", async () => await RefreshAuthListAsync("批量完成"));
 
     /// <summary>打开下一站的抓取浏览器 (auth.fetch 两段式第一步)。</summary>
     private async System.Threading.Tasks.Task LaunchHostAsync(string? host)
@@ -347,6 +359,9 @@ public sealed partial class AuthPage : Page
     }
 
     private async void GrabCurrent_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("抓取本站", () => GrabCurrent_ClickAsync(sender, e));
+
+    private async Task GrabCurrent_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -365,6 +380,9 @@ public sealed partial class AuthPage : Page
     }
 
     private async void SkipSite_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("跳过该站", () => SkipSite_ClickAsync(sender, e));
+
+    private async Task SkipSite_ClickAsync(object sender, RoutedEventArgs e)
     {
         var next = ViewModel.SkipSite();
         if (next is not null)
@@ -374,6 +392,9 @@ public sealed partial class AuthPage : Page
     }
 
     private async void PauseButton_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("暂停或继续批量抓取", () => PauseButton_ClickAsync(sender, e));
+
+    private async Task PauseButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         ViewModel.TogglePause();   // 立即反馈
         var backend = Backend;
@@ -386,6 +407,9 @@ public sealed partial class AuthPage : Page
     }
 
     private async void StopBatch_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("结束批量抓取", () => StopBatch_ClickAsync(sender, e));
+
+    private async Task StopBatch_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (ViewModel.IsBatchRunning && ViewModel.IsBatchAuto)
         {
@@ -406,6 +430,9 @@ public sealed partial class AuthPage : Page
     /// 自动模式 launched 即抓 (后端无三段式, 以两段式近似)。单站抓取仅记日志。
     /// </summary>
     private async void OnFetchAck(AuthFetchAckInfo info)
+        => await UiGuard.Run("处理抓取结果", () => OnFetchAckAsync(info));
+
+    private async Task OnFetchAckAsync(AuthFetchAckInfo info)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)

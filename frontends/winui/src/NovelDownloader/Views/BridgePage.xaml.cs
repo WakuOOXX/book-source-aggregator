@@ -54,6 +54,9 @@ public sealed partial class BridgePage : Page
     }
 
     private async void BridgeSwitch_Toggled(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("切换 AI 联动开关", () => BridgeSwitch_ToggledAsync(sender, e));
+
+    private async Task BridgeSwitch_ToggledAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -89,6 +92,9 @@ public sealed partial class BridgePage : Page
     }
 
     private async void TokenReset_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("重置联动令牌", () => TokenReset_ClickAsync(sender, e));
+
+    private async Task TokenReset_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)

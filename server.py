@@ -71,7 +71,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.44.2"
+VERSION = "1.44.3"
 
 # 重操作(auth.fetch)仍走单槽 busy 语义; v1.43 起 search/verify 也迁入任务
 # 注册表(可多会话并发、进进程表、可停止), busy 单槽只兜 auth.fetch。
@@ -419,19 +419,23 @@ class Server:
 
         v1.43 分流:桥请求线程(thread-local 收集器在位)的 reply 只进收集器
         由 POST /cmd 返回;其余走 stdout,同时事件进入环形缓冲供桥轮询。
+        事件不走收集器 —— 桥命令在本线程同步发出的事件(如"[AI 联动] 调用"
+        日志)此前被收集器吞掉, 前端日志页与联动页"最近调用"读的是 stdout,
+        结果每次 AI 调用都看不到(v1.44.3 修正, 回归见 TestBridgeAllowlist)。
         """
-        line = json.dumps(obj, ensure_ascii=False)
-        collector = getattr(self._bridge_local, "reply", None)
+        is_event = isinstance(obj, dict) and obj.get("type") == "event"
+        collector = None if is_event else getattr(self._bridge_local, "reply", None)
         if collector is not None:
             collector.append(obj)
             return
+        line = json.dumps(obj, ensure_ascii=False)
         with self._wlock:
             self.out.write(line + "\n")
             try:
                 self.out.flush()
             except Exception:
                 pass
-        if isinstance(obj, dict) and obj.get("type") == "event":
+        if is_event:
             with self._ev_lock:
                 self._ev_seq += 1
                 self._ev_buf.append((self._ev_seq, obj))
@@ -1745,8 +1749,28 @@ class Server:
     # 助手(Skill)在软件运行期间安全调用。默认关闭, 由侧边栏开关控制。
     # 事件走环形缓冲( GET /events 轮询), 命令走 handle_line 原分发。
 
+    # 桥命令白名单(v1.44.3): 持有令牌的 AI 助手只能搜索/校验/下载、控制任务、
+    # 做只读查询。登录头(auth.*)、AI 配置(ai.config)、数据目录与清理(data.*、
+    # cache.clear)、打开/删除成品(downloads.open/delete)、修复写回(repair.apply)、
+    # 桥自身开关(bridge.start/stop)一律不经桥下发; 将来 AI 助手要改配置, 另开
+    # 受控命令, 不放宽这张表。新增命令默认不在白名单(显式加入才对桥开放)。
+    _BRIDGE_ALLOW = frozenset((
+        "init", "config.get", "tasks.list",
+        "search", "verify", "download", "review", "review.merge", "reports.get",
+        "sources.list", "downloads.list",
+        "site.list", "site.set", "site.remove",
+        "task.stop", "task.pause", "task.remove", "tasks.clear",
+        "policy.set", "bridge.status", "stop",
+    ))
+
     def bridge_dispatch(self, cmd_obj):
         """桥命令执行: thread-local 收集本线程产生的 reply, 事件照常广播。"""
+        cmd = str(cmd_obj.get("cmd") or "")
+        if cmd not in self._BRIDGE_ALLOW:
+            self.emit_log("[AI 联动] 已拒绝 %s(不在桥命令白名单)" % cmd,
+                          scope="bridge")
+            return [{"type": "error", "cmd": cmd,
+                     "message": "联动桥不允许该命令: %s" % cmd}]
         collector = []
         self._bridge_local.reply = collector
         try:

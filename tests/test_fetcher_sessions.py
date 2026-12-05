@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""fetcher._sessions LRU 封顶(v1.44): 超限淘汰最久未用会话,活跃会话保留。"""
+"""fetcher 会话与协议守卫:v1.44 _sessions LRU 封顶(超限淘汰最久未用会话,
+活跃会话保留);v1.44.3 书源请求只拦非 http(s) 协议(内网地址有意放开)。"""
 import threading
 import unittest
 from unittest import mock
@@ -66,6 +67,30 @@ class TestSessionCap(unittest.TestCase):
         self.assertIn(("keep", tid), fetcher._sessions)
         self.assertIs(fetcher._sessions[("keep", tid)], keep)
         self.assertFalse(keep.closed)
+
+
+class TestSchemeGuard(unittest.TestCase):
+    """书源请求只拦非 http(s) 协议(curl_cffi 走 libcurl, 实测认 file://);
+    内网/环回地址有意不拦。"""
+
+    def test_non_http_schemes_rejected_before_any_request(self):
+        with mock.patch.object(fetcher, "_session") as sess:
+            for u in ("file:///C:/Windows/win.ini", "FILE:///x", "ftp://h/a",
+                      "smb://h/share/a", "javascript:alert(1)",
+                      "data:text/plain,hi", "C:\\x\\y", "/relative/path",
+                      "", None):
+                with self.subTest(url=u):
+                    with self.assertRaises(ValueError):
+                        fetcher.fetch("k", u)
+                    with self.assertRaises(ValueError):
+                        fetcher.request("GET", u)
+        sess.assert_not_called()          # 拒绝在建会话/发请求之前
+
+    def test_http_and_loopback_pass_the_guard(self):
+        for u in ("http://127.0.0.1:8080/book", "https://192.168.1.10/a",
+                  "HTTP://Example.com", "http://[::1]/x"):
+            with self.subTest(url=u):
+                fetcher._guard_scheme(u)  # 不抛即通过
 
 
 if __name__ == "__main__":

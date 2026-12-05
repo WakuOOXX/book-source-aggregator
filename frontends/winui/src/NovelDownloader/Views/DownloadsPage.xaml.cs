@@ -69,7 +69,7 @@ public sealed partial class DownloadsPage : Page
         await backend.DownloadsListAsync();
     }
 
-    private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshAsync("点刷新");
+    private async void Refresh_Click(object sender, RoutedEventArgs e) => await UiGuard.Run("刷新下载列表", async () => await RefreshAsync("点刷新"));
 
     // ------------------------------------------------------- 表头排序 --
 
@@ -99,7 +99,7 @@ public sealed partial class DownloadsPage : Page
     }
 
     private async void FilesView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-        => await OpenRowAsync(FilesView.SelectedItem as DownloadBookRow);
+        => await UiGuard.Run("打开已下载的书", async () => await OpenRowAsync(FilesView.SelectedItem as DownloadBookRow));
 
     // ------------------------------------------------------- 行级右键菜单 --
 
@@ -107,7 +107,7 @@ public sealed partial class DownloadsPage : Page
     private DownloadBookRow? RowOf(object sender)
         => (sender as FrameworkElement)?.DataContext as DownloadBookRow ?? FilesView.SelectedItem as DownloadBookRow;
 
-    private async void RowOpen_Click(object sender, RoutedEventArgs e) => await OpenRowAsync(RowOf(sender));
+    private async void RowOpen_Click(object sender, RoutedEventArgs e) => await UiGuard.Run("打开已下载的书", async () => await OpenRowAsync(RowOf(sender)));
 
     private async Task OpenRowAsync(DownloadBookRow? row)
     {
@@ -138,9 +138,12 @@ public sealed partial class DownloadsPage : Page
         }
     }
 
-    private async void RowDelete_Click(object sender, RoutedEventArgs e) => await DeleteRowAsync(RowOf(sender));
+    private async void RowDelete_Click(object sender, RoutedEventArgs e) => await UiGuard.Run("删除已下载的书", async () => await DeleteRowAsync(RowOf(sender)));
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("删除选中的书", () => Delete_ClickAsync(sender, e));
+
+    private async Task Delete_ClickAsync(object sender, RoutedEventArgs e)
     {
         // 框选/Ctrl/Shift 可多选: 0 本提示, 1 本走单本确认, 多本一次确认后逐个删除。
         var rows = FilesView.SelectedItems.OfType<DownloadBookRow>().ToList();
