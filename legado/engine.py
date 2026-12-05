@@ -21,6 +21,11 @@ BOOK_SOURCE_FILE = "bookSource.json"
 CHAPTER_RETRIES = 3
 CHAPTER_RETRY_DELAY = 1.0
 
+# 目录翻页上限。这不是"网页最多几页"的假设, 而是防死循环的兜底:
+# 几千章的书目录常分 20~60 页, 原来的 8 页上限会把后面的章节静默截掉
+# (下载出来的书只有前 8 页的章, 没有任何提示)。真正的环由 seen_pages 断掉。
+TOC_MAX_PAGES = 400
+
 # ---------------------------------------------------------------- 登录头 ----
 # 每源用户登录态(Cookie/自定义 header),key = bookSourceUrl。
 # GUI 从 shuyuan/auth_state.json 加载并经 set_auth() 注入;没有 GUI 时为空表,
@@ -518,7 +523,7 @@ def fetch_toc(source, book_url, on_progress=None, stop=None, timeout=None, deadl
     headers = source_headers(source)
     rules.set_page_context(src_key=source.get("bookSourceName", "?"),
                            src_id=_src_id(source))
-    while cur and guard < 8:
+    while cur and guard < TOC_MAX_PAGES:
         guard += 1
         if deadline is not None and time.time() > deadline and guard > 1:
             break                     # 探测限时:已有首页结果,不再翻页
@@ -572,6 +577,13 @@ def fetch_toc(source, book_url, on_progress=None, stop=None, timeout=None, deadl
         cur = nxt_page
         if stop is not None and stop.is_set():
             break
+    else:
+        # 翻页到上限还没走完: 宁可报错也不能交出一份缺章的书(此前干脆静默
+        # 截断, 下载/校验都以为目录就是这些章)。
+        if cur:
+            raise RuntimeError("目录翻页超过 %d 页仍未结束(已抓 %d 章), "
+                               "疑似分页规则异常, 请换源" % (TOC_MAX_PAGES,
+                                                          len(chapters)))
     return chapters
 
 
@@ -649,6 +661,11 @@ def load_book(hit, on_progress=None, stop=None, workers=8, toc=None, gate=None):
     gate:可选暂停门闸 —— 返回 True 时每章开抓前原地等待(配合 stop 可退出)。
     单章失败隔 1s 重试至多 CHAPTER_RETRIES 次(空正文也算失败) —— 参照 legado
     CacheBookShared.onError 的"失败重新入队"模式; 抖动章节能救回, 封死源 3 次后放弃。
+
+    stop 置位时**不抛异常**: 返回已抓到的部分结果, 并带 "stopped": True。
+    两种停法(用户取消整批 / 这一本超时)语义不同, 由调用方看自己的 stop 区分:
+    抛异常的话两边都只能看到"已取消", 超时被误报成用户取消, 已抓的章节也
+    跟着丢了(v1.44.4)。
     """
     if stop is None:
         stop = threading.Event()
@@ -698,10 +715,8 @@ def load_book(hit, on_progress=None, stop=None, workers=8, toc=None, gate=None):
                 for f2 in futs:
                     f2.cancel()
                 break
-    if stop.is_set():
-        raise RuntimeError("已取消")
     ok = sum(1 for c in chapters if c and c["text"] and not c["error"])
     return {"title": title, "author": hit.get("author", ""),
             "kind": hit.get("kind", ""), "source": source.get("bookSourceName", "?"),
             "book_url": hit["book_url"], "chapters": [c for c in chapters if c],
-            "total": total, "ok": ok}
+            "total": total, "ok": ok, "stopped": stop.is_set()}

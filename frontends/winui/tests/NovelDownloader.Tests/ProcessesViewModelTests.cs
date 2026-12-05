@@ -292,6 +292,39 @@ public class ProcessesViewModelTests
     // -------------------------------------------------------- 路由集成 (EventRouter) --
 
     [Fact]
+    public void Router_SiteListAckCarriesHostAndPolicy()
+    {
+        // v1.44.4: SiteRow 构造函数漏赋 Host, 站点表域名列一直是空白。
+        using var client = new BackendClient();
+        EventRouter? routerRef = null;
+        var router = new EventRouter(client, new UiThrottle(
+            batching: false,
+            onCallbackThread: () => true,
+            postToCallbackThread: _ => { },
+            sink: ops => routerRef?.ApplyOps(ops)));
+        routerRef = router;
+
+        try
+        {
+            var pvm = new ProcessesViewModel();
+            router.Attach(pvm);
+
+            router.RouteRawLine(
+                """{"type":"ack","cmd":"site.list","sites":[{"host":"demo.test","policy":"gentle","workers":3}],"default":"std"}""");
+
+            var row = Assert.Single(pvm.Sites);
+            Assert.Equal("demo.test", row.Host);
+            Assert.Equal("温和 · 3.5 秒/请求", row.PolicyText);
+            Assert.Equal("3", row.WorkersText);
+            Assert.Equal("gentle", row.PolicyWire);
+        }
+        finally
+        {
+            router.Dispose();
+        }
+    }
+
+    [Fact]
     public void Router_FeedsTaskAcksAndEventsToBothVms()
     {
         using var client = new BackendClient();

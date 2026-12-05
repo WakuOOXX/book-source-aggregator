@@ -220,6 +220,12 @@
                       AutomationProperties.Name="校验范围" IsEnabled="False">
                 <ComboBoxItem Content="全部章节" IsSelected="True" />
             </ComboBox>
+            <CheckBox Content="AI 审校定夺" MinWidth="0"
+                      VerticalAlignment="Center"
+                      IsChecked="{Binding AiJudge, Mode=TwoWay}"
+                      IsEnabled="{Binding IsAiJudgeEnabled}"
+                      AutomationProperties.Name="AI 审校定夺"
+                      ToolTipService.ToolTip="深度校验时把多版本差异交 AI 判定; 关闭则按类型分组交人工处理" />
             <Button x:Name="StartButton"
                     Content="{Binding StartButtonText}"
                     Style="{StaticResource AccentButtonStyle}"

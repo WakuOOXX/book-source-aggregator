@@ -58,6 +58,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0" Padding="12,10" ColumnSpacing="8"
                       Background="{ThemeResource CardSoftBrush}">
@@ -85,11 +86,15 @@
                     <Button Grid.Column="4" Content="添加站点" Click="AddSite_Click"
                             VerticalAlignment="Center" />
                 </Grid>
-                <TextBlock Grid.Row="1" Padding="12,8" Text="站点速度表 (site.list) 将在此显示。"
-                           Foreground="{ThemeResource TextTertiaryBrush}" />
+                <TextBlock Grid.Row="1" Padding="12,8"
+                           Text="还没有单独配置的站点 —— 所有站点按上面的全局默认档限速。"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextTertiaryBrush}"
+                           Visibility="{Binding IsSitesEmpty, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                 <ListView x:Name="SitesView"
                           Grid.Row="2"
+                          MaxHeight="240"
                           SelectionMode="None"
                           HorizontalContentAlignment="Stretch"
                           ItemsSource="{Binding Sites}">
@@ -272,8 +277,8 @@
             </Grid>
         </Border>
 
-        <!-- 状态栏 -->
-        <TextBlock Grid.Row="3"
+        <!-- 状态栏 (独立一行: 原先与任务表同处外层第 3 行, 压在表格底部) -->
+        <TextBlock Grid.Row="4"
                    Text="{Binding Status}"
                    FontSize="{ThemeResource FontSizeCaption}"
                    Foreground="{ThemeResource TextSecondaryBrush}" />

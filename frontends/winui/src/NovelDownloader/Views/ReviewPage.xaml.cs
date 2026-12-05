@@ -26,7 +26,12 @@ public sealed partial class ReviewPage : Page
         DataContext = ViewModel;
         InitializeComponent();
 
-        // ComboBox 选项在代码后置灌入 (元组/记录类型的 DisplayMemberPath 反射绑定不可靠)。
+        // ComboBox 选项在代码后置灌入。必须同时给 DisplayMemberPath/SelectedValuePath:
+        // 只灌 OptionItem 记录的话, 下拉框会把记录本身打印成
+        // "OptionItem { Value = local, Label = 本地规则 }", 且 SelectedValue 拿到的是
+        // 对象而不是 "local" —— 切换校验方式从来没生效过(v1.44.4)。
+        ModeCombo.DisplayMemberPath = "Label";
+        ModeCombo.SelectedValuePath = "Value";
         ModeCombo.ItemsSource = ReviewViewModel.Modes;
         ModeCombo.SelectedValue = ViewModel.Mode;
         ProviderCombo.ItemsSource = ReviewViewModel.Providers.ToList();
@@ -190,7 +195,10 @@ public sealed partial class ReviewPage : Page
             return;
         }
 
-        await backend.ReviewStartAsync(paths, ViewModel.Mode);
+        // v1.44.4: AI 审校开关要传给后端 —— 此前只传 mode, 「AI 审校定夺」
+        // 勾了也不生效(后端 ai 恒为 False), 并且这个开关在 XAML 里没有任何
+        // 绑定, 从界面根本无法启用。
+        await backend.ReviewStartAsync(paths, ViewModel.Mode, ViewModel.AiJudge);
         // 受理 ack (cmd="task") → 进程页入行; 这里直接跳过去看进度。
         ViewModel.Status = "校验进程已创建";
         (App.Window as MainWindow)?.NavigateToTag("processes");
@@ -286,6 +294,9 @@ public sealed partial class ReviewPage : Page
                     ["action"] = row.Action,
                     // v1.44.1: typo 必须带目标词, 后端缺 pair 会拒绝执行
                     ["pair"] = row.Pair,
+                    // v1.44.4: 上下文 + 所属版本文件, 后端靠它们改对位置、分发到对的文件
+                    ["ctx"] = row.Ctx,
+                    ["file"] = row.File,
                 });
             }
         }

@@ -28,6 +28,11 @@ public sealed partial class ProcessesPage : Page
         DataContext = ViewModel;
         InitializeComponent();
 
+        // 必须给 SelectedValuePath/DisplayMemberPath: 否则下拉框显示记录原文
+        // ("OptionItem { Value = auto, ... }"), 且 SelectedValue 是对象不是 "auto",
+        // 切换策略会被 `is not string` 挡掉(v1.44.4)。
+        PolicyCombo.DisplayMemberPath = "Label";
+        PolicyCombo.SelectedValuePath = "Value";
         PolicyCombo.ItemsSource = ProcessesViewModel.Policies.ToList();
         PolicyCombo.SelectedValue = ViewModel.Policy;
 

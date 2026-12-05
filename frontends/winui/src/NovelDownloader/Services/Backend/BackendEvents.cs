@@ -180,13 +180,15 @@ public sealed record LoginStageEvent(int Instant, int Para, int Left, int K)
 public sealed record LoginProgressEvent(int Done, int Total, int K, int Got, int Skip,
     string CurHost, int Idle) : BackendEvent("lprog");
 
-/// <summary>auto_done 的汇总字段。</summary>
+/// <summary>auto_done 的汇总字段。error: 启动/中途失败的原因 (v1.44.4 起失败
+/// 也发 auto_done 收尾, 没有这一项时前端会显示"全自动完成")。</summary>
 public sealed record AutoDoneDto(
     [property: JsonPropertyName("n_instant")] int Instant,
     [property: JsonPropertyName("n_para")] int Para,
     [property: JsonPropertyName("n_login")] int Login,
     [property: JsonPropertyName("n_login_got")] int LoginGot,
-    [property: JsonPropertyName("stopped")] bool Stopped);
+    [property: JsonPropertyName("stopped")] bool Stopped,
+    [property: JsonPropertyName("error")] string? Error = null);
 
 /// <summary>auto_done — 批量抓取收尾汇总 (自然完成或手动停止)。</summary>
 public sealed record AutoDoneEvent(AutoDoneDto Summary) : BackendEvent("auto_done");
@@ -422,7 +424,9 @@ public sealed class DownloadsListResult
 /// <summary>arhit 单条问题 / 报告 issues 单项: engine/kind/ch/text/fix (字段名与 core.review 逐字同名)。
 /// v1.43 加 note (修复说明) 与 action (replace/refetch/manual 分类型动作)。
 /// v1.44.1 加 pair (typo 的目标词 [错, 对]): repair.apply 靠它精确替换,
-/// 缺 pair 时后端拒绝执行, 避免整表替换误伤正确用法。</summary>
+/// 缺 pair 时后端拒绝执行, 避免整表替换误伤正确用法。
+/// v1.44.4 加 ctx (pair 在出错版正文里的上下文 [前文, 后文], 后端靠它只改对的那一处)
+/// 与 file (问题所属的版本文件名, 后端按它把修复分发到正确的文件)。</summary>
 public sealed record ReviewIssueDto(
     [property: JsonPropertyName("engine")] string Engine,
     [property: JsonPropertyName("kind")] string Kind,
@@ -431,7 +435,9 @@ public sealed record ReviewIssueDto(
     [property: JsonPropertyName("fix")] string? Fix = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("action")] string? Action = null,
-    [property: JsonPropertyName("pair")] IReadOnlyList<string>? Pair = null);
+    [property: JsonPropertyName("pair")] IReadOnlyList<string>? Pair = null,
+    [property: JsonPropertyName("ctx")] IReadOnlyList<string>? Ctx = null,
+    [property: JsonPropertyName("file")] IReadOnlyList<string>? File = null);
 
 /// <summary>reports.get 的 report 本体 (downloads/reports/&lt;书名&gt;.review.json, server 原样回传)。</summary>
 public sealed record ReportDto(

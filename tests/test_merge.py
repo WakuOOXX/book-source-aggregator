@@ -3,6 +3,7 @@
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -162,6 +163,62 @@ class MergeGroupTests(unittest.TestCase):
         self.assertEqual(stats["versions"], 2)
         self.assertEqual(stats["total_chapters"], 1)
         self.assertGreater(stats["total_chars"], 0)
+
+
+class InsertExtrasTests(unittest.TestCase):
+    """补章只插进底本章序, 不许把整本按章号重排(v1.44.4)。"""
+
+    def test_volume_restarted_numbers_keep_order(self):
+        """底本是分卷重启章号(1-3 册 + 1-3 册): 补入中间的章不能打散整本。
+
+        此前 _insert_extras 按章号 sort 整表, 两册会交错成 1,1,2,2,3,3。
+        """
+        merged = [("第1章 甲", "a", "base"), ("第2章 乙", "b", "base"),
+                  ("第3章 丙", "c", "base"), ("第1章 丁", "d", "base"),
+                  ("第2章 戊", "e", "base")]
+        extra = [(2, "第2章 补", "x", "他源")]
+        out = merge._insert_extras(merged, extra)
+        # 补章插在"第一个章号更大的底本章"(第3章 丙)之前, 两册次序不动
+        self.assertEqual([t for t, _b, _g in out],
+                         ["第1章 甲", "第2章 乙", "第2章 补", "第3章 丙",
+                          "第1章 丁", "第2章 戊"])
+
+    def test_multiple_extras_keep_relative_order(self):
+        merged = [("第1章 甲", "a", "base"), ("第5章 戊", "e", "base")]
+        extra = [(4, "第4章 丁", "d", "他源"), (2, "第2章 乙", "b", "他源"),
+                 (3, "第3章 丙", "c", "他源")]
+        out = merge._insert_extras(merged, extra)
+        self.assertEqual([t for t, _b, _g in out],
+                         ["第1章 甲", "第2章 乙", "第3章 丙", "第4章 丁", "第5章 戊"])
+
+    def test_unumbered_extras_go_to_the_end(self):
+        merged = [("第1章 甲", "a", "base")]
+        out = merge._insert_extras(merged, [(0, "番外", "x", "他源")])
+        self.assertEqual([t for t, _b, _g in out], ["第1章 甲", "番外"])
+
+
+class CancelTests(unittest.TestCase):
+    """取消合并不能写出半本成品(v1.44.4)。"""
+
+    def test_cancelled_merge_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for tag in ("1", "2"):
+                (d / ("C__%s.txt" % tag)).write_text(
+                    "\n\n".join("第%d章 %s\n\n%s" % (i, c, c * 60)
+                                for i, c in ((1, "甲"), (2, "乙"), (3, "丙"))),
+                    encoding="utf-8")
+            stop = threading.Event()
+            stop.set()                      # 一开始就取消
+            evs = []
+            merge.merge_run([str(d / "C__1.txt"), str(d / "C__2.txt")],
+                            lambda e: evs.append(e), ai=False,
+                            out_dir=str(d / "out"), stop=stop)
+            errs = [p for k, p in evs if k == "arerr"]
+            self.assertIn("合并已取消, 未写出成品", errs)
+            self.assertFalse(list((d / "out").rglob("*校对版*")), 
+                             "取消后不该产出成品")
+            self.assertFalse([p for k, p in evs if k == "ardone"])
 
 
 class SuspiciousTests(unittest.TestCase):

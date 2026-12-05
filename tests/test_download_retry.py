@@ -7,6 +7,7 @@
 
 不联网: _fetch_chapter 整体 patch。"""
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -123,6 +124,97 @@ class ComboStopTests(unittest.TestCase):
         # 直接验证配置项存在且为正(超时机制的开关)
         from core import config
         self.assertGreater(config.BOOK_DEADLINE, 0)
+
+
+class BookDeadlineTests(unittest.TestCase):
+    """v1.44.4 单本超时: 超时要交回部分结果, 不能报成"已取消"。
+
+    用户取消 ≠ 这一本超时: 前者整批停, 后者只是换源。此前超时把同一个
+    stop 语义塞进 load_book, 后者抛 RuntimeError("已取消"), try_one 拿不到
+    部分章节, 已抓的正文全部丢弃且失败原因写成"已取消" —— 用户会以为
+    是自己点了取消。
+    """
+
+    def setUp(self):
+        self._p = patch.object(engine, "CHAPTER_RETRY_DELAY", 0.0)
+        self._p.start()
+        self.addCleanup(self._p.stop)
+
+    def _hit_with_toc(self, n=40):
+        hit = _hit()
+        toc = [("第%d章" % i, "https://x/%d.html" % i) for i in range(1, n + 1)]
+        return hit, toc
+
+    def test_stop_requested_returns_partial_with_flag(self):
+        """stop 置位时 load_book 返回 {"stopped": True} + 已抓章节, 不再抛异常。"""
+        import threading
+        hit, toc = self._hit_with_toc(6)
+        stop = threading.Event()
+        got = []
+
+        def fake_fetch(source, url, base, headers, stop=None):
+            got.append(url)
+            if len(got) >= 3:
+                stop.set()                 # 抓到 3 章后中止
+            return "正文" * 50
+
+        with patch.object(engine, "_fetch_chapter", side_effect=fake_fetch):
+            book = engine.load_book(hit, toc=toc, workers=1, stop=stop)
+        self.assertTrue(book["stopped"])
+        self.assertGreater(book["ok"], 0)
+        self.assertLess(book["ok"], len(toc))      # 确实没收完
+        self.assertTrue(all(c["text"] for c in book["chapters"]))
+
+    def test_timeout_exports_partial_and_reports_timeout(self):
+        """单本超时: 已抓的章照样导出, 失败原因写"超时"而不是"已取消"。"""
+        import threading
+        from core import download
+        hit, toc = self._hit_with_toc(40)
+        calls = {"n": 0}
+
+        def fake_fetch(source, url, base, headers, stop=None):
+            calls["n"] += 1
+            if calls["n"] > 3:
+                stop.wait(5)               # 模拟慢源: 第 4 章起一直卡住
+            return "正文" * 50
+
+        evs = []
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(engine, "_fetch_chapter", side_effect=fake_fetch), \
+                patch.object(engine, "fetch_toc", return_value=toc), \
+                patch.object(engine, "fetch_book_info", side_effect=Exception):
+            err = None
+            try:
+                download.try_one(hit, lambda *a: None, td, "txt", False,
+                                 emit=evs.append,
+                                 stop=threading.Event(), workers=1,
+                                 book_deadline=0.6)
+            except RuntimeError as e:
+                err = str(e)
+            files = list(Path(td).glob("*.txt"))
+        self.assertIsNotNone(err, "超时应报失败原因")
+        self.assertIn("超时", err)
+        self.assertNotIn("已取消", err)
+        self.assertTrue(files, "超时但已抓到的章应该导出: %s" % (err,))
+        self.assertTrue(any("超时收尾" in str(p) for _k, p in evs), evs)
+
+    def test_user_cancel_still_stops_the_batch(self):
+        """用户取消仍按原语义: try_one 抛"已取消", 不导出成品。"""
+        import threading
+        from core import download
+        hit, toc = self._hit_with_toc(10)
+        stop = threading.Event()
+        stop.set()
+
+        with tempfile.TemporaryDirectory() as td, \
+                patch.object(engine, "_fetch_chapter", return_value="正文" * 50), \
+                patch.object(engine, "fetch_toc", return_value=toc):
+            with self.assertRaises(RuntimeError) as cm:
+                download.try_one(hit, lambda *a: None, td, "txt", False,
+                                 emit=lambda *a: None, stop=stop)
+            files = list(Path(td).glob("*.txt"))
+        self.assertIn("已取消", str(cm.exception))
+        self.assertFalse(files, "用户取消不该产出任何成品")
 
 
 if __name__ == "__main__":

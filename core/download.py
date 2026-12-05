@@ -125,11 +125,16 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None, gate=None,
     finally:
         book_stop.set()                 # 通知 watcher 退出
     if stop.is_set():
+        # 用户取消整批: 什么都不产出, 交给调用方按"取消"收尾。
         raise RuntimeError("已取消")
+    # book["stopped"] 也可能是这一本被时限中止(load_book 不再抛异常, 只置标志)。
+    stopped = bool(book.get("stopped")) or timed_out["hit"]
+    if stopped and book["ok"] == 0:
+        raise RuntimeError("正文下载超时(%ds), 0 章抓取成功" % int(limit or 0))
     if book["ok"] == 0:
         raise RuntimeError("正文 0/%d 章成功(书源被封)" % book["total"])
     path = export_one(book, out, fmt, batch, emit=emit)
-    if timed_out["hit"]:
+    if stopped:
         # 超时但已抓到部分: 照样导出(用户的章节能用一章是一章), 再报失败原因,
         # 让调用方把它计为"部分成功", 不至于白跑一趟。
         emit(("log", "《%s》 超时收尾 %d/%d 章 · 源[%s] → %s"

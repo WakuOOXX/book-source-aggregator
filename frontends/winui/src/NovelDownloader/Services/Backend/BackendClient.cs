@@ -800,6 +800,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             return;
         }
 
+        TryExitGracefully(p);
         try
         {
             if (!p.HasExited)
@@ -819,6 +820,31 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
         }
         catch
         {
+        }
+    }
+
+    /// <summary>
+    /// 优雅退出: 关闭后端 stdin, 其主循环读到 EOF 后自行收尾 (关 AI 联动桥、删除
+    /// bridge.json 发现文件), 最多等 800ms。此前直接结束整棵进程树, 后端来不及
+    /// 清理, 发现文件连同令牌残留在数据目录, 桥客户端会把它当成"软件在运行"。
+    /// 超时或失败都由调用方回退到结束进程树。
+    /// </summary>
+    private static void TryExitGracefully(Process p)
+    {
+        try
+        {
+            if (p.HasExited)
+            {
+                return;
+            }
+
+            p.StandardInput.Flush();
+            p.StandardInput.Close();
+            p.WaitForExit(800);
+        }
+        catch
+        {
+            // 管道已断或进程已退出: 交给调用方强制结束。
         }
     }
 

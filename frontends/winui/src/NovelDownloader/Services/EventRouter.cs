@@ -694,20 +694,13 @@ public sealed class EventRouter : IDisposable
         if (env.Cmd == "site.set" || env.Cmd == "site.remove")
         {
             // 站点速度表改动 → 进程页重新拉取整表 (数据源单一: site.list)。
-            return new ActionOp(() =>
-            {
-                ProcessesVm()?.OnSiteChanged();
-                _ = Task.Run(async () => await SendAfterSinkAsync("site.list"));
-            });
+            // 只发 SiteChanged: 进程页收到后走 backend.SiteListAsync()。
+            // 此前这里还额外 Task.Run 了一条裸 "site.list" 字符串, 那是把命令名
+            // 当 JSON 发给后端(必回「JSON 解析失败」), 且与页面的重拉重复。
+            return new ActionOp(() => ProcessesVm()?.OnSiteChanged());
         }
 
         return NullOp;
-    }
-
-    /// <summary>sink 回调里安全地补发一条查询命令 (事件动作内禁止 await)。</summary>
-    private async Task SendAfterSinkAsync(string line)
-    {
-        await _client.SendAsync(line);
     }
 
     /// <summary>ack 顶层扩展字段里的整数; 缺失/非数字返回 null。</summary>

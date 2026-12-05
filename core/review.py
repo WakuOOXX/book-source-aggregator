@@ -166,6 +166,45 @@ def norm_text(s):
     return re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", unescape_entities(s or ""))
 
 
+_CONTENT = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+
+
+def _replace_tracked(chars, a, b):
+    """chars = [(字符, 原文下标)]; 把子串 a 的每处出现换成 b, 产物记到 a 首字符的下标。"""
+    text = "".join(c for c, _ in chars)
+    out, pos = [], 0
+    for m in re.finditer(re.escape(a), text):
+        out.extend(chars[pos:m.start()])
+        out.extend((c, chars[m.start()][1]) for c in b)
+        pos = m.end()
+    out.extend(chars[pos:])
+    return out, "".join(c for c, _ in out)
+
+
+def norm_text_indexed(s):
+    """norm_text 的带下标版本 → (归一文本, 每个归一字符在原文中的下标)。
+
+    repair 用它把"归一正文里的位置"映射回原文。与 norm_text 逐步同口径:
+    按同一顺序还原实体, 再过滤内容字符。两者一旦不一致, 交叉校验给出的
+    上下文就会定位失败, 所以有测试逐例对比两个函数的结果。
+    """
+    chars = [(c, i) for i, c in enumerate(s or "")]
+    text = "".join(c for c, _ in chars)
+    if "&" in text:
+        for _ in range(3):
+            before = text
+            for a, b in _ENTITIES:
+                chars, text = _replace_tracked(chars, a, b)
+            ms = list(re.finditer(r"&#\d+;?", text))
+            for m in reversed(ms):
+                del chars[m.start():m.end()]
+            text = "".join(c for c, _ in chars)
+            if text == before:
+                break
+    keep = [(c, i) for c, i in chars if _CONTENT.match(c)]
+    return "".join(c for c, _ in keep), [i for _, i in keep]
+
+
 # ------------------------------------------------------------ 成品读取 ----
 def _strip_tags(fragment):
     t = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", fragment, flags=re.S | re.I)
@@ -189,6 +228,17 @@ def _epub_chapters(path):
     return out
 
 
+def _epub_author(path):
+    """EPUB 的 dc:creator —— 修复写回要原样带回, 否则重导出一次作者就没了。"""
+    try:
+        with zipfile.ZipFile(path) as z:
+            opf = z.read("OEBPS/content.opf").decode("utf-8", "ignore")
+    except Exception:
+        return ""
+    m = re.search(r"<dc:creator[^>]*>(.*?)</dc:creator>", opf, re.S)
+    return _strip_tags(m.group(1)).strip() if m else ""
+
+
 # TXT 编码候选, 按"误判概率低"排序。GB18030 放在 utf-8 之后: 中文网文
 # 存量里 GBK/GB18030 占比很高, 而 errors="ignore" 会把读不动的高位字节
 # 静默丢弃 —— 结果是"校验完成"但拿到的是残缺文本, 这是最坏的一种失败。
@@ -210,6 +260,32 @@ def _read_txt(path):
                      % "、".join(problems))
 
 
+def _txt_split(lines):
+    """TXT 行 → (头部行, 章节起始下标)。
+
+    头部 = 首个章头之前的全部内容, 去掉 '====' 分隔线和末尾空行: 软件导出
+    的成品是 书名/作者/来源书源/章数 四行; 第三方 TXT 没有分隔线, 书名、
+    简介、作者信息都在章头之前。头部原样保留在 book["header"], 修复写回时
+    不再丢。只认分隔线不够: 分隔线与首个章头之间的行会在写回时丢失。
+    """
+    start = next((i + 1 for i, ln in enumerate(lines)
+                  if set(ln.strip()) == {"="}), 0)
+    k = next((i for i in range(start, len(lines))
+              if is_chapter_head(lines[i].strip())), len(lines))
+    header = [ln for ln in lines[:k] if set(ln.strip()) != {"="}]
+    while header and not header[-1].strip():
+        header.pop()
+    return header, k
+
+
+def _txt_header_field(header, key):
+    for ln in header:
+        t = ln.strip()
+        if t.startswith(key + ":") or t.startswith(key + "："):
+            return t[len(key) + 1:].strip()
+    return ""
+
+
 def _txt_chapters(path):
     """TXT → [(章节名, 正文)]。头部元信息按 '====' 分隔线跳过;
     章节头 = 独占一行且以 第N章 / 第X乐章 开头的短行。
@@ -218,13 +294,11 @@ def _txt_chapters(path):
     正文首行缩进再抄一次, 按章头切分会得到"空章 + 正文章"两个条目,
     章数凭空翻倍(实测 500 章读成 1001)。
     """
-    raw = _read_txt(path)
-    lines = raw.splitlines()
-    start = 0
-    for i, ln in enumerate(lines):
-        if set(ln.strip()) == {"="}:
-            start = i + 1
-            break
+    lines = _read_txt(path).splitlines()
+    return _txt_chapters_from_lines(lines, _txt_split(lines)[1])
+
+
+def _txt_chapters_from_lines(lines, start):
     out = []
     cur_title, buf = "", []
     for ln in lines[start:]:
@@ -243,20 +317,33 @@ def _txt_chapters(path):
 
 
 def read_book(path):
-    """EPUB/TXT 成品 → {"title","path","chapters":[(名, 正文)]}。不支持的扩展名抛异常。"""
+    """EPUB/TXT 成品 → {"title","path","chapters":[(名, 正文)]}。不支持的扩展名抛异常。
+
+    另带 author/source (EPUB 取 dc:creator, TXT 取头部"作者:/来源书源:"行);
+    TXT 再带 "header" = 头部原始行。修复写回靠它们原样保留头部 —— 此前读不出
+    这些信息, 写回一次就把作者和来源写成了空白。
+    """
     p = Path(path)
     suf = p.suffix.lower()
     if suf == ".epub":
         chapters = _epub_chapters(p)
         title = p.stem
+        extra = {"author": _epub_author(p), "source": ""}
     elif suf == ".txt":
-        chapters = _txt_chapters(p)
+        lines = _read_txt(p).splitlines()
+        header, start = _txt_split(lines)
+        chapters = _txt_chapters_from_lines(lines, start)
         title = p.stem
+        extra = {"header": header,
+                 "author": _txt_header_field(header, "作者"),
+                 "source": _txt_header_field(header, "来源书源")}
     else:
         raise ValueError("不支持的文件类型: %s(仅 EPUB/TXT)" % p.name)
     # 文件名尾部带书源后缀(_源名)时去掉, 还原书名用于分组。
     title = re.sub(r"_[^_]{1,30}$", "", title) or p.stem
-    return {"title": title, "path": str(p), "chapters": chapters}
+    book = {"title": title, "path": str(p), "chapters": chapters}
+    book.update(extra)
+    return book
 
 
 # ------------------------------------------------------------- 本地规则 ----
@@ -376,16 +463,24 @@ def local_scan(title, chapters, on_progress=None, stop=None,
     return issues
 
 
-def _is(engine, kind, ch, text, fix, pair=None):
+def _is(engine, kind, ch, text, fix, pair=None, ctx=None, file=None):
     """构造一条 issue。pair=(错误写法, 正确写法) 供 repair 按词精确定位。
 
     v1.44.1: typo 类必须带上 pair —— 否则 repair 只能整表替换, 用户勾一个
     词会连带改掉全书其它词("在次强拍"曾被改成"再次强拍")。
+    ctx=(前文, 后文): pair 在**出错版本**归一正文里的上下文。交叉校验的单字
+    差异(他/她、的/地)一章里到处都是, repair 靠 ctx 才能只改对的那一处。
+    file: 这条问题要改哪个(些)版本文件 —— 版本文件名列表。repair.apply 按
+    它分发; 不带的话按组里第一个版本处理, 修复会落到不相干的书上。
     """
     it = {"engine": engine, "kind": kind, "ch": ch, "text": text, "fix": fix,
           "action": _ACTION.get(kind, "manual")}
     if pair:
         it["pair"] = list(pair)
+    if ctx:
+        it["ctx"] = list(ctx)
+    if file:
+        it["file"] = list(file) if isinstance(file, (list, tuple)) else [file]
     return it
 
 
@@ -480,6 +575,11 @@ def _should_have(key, group, keyed, have):
     return False
 
 
+# 交叉校验差异的上下文长度(前/后各取多少个归一字符)。repair 用它把"错写"定位
+# 到出错版正文里的唯一一处; 章节短于 2×_CTX 时取到章头/章尾为止。
+_CTX = 12
+
+
 def cross_scan(group, on_progress=None, stop=None):
     """同名书多版本逐章多数表决。group: [book_dict] (≥2 个)。
 
@@ -524,7 +624,8 @@ def cross_scan(group, on_progress=None, stop=None):
                 owner = names[have[0]]
                 issues.append(_is("cross", "gap", _label_display(key, titles),
                                   "缺章: %s 缺, %s 有正文"
-                                  % ("、".join(lack), owner), "从 %s 补齐" % owner))
+                                  % ("、".join(lack), owner), "从 %s 补齐" % owner,
+                                  file=lack))
                 continue
         # 比对只在"有这一章"的版本之间做(≥2 版才有意义)。
         if len(have) < 2:
@@ -570,13 +671,20 @@ def cross_scan(group, on_progress=None, stop=None):
                 if not a and not b:
                     continue
                 kind = "typo" if len(a) + len(b) <= 4 else "para"
+                # 「b」→「a」: b 是这一版(出错版)里的写法, a 是基准版的写法。
+                # 展示方向 = 修复方向 —— 之前写成「a」→「b」且 pair=(a, b),
+                # repair 在出错版里找 a(它本来就没有)或误伤别处, 判对了也修不对。
                 issues.append(_is("cross", kind, keyed[j][key][0][:30],
                                   "%s[%s]: 「%s」→「%s」%s" % (
-                                      label, names[j], a[:24] or "∅", b[:24] or "∅",
+                                      label, names[j], b[:24] or "∅", a[:24] or "∅",
                                       "(基准: %s)" % "、".join(names[gi(x)] for x in base_team)
                                       if judge else ""),
                                   "采用基准版" if judge else "人工核对",
-                                  pair=(a, b) if kind == "typo" and judge else None))
+                                  pair=(b, a) if kind == "typo" and judge else None,
+                                  ctx=(texts[pos][max(0, j1 - _CTX):j1],
+                                       texts[pos][j2:j2 + _CTX])
+                                  if kind == "typo" and judge else None,
+                                  file=names[j]))
                 shown += 1
     return issues
 
@@ -951,8 +1059,12 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
             continue
 
         counts = {}
+        # 本地规则与 AI 审校只扫主版本, 它们的问题都归主版本; 交叉校验的问题
+        # 已自带 file (具体出错版本 / 缺章的版本)。
+        primary_file = Path(primary["path"]).name
         for it in all_issues:
             counts[it["engine"]] = counts.get(it["engine"], 0) + 1
+            it.setdefault("file", [primary_file])
             emit(("arhit", (title, it)))
         versions = [Path(b["path"]).name for b in group]
         rp = _report_path(title, report_dir, versions=versions)

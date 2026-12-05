@@ -584,6 +584,41 @@ class TestAuthCommands(unittest.TestCase):
         self.assertEqual(o["type"], "error")
         self.assertIn("auth.fetch", o["cmd"])
 
+    def test_batch_start_failure_releases_state(self):
+        """启动失败也要收尾: 批量状态机释放、任务结束、下一轮能再启动。
+
+        此前失败只发 error 不发 auto_done, _auth_mgr 永不清空 —— 之后每次
+        批量抓取都被「已有批量抓取在进行」拒绝(v1.44.4 修复)。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "a.json").write_text(json.dumps(
+                [{"bookSourceName": "s", "bookSourceUrl": "https://a.com"}],
+                ensure_ascii=False), encoding="utf-8")
+            srv, buf = make_server(td)
+            with patch.object(server, "load_auth_state", return_value={}), \
+                 patch.object(server.core_auth.cdp_cookie, "launch_for_auth",
+                              side_effect=RuntimeError("浏览器起不来")):
+                feed(srv, {"cmd": "auth.batch.start"})
+                tid = srv._auth_task
+                self.assertIsNotNone(tid)
+                srv._tasks[tid]["_thread"].join(5)   # 等收尾任务结束
+            out = objs(buf)
+            auto = [o for o in out if o.get("kind") == "auto_done"]
+            self.assertEqual(len(auto), 1, out)
+            self.assertEqual(auto[0]["payload"]["error"], "浏览器起不来")
+            self.assertTrue(auto[0]["payload"]["stopped"])
+            self.assertIsNone(srv._auth_mgr)
+            self.assertEqual(srv._tasks[tid]["status"], "done")
+            # 收尾后再启动不再被"已有批量抓取在进行"挡住
+            with patch.object(server, "load_auth_state", return_value={}), \
+                 patch.object(server.core_auth.cdp_cookie, "launch_for_auth",
+                              side_effect=RuntimeError("again")):
+                feed(srv, {"cmd": "auth.batch.start"})
+                srv._tasks[srv._auth_task]["_thread"].join(5)
+            errs = [o for o in objs(buf)
+                    if "已有批量抓取" in str(o.get("message"))]
+            self.assertFalse(errs, errs)
+
 
 # ------------------------------------------------------- 数据目录/清理 ----
 from core import config as _cfg
@@ -1032,6 +1067,28 @@ class TestTaskRegistry(unittest.TestCase):
 
 
 # ------------------------------------------------------- AI 联动桥白名单 ------
+class TestBridgeStart(unittest.TestCase):
+    """v1.44.4: 全新数据目录里打开联动开关要能起来(先建目录再写发现文件)。"""
+
+    def test_start_creates_missing_data_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "brand-new" / "nested"
+            self.assertFalse(target.exists())
+            snap = _snapshot_cfg()
+            try:
+                _cfg.DATA_DIR = target
+                srv, buf = make_server(td)
+                info = srv.bridge_start()
+                self.assertTrue(info["port"] > 0)
+                disc = json.loads((target / "bridge.json").read_text(encoding="utf-8"))
+                self.assertEqual(disc["port"], info["port"])
+                self.assertFalse((target / "bridge.tmp").exists())
+                srv.bridge_stop()
+                self.assertFalse((target / "bridge.json").exists())
+            finally:
+                _restore_cfg(snap)
+
+
 class TestBridgeAllowlist(unittest.TestCase):
     """v1.44.3: 桥只放行搜索/校验/下载/任务控制/只读查询; 凭据、数据目录、
     清理、AI 配置、成品打开删除一律拒绝, 且被拒命令不得被执行。"""

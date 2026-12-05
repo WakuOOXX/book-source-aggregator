@@ -872,9 +872,11 @@ public sealed class AuthViewModel : ObservableObject
             return;
         }
         var s = e.Summary;
-        var summary = s.Stopped
-            ? $"批量已结束(手动停止): 秒过 {s.Instant} · 并行扫抓到 {s.Para} · 登录扫抓到 {s.LoginGot}/{s.Login}。"
-            : $"全自动完成: 秒过 {s.Instant} · 并行扫抓到 {s.Para} · 登录扫抓到 {s.LoginGot}/{s.Login}。";
+        var summary = s.Error is not null
+            ? $"[失败] 批量抓取中断: {s.Error}(已抓到的登录头已保留)"
+            : s.Stopped
+                ? $"批量已结束(手动停止): 秒过 {s.Instant} · 并行扫抓到 {s.Para} · 登录扫抓到 {s.LoginGot}/{s.Login}。"
+                : $"全自动完成: 秒过 {s.Instant} · 并行扫抓到 {s.Para} · 登录扫抓到 {s.LoginGot}/{s.Login}。";
         FinishBatch(summary);
         BatchFinished?.Invoke();
     }

@@ -458,7 +458,8 @@ class TestReviewFixesV1441(unittest.TestCase):
         """勾一个错字只能改这一个词, 不能连带改掉正确用法。"""
         from core import repair
         text = "他做了其它安排。演奏在次强拍进入，次月十号还有演出。范宁没有分辩。"
-        out = repair._replace_text(text, "typo", ("其它", "其他"))
+        out, why = repair._replace_text(text, "typo", ("其它", "其他"))
+        self.assertIsNone(why)
         self.assertIn("其他安排", out)
         self.assertIn("在次强拍", out)
         self.assertIn("次月十号", out)
@@ -468,7 +469,8 @@ class TestReviewFixesV1441(unittest.TestCase):
         """行内垃圾按片段删: '楼(本章未完！)梯' 必须还是 '楼梯'。"""
         from core import repair
         text = "他沿着楼(本章未完！)梯走了上去。\n真正的正文在下面。"
-        out = repair._replace_text(text, "watermark")
+        out, why = repair._replace_text(text, "watermark")
+        self.assertIsNone(why)
         self.assertIn("楼梯", out)
         self.assertIn("真正的正文在下面", out)
         self.assertNotIn("本章未完", out)

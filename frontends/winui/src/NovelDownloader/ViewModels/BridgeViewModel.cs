@@ -109,6 +109,8 @@ public sealed class BridgeViewModel : ObservableObject
         Running = true;
         OnPropertyChanged(nameof(TokenDisplay));
         OnPropertyChanged(nameof(Port));
+        // ListenAddress 由 Port 派生: 不通知的话页面一直显示 http://127.0.0.1:0。
+        OnPropertyChanged(nameof(ListenAddress));
         OnPropertyChanged(nameof(StartedAt));
         _settings?.SetOption(Services.SettingsStore.OptBridgeEnabled, true);
         Status = "运行中";
