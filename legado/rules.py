@@ -570,6 +570,12 @@ def _split_leaf(rule_body: str):
 def extract_chain(root, rule: str, want="str"):
     """统一入口。root: BeautifulSoup/Tag/字典/列表。want='str'|'nodes'|'values'。"""
     rule = (rule or "").strip()
+    # @css: 前缀(Legado JSoup 惯用): 剥前缀后按 CSS 子集解析(v1.44)
+    css_forced = False
+    m_css = re.match(r"^@css\s*[:：]\s*", rule, re.I)
+    if m_css:
+        css_forced = True
+        rule = rule[m_css.end():].strip()
     # 规则内 JS(<js>/@js:):引擎可用时交给 JS,失败归约为空(见 _apply_js_rule)
     if _has_js(rule) and _js() is not None:
         return _apply_js_rule(root, rule, want)
@@ -612,6 +618,13 @@ def extract_chain(root, rule: str, want="str"):
         return ""
     if base == "":
         return apply_replaces("", tail)
+    # v1.44: CSS 子集路由 —— 显式 @css: 前缀, 或含 CSS 特征(属性选择器、
+    # 伪类函数、>+/~ 组合器、tag+多类链)的选择器走 _css_extract; 不支持的
+    # 特征照旧判不匹配(归空), 不会比旧版更差。
+    toks_css, leaf_css = _split_leaf(base)
+    sel_text = "@".join(toks_css) if toks_css else ""
+    if css_forced or _looks_css(sel_text):
+        return _css_extract(root, sel_text, leaf_css, tail, want)
     # CSS 简单后代组合器(空格分隔,如 ".catalog_ls li a"):拆成 @ 链。
     # 仅当每段都是无空白的类/tag/id 简写(ASCII 词)时才拆,避免误伤
     # text.含空格文本/字面量;旧版此类规则必空(类名带空格永不匹配),
@@ -669,11 +682,23 @@ def _fill_vars(rule: str, root) -> str:
 
 
 def extract_value(root, rule: str) -> str:
-    """单值:支持 || 备选 与 && 拼接;dict/list 根支持 {{$.x}} 变量。"""
+    """单值:支持 || 备选 与 && 拼接;dict/list 根支持 {{$.x}} 变量。
+    v1.44:@put:{k:v,...} 变量入库 + @get:{key} 变量回填(参照 Legado
+    AnalyzeRule 的 put/get; 作用域 = 当前书源执行上下文, 跨阶段跨线程)。"""
     rule = (rule or "").strip()
     # 规则内 JS:优先于 ||/&& 切分(脚本里可能出现这些分隔符)
     if _has_js(rule) and _js() is not None:
         return _apply_js_rule(root, rule, "str")
+    rule = _apply_put(root, rule)
+    # 整条规则就是一次取值(@get:{key} [##替换尾]): 直接返回变量值, 不再当
+    # 规则解析 —— 回填值常以 / 或 $ 开头(如目录 URL), 二次解析会被误判成
+    # XPath/JSONPath 归空(语料 683 处 ruleBookInfo @get:{url} 即此形态)
+    m_get = re.fullmatch(r"\s*@get:\{([^{}]*?)\}\s*(##.*)?", rule)
+    if m_get:
+        d = _vars_scope() or {}
+        return apply_replaces(str(d.get(m_get.group(1).strip(), "")),
+                              m_get.group(2) or "")
+    rule = _fill_gets(rule)
     if isinstance(root, (dict, list)):
         filled = _fill_vars(rule, root)
         txt = filled if filled != rule else rule
@@ -700,12 +725,14 @@ def extract_value(root, rule: str) -> str:
 
 
 def extract_list(root, rule: str):
-    """集合规则 → 节点列表。规则可为多条 ||。"""
+    """集合规则 → 节点列表。规则可为多条 ||。v1.44: 支持 @put/@get。"""
     rule = (rule or "").strip()
     # 规则内 JS:优先于 || 切分(脚本里可能出现分隔符);JS 返回 JSON 数组
     # 可直接作节点列表(extract_value 对 dict/list 根按 JSONPath 取字段)
     if _has_js(rule) and _js() is not None:
         return _apply_js_rule(root, rule, "nodes")
+    rule = _apply_put(root, rule)
+    rule = _fill_gets(rule)
     out = []
     for alt in _split_outside(rule, ["||"]):
         try:
@@ -841,6 +868,498 @@ def js_fill_expressions(text: str) -> str:
         return _js_run(expr) or ""
 
     return _JS_EXPR.sub(rep, text)
+
+
+# ====================================================== 源内变量 @put/@get ===
+# 参照 Legado AnalyzeRule 的 put/get(上游: putMap + 作用域链 chapter→book→
+# ruleData→source)。本实现: 变量按书源执行上下文隔离存储 —— 作用域键 src_id
+# =(书源名, 站点URL), 由 engine 在搜索/详情/目录/正文各阶段 set_page_context
+# 注入, 跨线程共享(章节线程池每线程都会重设上下文): 搜索期 put 的值, 下载
+# 该书时的目录/正文阶段 get 得到。
+#
+# 语法(与语料实测形态一致, 2026-11-28 采样 267 源):
+#   @put:{key:rule,...}        值是规则(JSONPath/选择器链), 先求值再存;
+#                              多条逗号分隔, 引号内的逗号/花括号不拆
+#   @put:{"key":"rule",...}    带引号写法(真实语料常见 CSS 规则值)
+#   @get:{key}                 取出(未存过/无上下文 → 空串)
+# 求值时机: @put 在所在规则求值前执行(与上游 putRule 一致), @get 在规则
+# 求值前文本回填(与上游 makeUpRule 一致); <js> 脚本内的 @get 不替换。
+
+_VARS = {}                              # src_id -> {key: str}
+_VARS_LOCK = threading.Lock()
+_GET_RE = re.compile(r"@get:\{\s*([^{}]*?)\s*\}")
+
+
+def _vars_scope():
+    """当前线程所属书源的变量表; 无 src_id 上下文 → None(put/get 全部退化)。"""
+    page = getattr(_TL, "page", None) or {}
+    sid = page.get("src_id")
+    if sid is None:
+        return None
+    with _VARS_LOCK:
+        d = _VARS.get(sid)
+        if d is None:
+            d = {}
+            _VARS[sid] = d
+        return d
+
+
+def _split_put(rule: str):
+    """取规则中最后一个 @put:{...}(Legado 惯用尾缀), 花括号配平且引号内不计数。
+    返回 (entries_text, 剥除后的规则); 未找到/未闭合返回 (None, 原规则)。"""
+    i = rule.rfind("@put:{")
+    if i < 0:
+        return None, rule
+    j = i + len("@put:{")
+    depth, q = 1, None
+    while j < len(rule) and depth:
+        ch = rule[j]
+        if q:
+            if ch == q:
+                q = None
+        elif ch in "\"'":
+            q = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        j += 1
+    if depth:
+        return None, rule
+    return rule[i + 6: j - 1], (rule[:i] + rule[j:]).strip()
+
+
+def _split_put_entries(body: str):
+    """put 条目按顶层逗号拆分(引号/花括号/方括号/圆括号内不拆)。"""
+    parts, cur, depth, q = [], "", 0, None
+    for ch in body:
+        if q:
+            cur += ch
+            if ch == q:
+                q = None
+            continue
+        if ch in "\"'":
+            q = ch
+            cur += ch
+            continue
+        if ch in "[{(":
+            depth += 1
+        elif ch in "]})":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    return parts
+
+
+def _eval_put_value(val: str, root) -> str:
+    """put 的值本身是规则: || 备选逐个求值, 首个非空即用; 空/异常归空串。
+    JSON 根的 JSONPath 直查(缺失键在 extract_value 会归约成 "None" 字符串,
+    这里按 None 处理, 让 || 备选正确落到下一项)。"""
+    for part in _split_outside(val, ["||"]):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if isinstance(root, (dict, list)) and part.startswith("$"):
+                hits = jsonpath_find(root, part)
+                r = next((str(v) for v in hits
+                          if v is not None and not isinstance(v, (dict, list))), "")
+            else:
+                r = extract_value(root, part) or ""
+        except Exception:
+            r = ""
+        if r:
+            return r
+    return ""
+
+
+def _apply_put(root, rule: str) -> str:
+    """规则里的 @put:{...} 求值入库并从规则中剥除; 无 put 原样返回。"""
+    body, cleaned = _split_put(rule)
+    if body is None:
+        return rule
+    d = _vars_scope()
+    if d is not None:
+        for ent in _split_put_entries(body):
+            k, _, v = ent.partition(":")
+            k = k.strip().strip("\"'")
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            if not k or not v:
+                continue
+            try:
+                d[k] = _eval_put_value(v, root)
+            except Exception:
+                d[k] = ""
+    return cleaned
+
+
+def _fill_gets(rule: str) -> str:
+    """@get:{key} → 源内变量值(无上下文/未存过 → 空串); <js> 脚本内不替换,
+    脚本块本身原样保留(re.split 会连标签一起吃掉, 故用 finditer 分段)。"""
+    if "@get:{" not in rule:
+        return rule
+    d = _vars_scope() or {}
+
+    def rep(m):
+        return str(d.get(m.group(1).strip(), ""))
+
+    out, pos = [], 0
+    for m in _JS_BLOCK.finditer(rule):
+        out.append(_GET_RE.sub(rep, rule[pos: m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_GET_RE.sub(rep, rule[pos:]))
+    return "".join(out)
+
+
+# ======================================================== CSS 选择器子集 ====
+# v1.44: @css: 前缀与 CSS 特征规则的翻译层, 产物复用既有步骤执行器(Tag
+# find_all + 属性谓词)。支持面 = 语料实测常用子集(2026-11-28 采样 115 源):
+#   组合器: 空格(后代) / >(直接子代) / +(紧邻兄弟) / ~(后续兄弟)
+#   属性:   [a=b] [a^=b] [a$=b] [a*=b] [a~=b] [a!=b] [a|=b]
+#   伪类:   :eq(n) :first :last :not(单选择器) :contains(t) :containsOwn(t)
+#           :matches(re) :matchesOwn(re) :nth-child(n) :first-child :last-child
+#   逗号多选取并集(保序去重)
+# 不支持的伪类(:has 等)与裸属性存在([a] 无 =)一律判不匹配 —— 与旧版
+# "整串归空"同效, 绝不出现"从对变错"。tag.a.b 多类链旧版整串当 tag 名归空,
+# 现按类交集匹配(从无到有)。
+
+def _looks_css(s: str) -> bool:
+    """选择器是否带 CSS 特征(有 = 的属性选择器/伪类函数/组合器/tag+多类链)。"""
+    if not s:
+        return False
+    if re.search(r"\[[^\]]*[\^$*~|!]?=[^\]]*\]", s):
+        return True
+    if re.search(r"::?[A-Za-z][\w-]*\(", s):
+        return True
+    if re.search(r"::?(?:first|last|first-child|last-child)\b", s):
+        return True
+    if re.search(r"[\w\)\]]\s*[>+~]\s*", s):
+        return True
+    if re.match(r"^[A-Za-z][\w-]*(\.[A-Za-z_][\w-]*){2,}", s):
+        return True
+    # 空格后代链里有 tag.class 单元(如 "ul.book_list li a")—— 通用链会把
+    # "ul.book_list" 当裸 tag 名丢失类过滤(命中全部 ul), CSS 层才是正确语义
+    if re.search(r"(?:^|\s)(?!tag\.|class\.|id\.|text\.)[A-Za-z][\w-]*\.[A-Za-z_][\w-]*(?:$|\s|[>+~\[])", s):
+        return True
+    return False
+
+
+def _parse_css_unit(s: str):
+    """单个复合选择器 → dict(tag, classes, id, attrs, pseudos); 解析不了回 None。
+    attrs 项 = (属性名, 运算符, 值), 运算符 "" = 属性存在; pseudos 项 = (名, 参数)。"""
+    m = re.match(r"^([A-Za-z*][\w-]*|\*)(?![\w-])", s)
+    tag = m.group(1) if m else None
+    i = m.end() if m else 0
+    classes, attrs, pseudos = [], [], []
+    cid = None
+    while i < len(s):
+        ch = s[i]
+        if ch == ".":
+            mm = re.match(r"\.([A-Za-z_][\w-]*)", s[i:])
+            if not mm:
+                return None
+            classes.append(mm.group(1))
+            i += mm.end()
+        elif ch == "#":
+            mm = re.match(r"#([\w-]+)", s[i:])
+            if not mm:
+                return None
+            cid = mm.group(1)
+            i += mm.end()
+        elif ch == "[":
+            j = s.find("]", i)
+            if j < 0:
+                return None
+            am = re.match(r"^\s*([\w:-]+)\s*([~^$*|]?=!?)\s*(.*?)\s*$", s[i + 1: j])
+            if not am:
+                return None
+            attrs.append((am.group(1), am.group(2),
+                          am.group(3).strip().strip("\"'")))
+            i = j + 1
+        elif ch == ":":
+            mm = re.match(r"::?([A-Za-z][\w-]*)(?:\(([^()]*(?:\([^()]*\))?[^()]*)\))?", s[i:])
+            if not mm:
+                return None
+            pseudos.append((mm.group(1).lower(), (mm.group(2) or "").strip()))
+            i += mm.end()
+        else:
+            return None
+    return {"tag": tag, "classes": classes, "id": cid,
+            "attrs": attrs, "pseudos": pseudos}
+
+
+def _split_css_alts(sel: str):
+    """逗号多选按顶层逗号拆分(引号/括号/方括号内不拆)。"""
+    parts, cur, depth, q = [], "", 0, None
+    for ch in sel:
+        if q:
+            cur += ch
+            if ch == q:
+                q = None
+            continue
+        if ch in "\"'":
+            q = ch
+            cur += ch
+            continue
+        if ch in "[(":
+            depth += 1
+        elif ch in "])":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        parts.append(cur)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _split_css_seq(alt: str):
+    """复合选择器 → [(组合器, 单元文本), ...]; 组合器 ∈ {' ', '>', '+', '~'}。"""
+    seq, buf, pending = [], "", " "
+    depth, q, i = 0, None, 0
+    while i < len(alt):
+        ch = alt[i]
+        if q:
+            buf += ch
+            if ch == q:
+                q = None
+            i += 1
+            continue
+        if ch in "\"'":
+            q = ch
+            buf += ch
+            i += 1
+            continue
+        if ch in "[(":
+            depth += 1
+        elif ch in "])":
+            depth = max(0, depth - 1)
+        if depth == 0 and ch in " \t\n>+~":
+            if ch in ">+~":
+                if buf.strip():
+                    seq.append((pending, buf.strip()))
+                    buf = ""
+                pending = ch
+            else:
+                # 空格 = 后代组合器: 立即冲刷当前单元; 显式 >+/~ 之后的空格
+                # 只结束该单元, 不覆盖组合器语义
+                if buf.strip():
+                    seq.append((pending if pending in ">+~" else " ", buf.strip()))
+                    buf = ""
+                pending = " "
+            i += 1
+            continue
+        buf += ch
+        i += 1
+    if buf.strip():
+        seq.append((pending, buf.strip()))
+    return seq
+
+
+def _css_attr_ok(el, name, op, val):
+    if not op:
+        return el.get(name) is not None
+    got = el.get(name)
+    if got is None:
+        return False
+    if isinstance(got, list):
+        got = " ".join(got)
+    got = str(got)
+    if op == "=":
+        return got == val
+    if op == "!=":
+        return got != val
+    if op == "^=":
+        return bool(val) and got.startswith(val)
+    if op == "$=":
+        return bool(val) and got.endswith(val)
+    if op == "*=":
+        return bool(val) and val in got
+    if op == "~=":
+        return bool(val) and val in got.split()
+    if op == "|=":
+        return got == val or got.startswith(val + "-")
+    return False
+
+
+def _el_text(el, own=False):
+    if own:
+        return norm_text("".join(el.find_all(string=True, recursive=False)))
+    return norm_text(el.get_text())
+
+
+def _css_match_el(el, unit):
+    """元素是否命中单个复合选择器(:eq/:first/:last 是列表位置过滤, 此处跳过)。"""
+    if unit is None:
+        return False
+    tag = unit["tag"]
+    if tag and tag != "*" and (el.name or "").lower() != tag.lower():
+        return False
+    if unit["id"] and el.get("id") != unit["id"]:
+        return False
+    cls = el.get("class") or []
+    for c in unit["classes"]:
+        if c not in cls:
+            return False
+    for name, op, val in unit["attrs"]:
+        if not _css_attr_ok(el, name, op, val):
+            return False
+    for pname, arg in unit["pseudos"]:
+        if pname in ("eq", "first", "last"):
+            continue
+        if pname == "not":
+            inner = _parse_css_unit(arg)
+            if inner is not None and _css_match_el(el, inner):
+                return False
+            continue
+        if pname == "contains":
+            if arg not in _el_text(el):
+                return False
+            continue
+        if pname == "containsown":
+            if arg not in _el_text(el, own=True):
+                return False
+            continue
+        if pname in ("matches", "matchesown"):
+            try:
+                if not re.search(arg, _el_text(el, own=(pname == "matchesown"))):
+                    return False
+            except re.error:
+                return False
+            continue
+        if pname in ("nth-child", "first-child", "last-child"):
+            parent = el.parent
+            if parent is None:
+                return False
+            sibs = [c for c in parent.children if isinstance(c, Tag)]
+            try:
+                pos = sibs.index(el) + 1
+            except ValueError:
+                return False
+            if pname == "nth-child":
+                try:
+                    if pos != int(arg.strip()):
+                        return False
+                except (ValueError, TypeError):
+                    return False
+            elif pname == "first-child":
+                if pos != 1:
+                    return False
+            else:
+                if pos != len(sibs):
+                    return False
+            continue
+        return False                        # 未支持伪类 → 判不匹配(保持归空语义)
+    return True
+
+
+def _pos_filter(unit, lst):
+    """:eq(n)/:first/:last —— 对"本阶段收集结果"做列表位置过滤(JSoup 口径)。"""
+    for pname, arg in unit["pseudos"]:
+        if pname == "eq":
+            try:
+                n = int(arg.strip())
+            except (ValueError, TypeError):
+                return []
+            lst = [lst[n]] if -len(lst) <= n < len(lst) else []
+        elif pname == "first":
+            lst = lst[:1]
+        elif pname == "last":
+            lst = lst[-1:]
+    return lst
+
+
+def _css_collect(nodes, unit):
+    """后代收集: 对 nodes 的全部后代做单元匹配, 再过列表位置伪类。"""
+    out = []
+    tname = unit["tag"] if unit["tag"] and unit["tag"] != "*" else True
+    for nd in nodes:
+        if not isinstance(nd, Tag):
+            continue
+        for el in nd.find_all(tname):
+            if _css_match_el(el, unit):
+                out.append(el)
+    return _pos_filter(unit, out)
+
+
+def _css_select(root, sel: str):
+    """CSS 子集求值: 逗号多选取并集(保序去重); 组合器 空格/>/+/~。"""
+    base = [root] if isinstance(root, Tag) else []
+    seen, out = set(), []
+    for alt in _split_css_alts(sel):
+        cur = base
+        for comb, utext in _split_css_seq(alt):
+            unit = _parse_css_unit(utext)
+            if unit is None:
+                cur = []
+                break
+            if comb == " ":
+                cur = _css_collect(cur, unit)
+            elif comb == ">":
+                nxt = []
+                tname = unit["tag"] if unit["tag"] and unit["tag"] != "*" else True
+                for nd in cur:
+                    if not isinstance(nd, Tag):
+                        continue
+                    for c in nd.find_all(tname, recursive=False):
+                        if _css_match_el(c, unit):
+                            nxt.append(c)
+                cur = _pos_filter(unit, nxt)
+            else:                           # '+' 紧邻兄弟 / '~' 后续兄弟
+                nxt = []
+                for nd in cur:
+                    if not isinstance(nd, Tag):
+                        continue
+                    sibs = []
+                    s = nd.next_sibling
+                    while s is not None:
+                        if isinstance(s, Tag):
+                            sibs.append(s)
+                        s = s.next_sibling
+                    if comb == "+":
+                        if sibs and _css_match_el(sibs[0], unit):
+                            nxt.append(sibs[0])
+                    else:
+                        for s2 in sibs:
+                            if _css_match_el(s2, unit):
+                                nxt.append(s2)
+                cur = _pos_filter(unit, nxt)
+            if not cur:
+                break
+        for el in cur:
+            k = id(el)
+            if k not in seen:
+                seen.add(k)
+                out.append(el)
+    return out
+
+
+def _css_extract(root, sel: str, leaf, tail: str, want="str"):
+    """CSS 子集提取入口。旧式 tag./class./id. 前缀 + 多类链(tag.div.bg-x)先
+    转纯 CSS(纯数字下标结尾的 tag.a.1 不在此列, 仍走通用链)。"""
+    s = sel.strip()
+    m = re.match(r"^(tag|class|id)\.(.+)$", s)
+    if m and re.match(r"^[A-Za-z][\w-]*(\.[A-Za-z_][\w-]*)+$", m.group(2)):
+        s = {"tag": m.group(2), "class": "." + m.group(2),
+             "id": "#" + m.group(2)}[m.group(1)]
+    nodes = _css_select(root, s)
+    if want == "nodes":
+        return [n for n in nodes if isinstance(n, Tag)]
+    if leaf:
+        out = "".join(_leaf(n, leaf) for n in nodes if isinstance(n, Tag))
+    else:
+        out = "".join("".join(n.stripped_strings) for n in nodes if isinstance(n, Tag))
+    return apply_replaces(out, tail)
 
 
 # ========================================================== 正文 HTML→文本 ==

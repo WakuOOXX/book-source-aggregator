@@ -51,3 +51,7 @@ frontends/**/bin/
 frontends/**/obj/
 frontends/**/.vs/
 frontends/**/*.user
+
+# AI 联动桥发现文件:含活动 Bearer 令牌,纯运行时产物(桥开启时写,退出删除)
+# v1.44 起出库 —— 曾随 f59c8a1 误入库(令牌已随旧进程死亡失效)
+bridge.json

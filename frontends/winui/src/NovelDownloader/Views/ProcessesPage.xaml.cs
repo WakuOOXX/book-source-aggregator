@@ -69,6 +69,9 @@ public sealed partial class ProcessesPage : Page
         }
 
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        // v1.44: 这两个订阅原先只在构造器挂、不退订, 页面实例会被单例 VM 滞留。
+        ViewModel.SiteEdited -= OnSiteEdited;
+        ViewModel.SiteChanged -= OnSiteChanged;
     }
 
     // --------------------------------------------------- 站点速度表 (v1.43) --

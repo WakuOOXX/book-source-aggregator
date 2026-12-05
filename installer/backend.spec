@@ -29,6 +29,7 @@ hiddenimports = [
     "core.auth_manager",
     "core.config",
     "core.download",
+    "core.merge",
     "core.mem",
     "core.search",
     "core.verify",
@@ -44,6 +45,11 @@ hiddenimports = [
     "curl_cffi",
     "websocket",
     "bs4",
+    # v1.44.2 多版本合并用的纯 Python 库(无 C 扩展, 静态分析能扫到, 见下:
+    # charset_normalizer 随 requests, ftfy/diff-match-patch 需显式列出)
+    "charset_normalizer",
+    "ftfy",
+    "diff_match_patch",
 ] + mr_hidden
 
 a = Analysis(

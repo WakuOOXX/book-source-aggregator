@@ -28,6 +28,14 @@ public sealed partial class LogSettingsPage : Page
         InitializeComponent();
     }
 
+    protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        // VM 是 App 级单例、页面每次导航新建: 离开即退订防实例滞留 (v1.44 对齐成对纪律)。
+        ViewModel.DirMigrated -= OnDirMigrated;
+        ViewModel.ClearFinished -= OnClearFinished;
+    }
+
     protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);

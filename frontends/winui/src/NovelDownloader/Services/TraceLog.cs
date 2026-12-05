@@ -9,6 +9,7 @@ internal static class TraceLog
     private static readonly string Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "novel_ui_trace.log");
     private static readonly object Lock = new();
 
+    [System.Diagnostics.Conditional("DEBUG")]
     public static void Write(string msg)
     {
         try

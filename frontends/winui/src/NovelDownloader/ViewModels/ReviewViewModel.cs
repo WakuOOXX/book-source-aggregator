@@ -84,6 +84,8 @@ public sealed class ReviewViewModel : ObservableObject
     private bool _hasReport;
     private string _reportTitle = "";
     private string _reportCountsText = "";
+    private IReadOnlyList<string> _reportVersions = Array.Empty<string>();
+    private IReadOnlyList<string> _reportPaths = Array.Empty<string>();
 
     public ReviewViewModel(SettingsStore? settings = null)
     {
@@ -424,6 +426,31 @@ public sealed class ReviewViewModel : ObservableObject
         private set => SetProperty(ref _reportCountsText, value);
     }
 
+    /// <summary>报告涉及的版本文件名 (v1.44.2, 供「生成校对版」显示)。</summary>
+    public IReadOnlyList<string> ReportVersions
+    {
+        get => _reportVersions;
+        private set
+        {
+            _reportVersions = value;
+            OnPropertyChanged(nameof(CanGenerateMerge));
+        }
+    }
+
+    /// <summary>各版本绝对路径 (服务端写入报告); 旧报告为空。</summary>
+    public IReadOnlyList<string> ReportPaths
+    {
+        get => _reportPaths;
+        private set
+        {
+            _reportPaths = value;
+            OnPropertyChanged(nameof(CanGenerateMerge));
+        }
+    }
+
+    /// <summary>多版本才允许合并 (单版本合并没意义)。</summary>
+    public bool CanGenerateMerge => Math.Max(_reportVersions.Count, _reportPaths.Count) > 1;
+
     /// <summary>ardone 到达后待拉取的报告文件名 (reports.get 的 name 参数)。</summary>
     public string? PendingReportName
     {
@@ -493,7 +520,7 @@ public sealed class ReviewViewModel : ObservableObject
         {
             GroupOf(issue.Kind, issue.Engine).Issues.Add(new ReportIssueRow(
                 issue.Ch, EngineDisplay(issue.Engine), issue.Text,
-                issue.Fix ?? "", issue.Action ?? "manual"));
+                issue.Fix ?? "", issue.Action ?? "manual", issue.Pair));
         }
 
         // 组排序: 按静态表的 display 顺序, 未知分组排最后。
@@ -510,6 +537,8 @@ public sealed class ReviewViewModel : ObservableObject
         }
 
         ReportTitle = report.Title;
+        ReportVersions = report.Versions ?? Array.Empty<string>();
+        ReportPaths = report.Paths ?? Array.Empty<string>();
         var engineText = string.Join(" · ",
             report.Counts.Select(kv => $"{EngineDisplay(kv.Key)} {kv.Value}"));
         ReportCountsText = $"《{report.Title}》 共 {report.Issues.Count} 个问题"
@@ -638,13 +667,15 @@ public sealed class ReportGroup
 public sealed class ReportIssueRow : ObservableObject
 {
     public ReportIssueRow(string chapter, string engineDisplay, string text,
-        string note = "", string action = "manual")
+        string note = "", string action = "manual",
+        IReadOnlyList<string>? pair = null)
     {
         Chapter = chapter;
         EngineDisplay = engineDisplay;
         Text = text;
         Note = note;
         Action = action;
+        Pair = pair;
     }
 
     public string Chapter { get; }
@@ -656,6 +687,9 @@ public sealed class ReportIssueRow : ObservableObject
 
     /// <summary>分类型动作: replace/refetch/manual (后端 repair.apply 按 此分派)。</summary>
     public string Action { get; }
+
+    /// <summary>v1.44.1 typo 目标词 [错, 对]; repair.apply 缺它会拒绝执行。</summary>
+    public IReadOnlyList<string>? Pair { get; }
 
     private bool _selected;
     public bool Selected

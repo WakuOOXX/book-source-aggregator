@@ -115,6 +115,20 @@ public sealed partial class SourcesPage : Page
 
     // ------------------------------------------------------- 清单操作 --
 
+    /// <summary>恢复已移出: 把目录下被隐藏的书源重新纳入清单(v1.44.2)。</summary>
+    private async void RestoreSources_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.AppendLog("[失败] 后端未运行, 无法恢复清单。");
+            return;
+        }
+
+        await backend.SourcesRestoreAsync();
+        await RefreshSourcesListAsync("恢复已移出后");
+    }
+
     private async void RemoveFile_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: SourceFileItem item })

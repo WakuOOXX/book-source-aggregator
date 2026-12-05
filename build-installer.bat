@@ -13,7 +13,12 @@ rem  prereq: dotnet SDK / .build-venv (Python 3.12 + pyinstaller)
 rem          / Inno Setup 6 / local shuyuan\bookSource.json (seed, not in git)
 rem ============================================================
 
-set VERSION=1.31
+rem VERSION: single source is the VERSION line in server.py (csproj must be
+rem kept in sync manually). Parsed here so the installer artifact name can
+rem never drift from the backend build.
+set "VERSION="
+for /f "tokens=3" %%a in ('findstr /b /c:"VERSION = " "%~dp0server.py"') do set "VERSION=%%~a"
+if not defined VERSION set "VERSION=0.0.0"
 set VENV=.build-venv
 set STAGING=installer\staging
 

@@ -65,6 +65,7 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -106,8 +107,9 @@ public partial class App : Application
         LogVM = new LogViewModel(Settings);
         Router.Attach(LogVM);
 
-        // AI 联动页 VM (v1.43): bridge.* ack + scope=bridge 调用记录。
-        BridgeVM = new BridgeViewModel();
+        // AI 联动页 VM (v1.43): bridge.* ack + scope=bridge 调用记录; v1.44 起注入
+        // Settings 把开关状态持久化到 settings.json (启动自动恢复)。
+        BridgeVM = new BridgeViewModel(Settings);
         Router.Attach(BridgeVM);
 
         Router.HelloReceived += OnHelloReceived;
@@ -159,10 +161,46 @@ public partial class App : Application
             }
 
             await backend.InitAsync();
+            await RestoreBridgeAsync();     // v1.44: 桥开关状态恢复 (记忆开启→自动重启桥)
         }
         catch (Exception ex)
         {
             vm?.AppendLog($"[失败] 后端启动异常: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 桥状态恢复 (v1.44): 先 bridge.status 校正开关与后端真实状态 (ack 走
+    /// EventRouter → BridgeVM.ApplyStatusAck); settings.json 记忆上次退出前
+    /// 桥为开 → 自动 bridge.start 重建, 修掉"重启软件须手动开桥"缺口。
+    /// </summary>
+    private static async Task RestoreBridgeAsync()
+    {
+        var backend = Backend;
+        var settings = Settings;
+        if (backend is null || settings is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await backend.BridgeStatusAsync();
+        }
+        catch
+        {
+        }
+
+        if (settings.GetOption(Services.SettingsStore.OptBridgeEnabled, false))
+        {
+            try
+            {
+                await backend.BridgeStartAsync();
+            }
+            catch (Exception ex)
+            {
+                MainVM?.AppendLog($"[失败] AI 联动桥自动恢复失败: {ex.Message}");
+            }
         }
     }
 

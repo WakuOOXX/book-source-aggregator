@@ -13,7 +13,9 @@ namespace NovelDownloader.Services.Backend;
 //      {"type":"hello", ...} / {"type":"ack", ...} / {"type":"busy", ...} / {"type":"error", ...}
 //    payload 为元组(JSON 数组)或对象; 字段名与 core 结构逐字同名 (snake_case)。
 //
-//  20 种 kind 与 payload 形状 (源自 cli.py report() 与 core/{search,verify,download,review}.py 的 emit):
+//  core 事件契约 20 种 kind + 登录头批量 4 种 (pprog/lprog/login_stage/auto_done,
+//  v1.41 auth.batch 经 _auth_batch_emit 直通/转译) = 解析器实际处理 24 种。
+//  payload 形状 (源自 cli.py report() 与 core/{search,verify,download,review}.py 的 emit):
 //    log        string
 //    sprog      string
 //    hit        object {source,name,author,kind,book_url,last_chapter,intro}
@@ -34,10 +36,11 @@ namespace NovelDownloader.Services.Backend;
 //    arhit      [书名, issue{engine,kind,ch,text,fix}]                      (v1.42, 单条问题)
 //    ardone     [书名, 问题数, 报告路径, {engine:count}]                    (v1.42, 单本完成)
 //    arerr      string                                                     (v1.42, 校验错误)
+//    pprog / lprog / login_stage / auto_done          (v1.41, 登录头批量三段式, 形状见 EventRouter)
 // =====================================================================================
 
 /// <summary>
-/// 所有后端 core 事件的基类。Kind 为事件映射表里的 20 种之一。
+/// 所有后端 core 事件的基类。Kind 为事件映射表里的 24 种之一 (core 契约 20 + 登录头批量 4)。
 /// TaskId 为 v1.42 起的任务归属 (下载/审查事件由信封填入, 供「进程」页按 id 归行; 其余为 null)。
 /// Scope 为 v1.43 起的日志页来源分组 (log 事件由信封填入: search/verify/review/download/auth/bridge; 其余为 null)。
 /// </summary>
@@ -417,7 +420,9 @@ public sealed class DownloadsListResult
 // ---------------------- 校验审查 / 任务化 ack 数据 (v1.42) ----------------------
 
 /// <summary>arhit 单条问题 / 报告 issues 单项: engine/kind/ch/text/fix (字段名与 core.review 逐字同名)。
-/// v1.43 加 note (修复说明) 与 action (replace/refetch/manual 分类型动作)。</summary>
+/// v1.43 加 note (修复说明) 与 action (replace/refetch/manual 分类型动作)。
+/// v1.44.1 加 pair (typo 的目标词 [错, 对]): repair.apply 靠它精确替换,
+/// 缺 pair 时后端拒绝执行, 避免整表替换误伤正确用法。</summary>
 public sealed record ReviewIssueDto(
     [property: JsonPropertyName("engine")] string Engine,
     [property: JsonPropertyName("kind")] string Kind,
@@ -425,7 +430,8 @@ public sealed record ReviewIssueDto(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("fix")] string? Fix = null,
     [property: JsonPropertyName("note")] string? Note = null,
-    [property: JsonPropertyName("action")] string? Action = null);
+    [property: JsonPropertyName("action")] string? Action = null,
+    [property: JsonPropertyName("pair")] IReadOnlyList<string>? Pair = null);
 
 /// <summary>reports.get 的 report 本体 (downloads/reports/&lt;书名&gt;.review.json, server 原样回传)。</summary>
 public sealed record ReportDto(
@@ -434,7 +440,10 @@ public sealed record ReportDto(
     [property: JsonPropertyName("time")] string Time,
     [property: JsonPropertyName("versions")] IReadOnlyList<string> Versions,
     [property: JsonPropertyName("counts")] IReadOnlyDictionary<string, int> Counts,
-    [property: JsonPropertyName("issues")] IReadOnlyList<ReviewIssueDto> Issues);
+    [property: JsonPropertyName("issues")] IReadOnlyList<ReviewIssueDto> Issues,
+    // v1.44.2: 各版本的绝对路径(服务端写入), 供「生成校对版」「应用修复」直接用。
+    // 旧报告没有该字段 → null, 前端回退按文件名拼 downloads/ 目录。
+    [property: JsonPropertyName("paths")] IReadOnlyList<string>? Paths = null);
 
 /// <summary>tasks.list 的 items 单项 (server._task_payload, 字段名逐字同名)。
 /// status ∈ queued/run/pause/done/cancel/fail (限流冷却由前端按 dlcool 自行叠加, 后端无 cool)。</summary>

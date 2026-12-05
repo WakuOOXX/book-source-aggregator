@@ -81,6 +81,11 @@ AUTO_PARA_SETTLE = 8.0  # 并行扫: 页面提交后再等的秒数(Set-Cookie �
 # 正文下载是另一回事:同一本书的章节全来自同一个站,并发越高越容易触发限流/封禁,
 # 所以刻意压低,不要跟着搜索一起调大。
 DOWNLOAD_WORKERS = 10
+# 单本正文下载总时限(秒, v1.44.1)。到点停止抓取, 已抓到的章照样导出,
+# 并在失败原因里注明"超时, 已拿到 N/M 章"。设 0 关闭。
+# 依据: 原来正文阶段无总时限, 极慢源会一章一章把上千章拖下去(实测卡十几分钟),
+# 后面的候选源全部排不上队; 一本正常 1000+ 章的书在常规网速下 3-5 分钟内完成。
+BOOK_DEADLINE = 240
 # 下载限流策略(v1.42): auto=自动·先快后慢(高并发起步,限流即冷却降速,平稳后回速),
 # gentle/std/aggr=温和/标准/激进的固定请求间隔。取值域见 legado/throttle.POLICIES。
 DOWNLOAD_POLICY = "auto"
@@ -93,6 +98,9 @@ REPORT_DIRNAME = "reports"   # 校验报告目录(downloads/reports/)
 SHORT_CHAPTER = 300          # 短章阈值(字): 低于判"异常短章"
 EMPTY_CHAPTER = 200          # 空壳阈值(字): 低于判"疑似缺页/空壳"
 QUOTE_DIFF = 2               # 引号不配对容差(“ 与 ” 差值超过该数才报)
+# 交叉表决的体量闸(2026-12-04): 基准队章均字数须达到全场最长版本的此比例,
+# 否则不判对错只报差异 —— 防"残缺镜像"以票数优势冒充权威基准。
+TEXT_RATIO = 0.5
 
 # 书源校验的请求头统一走 engine.source_headers(书源 header + 用户登录头/Cookie,
 # UA 缺省 DEFAULT_UA)—— 旧版独立 VERIFY_UA(Chrome/114 Edg/114)已被 WAF 大量
