@@ -27,7 +27,7 @@ Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Le
 
 ## 装来用
 
-到 [Releases](https://github.com/WakuOOXX/book-source-aggregator/releases/latest) 下 `BookSourceAggregator-Setup-1.31.exe`，双击装，目录随便选。
+到 [Releases](https://github.com/WakuOOXX/book-source-aggregator/releases/latest) 下载最新版的 `BookSourceAggregator-Setup-<版本号>.exe`，双击装，目录随便选。
 
 首次启动会播种一份内置书源清单，直接搜书就行；也可以去「书源」页放自己的 Legado JSON。安装包把 WinUI 前端、冻结的 Python 后端和 JS 引擎全打包了，目标机器不用装 Python 或 .NET。卸载只删程序本身，不动书源、下载的书和登录头。
 
@@ -36,7 +36,7 @@ Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Le
 ```bash
 git clone https://github.com/WakuOOXX/book-source-aggregator.git
 cd book-source-aggregator
-pip install requests beautifulsoup4 lxml websocket-client curl_cffi
+pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy diff-match-patch
 pip install mini-racer        # 可选, 装了就解锁带 JS 的书源
 python server.py              # JSONL 后端, 正常由 WinUI 前端自动拉起
 python cli.py                 # 或直接用命令行版
@@ -51,7 +51,7 @@ dotnet test  frontends/winui/NovelDownloader.sln -c Debug
 
 ## 怎么用
 
-界面导航收在标题栏左上角那个 ☰ 里，点了从左边滑出毛玻璃面板：搜索 / 书源 / 下载 / 登录头 / 日志与设置，再点一次收起。运行日志统一在窗口底部，可折叠。
+界面导航在窗口左侧，默认只显示图标，点标题栏左上角的 ☰ 展开成带文字的列表：搜索 / 书源 / 下载 / 登录头 / 校验 / AI 联动，最下面是进程 / 日志 / 设置。
 
 输入书名或作者回车就是搜索。书源分组下拉能限定只搜某组（先用书源页校验出「可用」组），域下拉默认「自动」，书名/作者/分类/简介任一项命中就留。结果表五列：书名 / 作者 / 分类 / 最新章节 / 书源。
 
@@ -59,7 +59,7 @@ dotnet test  frontends/winui/NovelDownloader.sln -c Debug
 
 搜完勾好书，选格式和模式点下载就完了，成品在「下载」页统一管理，按下载时间倒序，双击打开、列表删除、直达目录。要登录的源去「登录头」页抓 Cookie，其余上面讲过。
 
-最后一页是「日志与设置」：主题切换、数据存储目录（换目录会自动把书源/下载/登录头搬过去并清理旧残留），还有两个别搞混的按钮：
+最下面三页：「进程」看所有耗时任务（支持暂停、停止），「日志」看运行日志（可筛选、导出），「设置」管主题切换、日志级别、并发档和数据存储目录（换目录会自动把书源/下载/登录头搬过去并清理旧残留）。设置页还有两个别搞混的按钮：
 
 | | 清除缓存 | 清除数据 |
 |---|---|---|
@@ -73,11 +73,11 @@ dotnet test  frontends/winui/NovelDownloader.sln -c Debug
 
 | 位置 | 说明 |
 |---|---|
-| `%LOCALAPPDATA%\BookSourceAggregator\` | 数据根目录（安装版默认，设置页可改） |
-| `…\shuyuan\` | 书源 JSON 和校验产物，首次启动从 `seed\bookSource.json` 播种 |
-| `…\downloads\` | 下载输出，「下载」页看的就是这里 |
+| `%LOCALAPPDATA%\BookSourceAggregator\` | 数据根目录（安装版默认，设置页可改）；源码运行时是仓库根下的 `_data\` |
+| `…\shuyuan\` | 书源 JSON 和校验产物，首次启动从 `seed\bookSource.json` 播种；登录头存档 `auth_state.json`、运行时 Cookie 库 `cookies.db`、AI 服务配置 `ai_config.json` 也在这里 |
+| `…\downloads\` | 下载输出，「下载」页看的就是这里；校验报告在 `downloads\reports\` |
 | `…\sel_state.json` | 运行状态：选中书目 / 文件清单 / 校验记录 / 选项 |
-| `…\auth_profile\`、`cookies.db`、`auth_state.json` | 登录头抓取的存档 |
+| `…\auth_profile\` | 登录抓取用的浏览器配置目录 |
 | `%LOCALAPPDATA%\NovelDownloader\settings.json` | 界面设置：主题、首启引导、数据目录覆盖 |
 
 ## 遇到问题

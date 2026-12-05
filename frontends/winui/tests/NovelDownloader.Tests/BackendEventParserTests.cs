@@ -189,7 +189,7 @@ public class BackendEventParserTests
         // sources.list ack 的 files/checked 是数组 (hello 的 files/checked 才是数字)。
         // 信封共用同名字段, 必须两种形态都能反序列化 (回归: 曾因 int 绑定数组而崩)。
         const string line = """
-        {"type":"ack","cmd":"sources.list","files":[{"name":"a.json","checked":true,"exists":true},{"name":"b.json","checked":false,"exists":false}],"checked":["a.json"],"dir":"E:\\book\\bookdl\\shuyuan"}
+        {"type":"ack","cmd":"sources.list","files":[{"name":"a.json","checked":true,"exists":true},{"name":"b.json","checked":false,"exists":false}],"checked":["a.json"],"dir":"D:\\booksrc\\shuyuan"}
         """;
 
         var env = BackendEventParser.ParseEnvelope(line, out var error);
@@ -206,7 +206,7 @@ public class BackendEventParserTests
         Assert.False(result.Files[1].Exists);
         Assert.Single(result.Checked);
         Assert.Equal("a.json", result.Checked[0]);
-        Assert.Equal("E:\\book\\bookdl\\shuyuan", result.Dir);
+        Assert.Equal("D:\\booksrc\\shuyuan", result.Dir);
     }
 
     [Fact]

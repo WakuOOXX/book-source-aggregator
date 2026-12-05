@@ -17,7 +17,7 @@ public class MainViewModelTests
     // ----------------------------------------------------------- 工具方法 --
 
     private static string HelloLine(int sources = 1292) =>
-        $$$"""{"type":"hello","cmd":"init","version":"1.9.1","js":true,"sources":{{{sources}}},"files":7,"checked":7,"auth":835,"source_dir":"E:\\book\\bookdl\\shuyuan"}""";
+        $$$"""{"type":"hello","cmd":"init","version":"1.9.1","js":true,"sources":{{{sources}}},"files":7,"checked":7,"auth":835,"source_dir":"D:\\booksrc\\shuyuan"}""";
 
     private static string HitLine(string name, string author = "作者", string kind = "都市",
                                   string last = "第1204章 尾声", string src = "起点") =>

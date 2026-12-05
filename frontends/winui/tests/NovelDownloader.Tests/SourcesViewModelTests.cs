@@ -15,7 +15,7 @@ public class SourcesViewModelTests
     // ------------------------------------------------------------ 工具方法 --
 
     private static string SourcesListAckLine() =>
-        """{"type":"ack","cmd":"sources.list","files":[{"name":"a.json","checked":true,"exists":true},{"name":"b.json","checked":false,"exists":false}],"checked":["a.json"],"dir":"E:\\book\\bookdl\\shuyuan"}""";
+        """{"type":"ack","cmd":"sources.list","files":[{"name":"a.json","checked":true,"exists":true},{"name":"b.json","checked":false,"exists":false}],"checked":["a.json"],"dir":"D:\\booksrc\\shuyuan"}""";
 
     private static string VFileLine(int idx, int count, string name) =>
         $$$"""{"type":"event","kind":"vfile","payload":[{{{idx}}},{{{count}}},"{{{name}}}"]}""";
@@ -44,7 +44,7 @@ public class SourcesViewModelTests
                 new SourceFileDto("b.json", false, false),
             },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
 
         Assert.True(vm.IsListLoaded);
@@ -138,7 +138,7 @@ public class SourcesViewModelTests
         {
             Files = new[] { new SourceFileDto("a.json", true, true) },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
         vm.SourceFiles[0].GoodCount = 99;
 
@@ -158,7 +158,7 @@ public class SourcesViewModelTests
         {
             Files = new[] { new SourceFileDto("a.json", true, true) },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
         vm.BeginVerify(deep: false);
 
@@ -194,7 +194,7 @@ public class SourcesViewModelTests
         {
             Files = new[] { new SourceFileDto("a.json", true, true) },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
         vm.BeginVerify(deep: true);
 
@@ -214,7 +214,7 @@ public class SourcesViewModelTests
         {
             Files = new[] { new SourceFileDto("a.json", true, true) },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
         vm.BeginVerify(deep: false);
 
@@ -235,7 +235,7 @@ public class SourcesViewModelTests
         {
             Files = new[] { new SourceFileDto("a.json", true, true) },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
         vm.BeginVerify(deep: false);
 
@@ -301,7 +301,7 @@ public class SourcesViewModelTests
         {
             Files = new[] { new SourceFileDto("a.json", true, true) },
             Checked = new[] { "a.json" },
-            Dir = "E:\\book\\bookdl\\shuyuan",
+            Dir = "D:\\booksrc\\shuyuan",
         });
         svm.BeginVerify(deep: false);
 

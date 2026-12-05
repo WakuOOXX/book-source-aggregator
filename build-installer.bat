@@ -10,7 +10,7 @@ rem  multibyte rem lines and executes the tail as a bogus command.)
 rem  pipeline: freeze backend (PyInstaller onedir) -> publish frontend
 rem  (self-contained) -> assemble installer\staging -> Inno Setup -> dist\
 rem  prereq: dotnet SDK / .build-venv (Python 3.12 + pyinstaller)
-rem          / Inno Setup 6 / local shuyuan\bookSource.json (seed, not in git)
+rem          / Inno Setup 6 / local _data\shuyuan\bookSource.json (seed, not in git)
 rem ============================================================
 
 rem VERSION: single source is the VERSION line in server.py (csproj must be
@@ -30,7 +30,7 @@ if errorlevel 1 (echo   [X] 缺 dotnet SDK, 请先安装 .NET 8 SDK。 & exit /b
 if not exist "%VENV%\Scripts\pyinstaller.exe" (
     echo   [X] 缺打包 venv。先创建 ^(Python 3.12, 3.14 与 py_mini_racer 不兼容^):
     echo       py -3.12 -m venv .build-venv
-    echo       .build-venv\Scripts\pip install requests curl_cffi websocket-client beautifulsoup4 mini-racer pyinstaller
+    echo       .build-venv\Scripts\pip install requests curl_cffi websocket-client beautifulsoup4 mini-racer ftfy diff-match-patch pyinstaller
     exit /b 1
 )
 
@@ -45,8 +45,8 @@ if not defined ISCC (
     exit /b 1
 )
 
-if not exist shuyuan\bookSource.json (
-    echo   [X] 缺种子书源 shuyuan\bookSource.json ^(构建机本地文件, 不入 git^)。
+if not exist _data\shuyuan\bookSource.json (
+    echo   [X] 缺种子书源 _data\shuyuan\bookSource.json ^(构建机本地文件, 不入 git^)。
     exit /b 1
 )
 
@@ -68,7 +68,7 @@ echo [4/5] 组装 staging (后端 onedir 目录 + 种子书源)...
 if not exist "installer\dist\bookdl-backend\bookdl-backend.exe" (echo   [X] 找不到 installer\dist\bookdl-backend\ ^(onedir 产物^)。 & exit /b 1)
 xcopy /y /e /q "installer\dist\bookdl-backend\*" "%STAGING%\" >nul || (echo   [X] 后端目录拷贝失败。 & exit /b 1)
 mkdir "%STAGING%\seed" 2>nul
-copy /y shuyuan\bookSource.json "%STAGING%\seed\bookSource.json" >nul
+copy /y _data\shuyuan\bookSource.json "%STAGING%\seed\bookSource.json" >nul
 
 echo [5/5] 编译安装包 (Inno Setup)...
 set "ISL="

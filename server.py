@@ -67,7 +67,7 @@ from core.search import relevant, search_run
 from core.verify import load_deep_tables, verify_run
 
 try:
-    import cdp_cookie
+    from core import cdp_cookie
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 

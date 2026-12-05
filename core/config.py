@@ -17,7 +17,7 @@ from pathlib import Path
 # APP_DIR: 程序资源定位(exe/仓库根),只读用途;
 # DATA_DIR: 全部用户数据的根(书源目录/下载/记忆/登录抓取 profile),
 #   优先级 BOOKDL_DATA_DIR 环境变量 > 打包形态 %LOCALAPPDATA%\BookSourceAggregator
-#   > 开发形态仓库根。打包安装到 Program Files 后 exe 目录不可写,
+#   > 开发形态 仓库根\_data。打包安装到 Program Files 后 exe 目录不可写,
 #   所以 frozen 默认必须落 %LOCALAPPDATA%。
 if getattr(sys, "frozen", False):          # PyInstaller 打包后
     APP_DIR = Path(sys.executable).resolve().parent
@@ -30,7 +30,9 @@ def _default_data_dir() -> Path:
         base = os.environ.get("LOCALAPPDATA") or str(
             Path.home() / "AppData" / "Local")
         return Path(base) / "BookSourceAggregator"
-    return APP_DIR
+    # 开发形态与源码隔离: 运行数据统一收进 _data/, 一条忽略规则覆盖全部,
+    # 新增运行时文件不必再逐项补 .gitignore(bridge.json 曾因逐项枚举误入库)。
+    return APP_DIR / "_data"
 
 
 def _resolve_data_dir() -> Path:
