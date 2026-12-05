@@ -98,6 +98,9 @@ public sealed partial class ReviewPage : Page
     }
 
     private async void TestAi_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("测试 AI 连接", () => TestAi_ClickAsync(sender, e));
+
+    private async Task TestAi_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -116,6 +119,9 @@ public sealed partial class ReviewPage : Page
     }
 
     private async void SaveAi_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("保存 AI 配置", () => SaveAi_ClickAsync(sender, e));
+
+    private async Task SaveAi_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -166,6 +172,9 @@ public sealed partial class ReviewPage : Page
     }
 
     private async void Start_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("开始校验", () => Start_ClickAsync(sender, e));
+
+    private async Task Start_ClickAsync(object sender, RoutedEventArgs e)
     {
         var paths = ViewModel.SelectedPaths();
         if (paths.Count == 0)
@@ -191,6 +200,9 @@ public sealed partial class ReviewPage : Page
 
     /// <summary>用报告文件名拉取并渲染 (reports/ 下的 &lt;书名&gt;.review.json)。</summary>
     public async void OpenReport(string reportName)
+        => await UiGuard.Run("打开校验报告", () => OpenReportAsync(reportName));
+
+    public async Task OpenReportAsync(string reportName)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -251,6 +263,9 @@ public sealed partial class ReviewPage : Page
 
     /// <summary>应用修复: 勾选项发 repair.apply (后端替换/补章后重新导出覆盖)。</summary>
     private async void ApplyRepair_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("应用修复", () => ApplyRepair_ClickAsync(sender, e));
+
+    private async Task ApplyRepair_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -300,6 +315,9 @@ public sealed partial class ReviewPage : Page
 
     /// <summary>生成校对版 (v1.44.2): 把报告涉及的多版本合并成一本。</summary>
     private async void GenerateMerge_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("生成校对版", () => GenerateMerge_ClickAsync(sender, e));
+
+    private async Task GenerateMerge_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)

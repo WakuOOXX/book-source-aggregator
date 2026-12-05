@@ -35,6 +35,9 @@ public sealed partial class SourcesPage : Page
     // ------------------------------------------------------- 校验入口 --
 
     private async void VerifyButton_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("校验书源", () => VerifyButton_ClickAsync(sender, e));
+
+    private async Task VerifyButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (ViewModel.IsVerifying)
         {
@@ -90,6 +93,9 @@ public sealed partial class SourcesPage : Page
     // ------------------------------------------------------- 清除校验结果 --
 
     private async void ClearVerify_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("清除校验结果", () => ClearVerify_ClickAsync(sender, e));
+
+    private async Task ClearVerify_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -117,6 +123,9 @@ public sealed partial class SourcesPage : Page
 
     /// <summary>恢复已移出: 把目录下被隐藏的书源重新纳入清单(v1.44.2)。</summary>
     private async void RestoreSources_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("恢复已移出书源", () => RestoreSources_ClickAsync(sender, e));
+
+    private async Task RestoreSources_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -130,6 +139,9 @@ public sealed partial class SourcesPage : Page
     }
 
     private async void RemoveFile_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("移出书源文件", () => RemoveFile_ClickAsync(sender, e));
+
+    private async Task RemoveFile_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: SourceFileItem item })
         {
@@ -157,6 +169,9 @@ public sealed partial class SourcesPage : Page
     }
 
     private async void AddSources_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("加入书源文件", () => AddSources_ClickAsync(sender, e));
+
+    private async Task AddSources_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)

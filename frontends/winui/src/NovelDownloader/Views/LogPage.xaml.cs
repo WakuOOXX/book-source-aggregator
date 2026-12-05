@@ -57,6 +57,9 @@ public sealed partial class LogPage : Page
     }
 
     private async void Export_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("导出日志", () => Export_ClickAsync(sender, e));
+
+    private async Task Export_ClickAsync(object sender, RoutedEventArgs e)
     {
         var rows = ViewModel.ExportRows();
         if (rows.Count == 0)

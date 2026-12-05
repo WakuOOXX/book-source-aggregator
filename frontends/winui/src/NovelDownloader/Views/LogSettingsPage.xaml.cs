@@ -157,6 +157,9 @@ public sealed partial class LogSettingsPage : Page
     }
 
     private async void ChangeDataDirButton_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("更改数据目录", () => ChangeDataDirButton_ClickAsync(sender, e));
+
+    private async Task ChangeDataDirButton_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = App.Backend;
         if (backend is null || !backend.IsRunning)
@@ -195,20 +198,20 @@ public sealed partial class LogSettingsPage : Page
     }
 
     private async void ClearCacheButton_Click(object sender, RoutedEventArgs e)
-        => await RunClearAsync("cache.clear",
+        => await UiGuard.Run("清除缓存", async () => await RunClearAsync("cache.clear",
             "清除缓存",
             "将删除: 校验产生的中间文件、校验记录、上次的选择和选项。\n" +
             "保留: 书源文件、书源勾选清单、登录头、已下载的书。\n" +
             "清除后需要重新校验书源。",
-            "清除缓存");
+            "清除缓存"));
 
     private async void ClearDataButton_Click(object sender, RoutedEventArgs e)
-        => await RunClearAsync("data.clear",
+        => await UiGuard.Run("清除数据", async () => await RunClearAsync("data.clear",
             "清除数据",
             "将删除: 登录头、Cookie、抓取浏览器配置、全部书源文件 (内置和你导入的)、运行记录。\n" +
             "删除后书源恢复成出厂自带的那一份。\n" +
             "保留: 已下载的书。",
-            "清除数据");
+            "清除数据"));
 
     /// <summary>确认 → 发清理命令的公共流程 (VM 忙态锁按钮, ack 回来解锁并汇报)。</summary>
     private async System.Threading.Tasks.Task RunClearAsync(

@@ -524,4 +524,65 @@ public sealed partial class MainWindow : Window
 
         NavigateTo("search");
     }
+
+    // ------------------------------------------------- 界面异常提示条 (v1.44.3) --
+
+    private Storyboard? _errorHintAnim;
+
+    /// <summary>
+    /// 界面异常提示 (UiGuard 报告的界面出口): 内容区底部居中淡入 → 停留 ~4s →
+    /// 淡出收起。动效写法同搜索页「下载完成」徽章 (只动 Opacity/TranslateTransform,
+    /// 不碰布局属性); 连发时后一条覆盖前一条, 收尾只认当前这轮动画。
+    /// </summary>
+    public void ShowErrorHint(string message)
+    {
+        ErrorHintText.Text = message;
+        _errorHintAnim?.Stop();
+
+        var tt = ErrorHint.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        ErrorHint.RenderTransform = tt;
+
+        var sb = new Storyboard();
+
+        var opacity = new DoubleAnimationUsingKeyFrames();
+        Storyboard.SetTarget(opacity, ErrorHint);
+        Storyboard.SetTargetProperty(opacity, "Opacity");
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 0, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)) });
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(4200)) });
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+        {
+            Value = 0,
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(4600)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
+        });
+        sb.Children.Add(opacity);
+
+        var rise = new DoubleAnimationUsingKeyFrames();
+        Storyboard.SetTarget(rise, tt);
+        Storyboard.SetTargetProperty(rise, "Y");
+        rise.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 8, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
+        rise.KeyFrames.Add(new EasingDoubleKeyFrame
+        {
+            Value = 0,
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
+        sb.Children.Add(rise);
+
+        sb.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(_errorHintAnim, sb))
+            {
+                ErrorHint.Visibility = Visibility.Collapsed;
+            }
+        };
+
+        _errorHintAnim = sb;
+        ErrorHint.Opacity = 0;
+        ErrorHint.Visibility = Visibility.Visible;
+        sb.Begin();
+    }
 }

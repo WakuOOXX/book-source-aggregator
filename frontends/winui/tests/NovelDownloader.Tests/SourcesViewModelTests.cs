@@ -36,14 +36,17 @@ public class SourcesViewModelTests
     {
         var vm = new SourcesViewModel();
 
+        // v1.44.2: 只显示清单内的文件 (c.json 未入清单 → 隐藏, 日志说明隐藏了几个);
+        // 清单内但磁盘上缺失的照样列出并标「文件缺失」。
         vm.ApplySourcesList(new SourcesListResult
         {
             Files = new[]
             {
                 new SourceFileDto("a.json", true, true),
-                new SourceFileDto("b.json", false, false),
+                new SourceFileDto("b.json", true, false),
+                new SourceFileDto("c.json", false, true),
             },
-            Checked = new[] { "a.json" },
+            Checked = new[] { "a.json", "b.json" },
             Dir = "D:\\booksrc\\shuyuan",
         });
 
@@ -52,8 +55,9 @@ public class SourcesViewModelTests
         Assert.Equal("a.json", vm.SourceFiles[0].Name);
         Assert.True(vm.SourceFiles[0].IsChecked);
         Assert.Equal("清单内", vm.SourceFiles[0].CheckedText);
+        Assert.Equal("b.json", vm.SourceFiles[1].Name);
         Assert.Equal("文件缺失", vm.SourceFiles[1].StatusText);
-        Assert.Equal(2, vm.SourceFiles.Count);
+        Assert.Contains(vm.LogSnapshot(), l => l.Contains("1 个已移出清单, 未显示"));
     }
 
     [Fact]
@@ -259,8 +263,9 @@ public class SourcesViewModelTests
         router.RouteRawLine(SourcesListAckLine());
 
         Assert.True(svm.IsListLoaded);
-        Assert.Equal(2, svm.SourceFiles.Count);
-        Assert.Equal("a.json", svm.SourceFiles[0].Name);
+        // ack 里 b.json 未入清单 → 不显示 (v1.44.2), 只剩 a.json。
+        var only = Assert.Single(svm.SourceFiles);
+        Assert.Equal("a.json", only.Name);
     }
 
     [Fact]

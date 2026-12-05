@@ -66,6 +66,38 @@ public partial class App : Application
     {
         InitializeComponent();
 
+        // 界面层异常统一出口 (v1.44.3): 页面里的 async void 处理器经 UiGuard.Run 包住,
+        // 漏网的异常由应用级 UnhandledException 兜底 —— 两路都汇到 OnUiError:
+        // 记跟踪日志 + 进日志页 + 主窗口底部提示条, 标记已处理、不退出进程。
+        UiGuard.Reported += OnUiError;
+        UnhandledException += OnUnhandledException;
+    }
+
+    private static void OnUiError(UiGuard.Error err)
+    {
+        // 跟踪日志留全栈 (异常是低频事件, Release 也写); 日志页留一行可读文案。
+        TraceLog.WriteAlways($"[异常] {err.Op}: {err.Exception}");
+        try
+        {
+            MainVM?.AppendLog($"[失败] {err.Op}出错: {err.Exception.Message}");
+            (Window as MainWindow)?.ShowErrorHint($"{err.Op}出错: {err.Exception.Message}");
+        }
+        catch
+        {
+            // 窗口已关闭/尚未建好时提示条画不出来, 日志已落盘即可。
+        }
+    }
+
+    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        // 内存耗尽一类进程级崩溃留给系统: 这类异常之后进程状态已不可信, 不硬撑。
+        if (e.Exception is OutOfMemoryException or StackOverflowException)
+        {
+            return;                     // 不标 Handled = 按系统默认行为终止
+        }
+
+        UiGuard.Report("界面操作", e.Exception);
+        e.Handled = true;
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

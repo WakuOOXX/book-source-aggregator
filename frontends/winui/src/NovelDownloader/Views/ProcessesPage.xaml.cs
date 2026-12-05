@@ -77,6 +77,9 @@ public sealed partial class ProcessesPage : Page
     // --------------------------------------------------- 站点速度表 (v1.43) --
 
     private async void OnSiteEdited((string Host, string Policy, int? Workers) edit)
+        => await Services.UiGuard.Run("修改站点速度", () => OnSiteEditedAsync(edit));
+
+    private async Task OnSiteEditedAsync((string Host, string Policy, int? Workers) edit)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -94,6 +97,9 @@ public sealed partial class ProcessesPage : Page
     }
 
     private async void AddSite_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("添加站点速度", () => AddSite_ClickAsync(sender, e));
+
+    private async Task AddSite_ClickAsync(object sender, RoutedEventArgs e)
     {
         // 域名输入: 用 ContentDialog 内嵌 TextBox (正式版与演示一致)。
         var input = new TextBox { PlaceholderText = "example.com" };
@@ -123,6 +129,9 @@ public sealed partial class ProcessesPage : Page
     }
 
     private async void RemoveSite_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("移除站点速度", () => RemoveSite_ClickAsync(sender, e));
+
+    private async Task RemoveSite_ClickAsync(object sender, RoutedEventArgs e)
     {
         var host = (sender as FrameworkElement)?.DataContext as SiteRow;
         if (host is null || Backend is not { } backend || !backend.IsRunning)
@@ -179,6 +188,9 @@ public sealed partial class ProcessesPage : Page
     // ------------------------------------------------------------ 顶部操作 --
 
     private async void PolicyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => await Services.UiGuard.Run("切换限流策略", () => PolicyCombo_SelectionChangedAsync(sender, e));
+
+    private async Task PolicyCombo_SelectionChangedAsync(object sender, SelectionChangedEventArgs e)
     {
         if (PolicyCombo.SelectedValue is not string policy
             || policy == ViewModel.Policy)
@@ -198,6 +210,9 @@ public sealed partial class ProcessesPage : Page
     }
 
     private async void ClearDone_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("清理已结束任务", () => ClearDone_ClickAsync(sender, e));
+
+    private async Task ClearDone_ClickAsync(object sender, RoutedEventArgs e)
     {
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
@@ -216,6 +231,9 @@ public sealed partial class ProcessesPage : Page
         => (sender as FrameworkElement)?.DataContext as TaskRow;
 
     private async void Pause_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("暂停任务", () => Pause_ClickAsync(sender, e));
+
+    private async Task Pause_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
         {
@@ -226,6 +244,9 @@ public sealed partial class ProcessesPage : Page
     }
 
     private async void Resume_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("继续任务", () => Resume_ClickAsync(sender, e));
+
+    private async Task Resume_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
         {
@@ -236,6 +257,9 @@ public sealed partial class ProcessesPage : Page
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("停止任务", () => Stop_ClickAsync(sender, e));
+
+    private async Task Stop_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
         {
@@ -248,6 +272,9 @@ public sealed partial class ProcessesPage : Page
     }
 
     private async void Remove_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("移除任务", () => Remove_ClickAsync(sender, e));
+
+    private async Task Remove_ClickAsync(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row || Backend is not { } backend || !backend.IsRunning)
         {

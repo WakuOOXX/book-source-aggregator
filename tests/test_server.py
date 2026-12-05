@@ -1030,6 +1030,88 @@ class TestTaskRegistry(unittest.TestCase):
             gate.set()
             self.assertTrue(srv.join(5))
 
+
+# ------------------------------------------------------- AI 联动桥白名单 ------
+class TestBridgeAllowlist(unittest.TestCase):
+    """v1.44.3: 桥只放行搜索/校验/下载/任务控制/只读查询; 凭据、数据目录、
+    清理、AI 配置、成品打开删除一律拒绝, 且被拒命令不得被执行。"""
+
+    EXPECTED = frozenset((
+        "init", "config.get", "tasks.list",
+        "search", "verify", "download", "review", "review.merge", "reports.get",
+        "sources.list", "downloads.list",
+        "site.list", "site.set", "site.remove",
+        "task.stop", "task.pause", "task.remove", "tasks.clear",
+        "policy.set", "bridge.status", "stop",
+    ))
+
+    def test_allowlist_is_exactly_the_policy(self):
+        # 白名单是显式决策: 增删条目必须同时改这里, 防止新命令被顺手放开。
+        self.assertEqual(server.Server._BRIDGE_ALLOW, self.EXPECTED)
+
+    def test_rejected_commands_are_not_executed(self):
+        with tempfile.TemporaryDirectory() as td:
+            srv, buf = make_server(td)
+            for cmd in ("auth.list", "auth.save", "auth.fetch", "auth.batch.start",
+                        "ai.config", "data.getdir", "data.setdir", "data.clear",
+                        "cache.clear", "downloads.open", "downloads.delete",
+                        "sources.add", "sources.remove", "repair.apply",
+                        "bridge.start", "bridge.stop", "nope", ""):
+                rep = srv.bridge_dispatch({"cmd": cmd})
+                self.assertEqual(len(rep), 1, cmd)
+                self.assertEqual(rep[0]["type"], "error", cmd)
+                self.assertEqual(rep[0]["cmd"], cmd)
+                self.assertIn("联动桥不允许该命令", rep[0]["message"])
+        # 拒绝发生在分发之前: stdout 上只有拒绝日志事件, 没有任何命令 reply
+        # (ack/error/hello 都不出现), 凭据命令也没被调用。
+        out = objs(buf)
+        self.assertTrue(out, "每次拒绝都应留一条日志")
+        self.assertEqual({o.get("type") for o in out}, {"event"})
+        self.assertEqual({o.get("kind") for o in out}, {"log"})
+        self.assertTrue(all("已拒绝" in o["payload"] for o in out))
+        self.assertIsNone(getattr(srv._bridge_local, "reply", None))
+
+    def test_readonly_queries_pass_through(self):
+        with tempfile.TemporaryDirectory() as td:
+            prep_sources(td)
+            srv, buf = make_server(td)
+            rep = srv.bridge_dispatch({"cmd": "config.get"})
+            self.assertEqual([r["cmd"] for r in rep], ["config.get"])
+            self.assertEqual(rep[0]["type"], "ack")
+            rep = srv.bridge_dispatch({"cmd": "bridge.status"})
+            self.assertEqual([r["type"] for r in rep], ["ack"])
+            self.assertFalse(rep[-1]["enabled"])
+        # reply 只进收集器不串 stdout; "调用"日志事件相反 —— 必须广播到 stdout
+        # (前端联动页"最近调用"/日志页读这里), 不混进返回给 AI 的 replies
+        # (v1.44.3 之前事件也被收集器吞掉, "最近调用"恒空)。
+        self.assertEqual([(o["type"], o.get("scope"), o["payload"])
+                          for o in objs(buf)],
+                         [("event", "bridge", "[AI 联动] 调用 config.get"),
+                          ("event", "bridge", "[AI 联动] 调用 bridge.status")])
+        self.assertEqual(len(srv.bridge_events(-1)["events"]), 2,
+                         "事件同时进环形缓冲供桥轮询")
+
+    def test_handler_events_are_broadcast_not_collected(self):
+        with tempfile.TemporaryDirectory() as td:
+            srv, buf = make_server(td)
+            rep = srv.bridge_dispatch({"cmd": "verify"})    # 空目录: 同步收尾
+        # 返回给 AI 的只有 reply(此处没有); 命令在本线程同步发出的事件照常广播。
+        self.assertEqual(rep, [])
+        out = objs(buf)
+        self.assertEqual([(o["type"], o.get("kind")) for o in out],
+                         [("event", "log"), ("event", "log"), ("event", "vdone")])
+        self.assertIn("没有可校验的书源文件", out[1]["payload"])
+        self.assertEqual(out[2]["payload"], [0, 0, 0, 0.0, False])
+
+    def test_stdin_path_is_not_restricted(self):
+        with tempfile.TemporaryDirectory() as td:
+            srv, buf = make_server(td)
+            feed(srv, {"cmd": "auth.list"})
+        ack = [o for o in objs(buf) if o.get("cmd") == "auth.list"]
+        self.assertEqual(len(ack), 1, "白名单只管桥, 前端 stdin 通道不受影响")
+        self.assertEqual(ack[0]["type"], "ack")
+
+
 # ------------------------------------------------------- 零 tkinter ---------
 class TestNoTkinter(unittest.TestCase):
     def test_source_has_no_tkinter_import(self):

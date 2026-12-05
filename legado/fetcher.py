@@ -12,6 +12,7 @@
 import threading
 import time
 from collections import OrderedDict
+from urllib.parse import urlsplit
 
 import requests
 from bs4 import UnicodeDammit
@@ -234,6 +235,18 @@ def _send(s, method, url, *, headers, body, timeout, retry, stop=None):
     return resp
 
 
+def _guard_scheme(url):
+    """书源请求只拦非 http(s) 协议: file://、ftp://、smb:// 等一律拒绝。
+
+    curl_cffi 走 libcurl, 本身认 file:// 等协议(实测会读出本机文件), 这里把
+    口径显式钉死在 HTTP(S)。内网/环回地址**有意不拦** —— 存在本地网关类
+    书源(本机反代、局域网书库), 误伤代价比收益高; 等有明确需求再收紧。
+    """
+    scheme = urlsplit(str(url or "")).scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("不支持的书源请求协议: %s" % (scheme or "(无协议)"))
+
+
 def fetch(key: str, url: str, method: str = "GET", body=None,
           headers=None, timeout: float = 12.0, referer: str = "",
           retry: int = 0, charset: str = "", stop=None) -> tuple:
@@ -243,6 +256,7 @@ def fetch(key: str, url: str, method: str = "GET", body=None,
     stop: 取消信号 —— 主要为打断限流冷却等待(冷却期可达分钟级, 不该让
     "停止任务"干等); 置位后抛 RuntimeError("已取消")。
     """
+    _guard_scheme(url)
     s = _session(key)
     hdrs = dict(headers or {})
     if referer:
@@ -266,6 +280,7 @@ def fetch(key: str, url: str, method: str = "GET", body=None,
 def request(method: str, url: str, headers=None, timeout: float = 12.0,
             retry: int = 0, verify=False, allow_redirects=True, body=None):
     """模块级请求入口(指纹会话 + cookie 库),返回 response 对象 —— 校验等无源场景用。"""
+    _guard_scheme(url)
     s = _session("__probe__")
     hdrs = _merge_cookie_header(s, dict(headers or {}), url)
     body_bytes = body.encode("utf-8") if isinstance(body, str) else body

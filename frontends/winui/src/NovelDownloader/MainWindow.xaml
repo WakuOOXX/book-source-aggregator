@@ -204,6 +204,25 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Frame x:Name="ContentFrame" Grid.Row="0" />
+                <!-- 界面异常提示条 (v1.44.3): 界面层异常兜底的提示出口, 任何页面都可见 (App.OnUiError →
+                     MainWindow.ShowErrorHint)。视觉沿用搜索页「下载完成」徽章, 底部居中淡入停留后淡出;
+                     不参与布局、不吃命中, 覆盖在页面之上。 -->
+                <Border x:Name="ErrorHint"
+                        Grid.Row="0"
+                        MaxWidth="720"
+                        Margin="0,0,0,16"
+                        Padding="12,5"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        CornerRadius="10"
+                        Background="{ThemeResource DangerLightBrush}"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False">
+                    <TextBlock x:Name="ErrorHintText"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource DangerBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                </Border>
             </Grid>
         </Grid>
     </Grid>
