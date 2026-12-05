@@ -71,7 +71,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.44.3"
+VERSION = "1.44.4"
 
 # 重操作(auth.fetch)仍走单槽 busy 语义; v1.43 起 search/verify 也迁入任务
 # 注册表(可多会话并发、进进程表、可停止), busy 单槽只兜 auth.fetch。
@@ -1261,8 +1261,10 @@ class Server:
     def _cmd_repair_apply(self, msg):
         """repair.apply: 报告勾选的问题真实写回 (v1.43 分类型人工处理)。
 
-        path: 目标文件; group_paths: 同名组全部版本(补章来源);
-        fixes: [{"kind","ch","action"}...]。
+        path: 默认目标文件; group_paths: 同名组全部版本(补章来源);
+        fixes: [{"kind","ch","action"[,"pair"[,"ctx"[,"file"]]]}...]。
+        file = 问题所属的版本文件名(列表)。同一份报告里的问题分属不同版本
+        ("单源差异[B.epub]" 要改的是 B), 按它分发到各自的文件; 不带的按 path。
         """
         from core import repair as core_repair
         path = msg.get("path")
@@ -1270,29 +1272,66 @@ class Server:
         if not path or not isinstance(fixes, list) or not fixes:
             self.error("repair.apply 缺少 path 或 fixes", cmd="repair.apply")
             return
-        root = self._downloads_root()
-        try:
-            p = Path(str(path)).resolve()
-        except Exception:
-            self.error("repair.apply 的 path 无效", cmd="repair.apply")
-            return
-        if p != root and root not in p.parents:
-            self.error("repair.apply 的路径不在下载目录内", cmd="repair.apply")
+        p = self._safe_download_path(path)
+        if p is None:
+            self.error("repair.apply 的路径无效或不在下载目录内",
+                       cmd="repair.apply")
             return
         group_paths = [str(x) for x in (msg.get("group_paths") or [])
                        if isinstance(x, str)]
-        tid = getattr(self._current_task_id, "v", None)
-        self._spawn_task(
-            "review", "修复 %s" % p.name, "应用修复 %d 项" % len(fixes),
-            lambda stop, pause: core_repair.apply_fixes(
-                str(p), group_paths,
-                [{"kind": f.get("kind", ""), "ch": f.get("ch", ""),
+        by_name = {}
+        for x in [str(p)] + group_paths:
+            by_name.setdefault(Path(x).name, x)
+        routed, lost = {}, []
+        for f in fixes:
+            if not isinstance(f, dict):
+                continue
+            fx = {"kind": f.get("kind", ""), "ch": f.get("ch", ""),
                   "action": f.get("action", "manual"),
-                  "pair": f.get("pair")} for f in fixes
-                 if isinstance(f, dict)],
-                emit=lambda ev: self.reply(
-                    "event", scope="review",
-                    kind=ev[0], payload=ev[1], task_id=tid)))
+                  "pair": f.get("pair"), "ctx": f.get("ctx")}
+            names = f.get("file")
+            targets = [str(p)]
+            if isinstance(names, list) and names:
+                targets = []
+                for name in names:
+                    q = self._safe_download_path(
+                        by_name.get(name)) if isinstance(name, str) else None
+                    if q is None:
+                        lost.append({"ch": fx["ch"], "kind": fx["kind"],
+                                     "result": "版本「%s」不在本组文件里, 没有写回"
+                                               % name})
+                        continue
+                    targets.append(str(q))
+            for t in targets:
+                routed.setdefault(t, []).append(fx)
+
+        tid = getattr(self._current_task_id, "v", None)
+        siblings = [str(p)] + group_paths
+
+        def emit(ev):
+            self.reply("event", scope="review", kind=ev[0],
+                       payload=ev[1], task_id=tid)
+
+        def report(target, done, errs):
+            # 逐项结果只在这里出口: 任务返回值不进协议, 不打日志的话
+            # "为什么没改"用户永远看不到。
+            if target:
+                emit(("log", "[修复] %s: 已写回 %d 项, 未执行 %d 项"
+                      % (Path(target).name, len(done), len(errs))))
+            for it in errs:
+                emit(("log", "[修复]   未执行 %s(%s): %s"
+                      % (it["ch"] or "全书", it["kind"] or "?", it["result"])))
+
+        def run(stop, pause):
+            report(None, [], lost)
+            for target, items in routed.items():
+                done, errs = core_repair.apply_fixes(
+                    target, siblings, items, emit=emit)
+                report(target, done, errs)
+
+        title = ("修复 %s" % Path(t).name if len(routed) == 1
+                 else "修复 %d 个版本" % len(routed))
+        self._spawn_task("review", title, "应用修复 %d 项" % len(fixes), run)
 
     def _run_review(self, paths, mode, stop, ai=False):
         tid = getattr(self._current_task_id, "v", None)
@@ -1639,7 +1678,8 @@ class Server:
         """
         kind, payload = ev
         if kind in self._AUTH_BATCH_PASSTHROUGH:
-            task = self._auth_task
+            task = self._tasks.get(self._auth_task) \
+                if self._auth_task is not None else None
             if task is not None and kind == "pprog" and \
                     isinstance(payload, tuple) and len(payload) >= 2:
                 task["done"], task["total"] = payload[0], payload[1]
@@ -1807,7 +1847,10 @@ class Server:
                 "version": VERSION,
                 "started_at": time.strftime("%Y-%m-%d %H:%M:%S")}
         # 发现文件(原子写): Skill 与 AI 由此自动发现端口与令牌。
+        # 数据目录可能是全新的(第一次启动/刚换目录), 必须先建出来, 否则
+        # 写 tmp 直接 ENOENT —— 表现为"开关一点就报错", 联动桥起不来。
         p = Path(_config.DATA_DIR) / "bridge.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)

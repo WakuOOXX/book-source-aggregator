@@ -568,12 +568,30 @@ def _stitch_paragraphs(base_body, cands):
 
 
 def _insert_extras(merged, extra):
-    """把补来的章按章号插入到 merged 的正确位置。"""
-    rows = [(chapter_no(t) or 0, t, b, tag) for t, b, tag in merged]
-    for no, title, body, src in extra:
-        rows.append((no, title, body, "filled"))
-    rows.sort(key=lambda r: r[0] if r[0] else 10 ** 9)   # 无章号的排末尾
-    return [(t, b, tag) for _no, t, b, tag in rows]
+    """把补来的章插进 merged, **不动底本原有的章序**。
+
+    此前按章号把整表重排: 底本分卷重启章号时(第 1-500 章一册、第 1-220 章
+    又一册), 两册会按数字交错排成 1,1,2,2,…,成书顺序彻底打乱。现在只在
+    底本章序里找位置插入: 取"第一个章号大于它的底本章"作插入点, 找不到就
+    接在末尾; 多个补章按章号升序处理, 插入点只向后走, 相对次序稳定。
+    无章号的补章接在末尾(无从判断位置, 不猜)。
+    """
+    out = list(merged)
+    start = 0
+    numbered = sorted((r for r in extra if r[0]), key=lambda r: r[0])
+    for no, title, body, _src in numbered:
+        idx = len(out)
+        for i in range(start, len(out)):
+            cur = chapter_no(out[i][0])
+            if cur is not None and cur > no:
+                idx = i
+                break
+        out.insert(idx, (title, body, "filled"))
+        start = idx + 1
+    for _no, title, body, _src in extra:
+        if not _no:
+            out.append((title, body, "filled"))
+    return out
 
 
 def _suspicious_by_len(title, a_body, b_body):
@@ -898,6 +916,12 @@ def merge_run(paths, emit, ai=False, out_dir=None, stop=None, gate=None):
     except Exception as e:
         emit(("arerr", "合并失败: %s" % e))
         return
+    if stop is not None and stop.is_set():
+        # 中途取消时 merge_group 返回的是部分结果: 绝不能写成品 —— 一本
+        # 只有前半截的"校对版"会被当成正常成品, 而且和真成品同名, 之后再
+        # 合并一次还会互相覆盖。用户要的是"取消就什么都不产出"。
+        emit(("arerr", "合并已取消, 未写出成品"))
+        return
     if not merged:
         emit(("arerr", "合并结果为空(所有版本都读不出章节)"))
         return
@@ -924,6 +948,11 @@ def merge_run(paths, emit, ai=False, out_dir=None, stop=None, gate=None):
     stats["ai_fixed"] = ai_fixed
     stats["ai_failed"] = ai_fails
     stats["elapsed_sec"] = round(time.time() - t0, 1)
+
+    if stop is not None and stop.is_set():
+        # AI 精修阶段被取消: 同理不写成品(半套修复的书比不产出更糟)。
+        emit(("arerr", "合并已取消, 未写出成品"))
+        return
 
     try:
         outs = write_outputs(merged, title, out_dir, stats=stats)

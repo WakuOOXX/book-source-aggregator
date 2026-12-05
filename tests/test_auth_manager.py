@@ -170,13 +170,23 @@ class TestAutoInstant(ManagerCase):
         self.assertEqual(self.auth["http://a.com/"]["cookie"], "ck=v")
         self.assertNotIn("lprog", evkinds(self.evs))
 
-    def test_error_path_emits_error(self):
+    def test_error_path_emits_error_then_auto_done(self):
+        """启动失败也必须发 auto_done 收尾: 否则批量状态机永不释放, 之后每次
+        批量抓取都被「已有批量抓取在进行」拒绝(v1.44.4 修复)。"""
         self.mgr.begin(["a.com"], {"a.com": {"http://a.com/"}}, {}, 4, auto=True)
         def _boom(*a, **k):
             raise RuntimeError("boom")
         self.stub(launch_for_auth=_boom)
+        closed = []
+        self.stub(close=lambda h: closed.append(h))
         self.mgr._run_auto()
-        self.assertIn(("error", "boom"), self.evs)
+        self.assertIn(("error", "批量抓取中断: boom"), self.evs)
+        done = self.evs[-1]
+        self.assertEqual(done[0], "auto_done")
+        self.assertEqual(done[1]["error"], "boom")
+        self.assertTrue(done[1]["stopped"])
+        self.assertFalse(self.mgr.active)         # 状态机已复位
+        self.assertIsNone(self.mgr.handle)
 
 
 class TestParaSweep(ManagerCase):

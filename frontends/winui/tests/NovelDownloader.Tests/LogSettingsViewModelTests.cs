@@ -91,12 +91,13 @@ public class LogSettingsViewModelTests
     }
 
     [Fact]
-    public void AppVersion_IsAssemblyMajorMinor()
+    public void AppVersion_IsFullAssemblyVersion()
     {
-        // csproj <Version> 驱动 (需求 12/13): 显示 v主.次。
+        // csproj <Version> 驱动: v1.44.4 起显示到修订号, 否则 patch 版本看不出来,
+        // 也与紧邻的「后端版本 v1.44.4」对不上(此前只显示 v主.次)。
         var vm = new LogSettingsViewModel();
 
-        Assert.Matches(@"^v\d+\.\d+$", vm.AppVersion);
+        Assert.Matches(@"^v\d+\.\d+\.\d+$", vm.AppVersion);
     }
 
     [Fact]

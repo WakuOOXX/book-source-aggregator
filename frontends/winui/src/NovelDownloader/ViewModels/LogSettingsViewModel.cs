@@ -227,10 +227,15 @@ public sealed class LogSettingsViewModel : ObservableObject
 
     // ------------------------------------------------------------- 助手 --
 
-    /// <summary>应用版本: 读程序集版本号 (csproj &lt;Version&gt;), 显示 v主.次。</summary>
+    /// <summary>应用版本: 读程序集版本号(csproj &lt;Version&gt;),显示完整 v主.次.修订。</summary>
     private static string ResolveAppVersion()
     {
         var v = typeof(LogSettingsViewModel).Assembly.GetName().Version;
-        return v is null ? "未知" : $"v{v.Major}.{v.Minor}";
+        if (v is null)
+        {
+            return "未知";
+        }
+        // 只显示主.次会在 patch 版本(1.44.4)上看不出实际版本, 与后端版本行对不上。
+        return v.Build > 0 ? $"v{v.Major}.{v.Minor}.{v.Build}" : $"v{v.Major}.{v.Minor}";
     }
 }

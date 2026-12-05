@@ -43,7 +43,9 @@ public sealed class ProcessesViewModel : ObservableObject
         Sites.Clear();
         foreach (var (host, policy, workers) in sites)
         {
-            var row = new SiteRow(host, SiteRow.WireToText(policy), workers);
+            // 传线协议值(policy 本身), 构造器内部统一转显示文案 —— 此前这里
+            // 先转一次、构造器又按线协议再转一次, 结果所有行都落回默认"自动"。
+            var row = new SiteRow(host, policy, workers);
             row.OnChanged = () =>
             {
                 int? w = int.TryParse(row.WorkersText, out var v) && v > 0 ? v : null;
@@ -51,12 +53,16 @@ public sealed class ProcessesViewModel : ObservableObject
             };
             Sites.Add(row);
         }
+        OnPropertyChanged(nameof(IsSitesEmpty));
 
         if (!string.IsNullOrEmpty(defaultPolicy))
         {
             ApplyPolicy(defaultPolicy);
         }
     }
+
+    /// <summary>站点表空态 (空表时显示一行提示, 否则那片区域是一片空白)。</summary>
+    public bool IsSitesEmpty => Sites.Count == 0;
 
     private string _policy = "auto";
     private string _status = "就绪";
@@ -756,6 +762,9 @@ public sealed class SiteRow : ObservableObject
 
     public SiteRow(string host, string policy, int? workers)
     {
+        // 此前漏了这一行: Host 是只读属性, 没赋值就恒为 null —— 站点表每行
+        // 的域名列一直是空白, 用户看不到自己配的是哪个站(v1.44.4 实测发现)。
+        Host = host;
         _policyText = WireToText(policy);
         _workersText = workers is > 0 ? workers.Value.ToString() : "";
     }

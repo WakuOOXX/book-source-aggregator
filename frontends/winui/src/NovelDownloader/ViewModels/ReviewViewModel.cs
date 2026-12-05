@@ -520,7 +520,8 @@ public sealed class ReviewViewModel : ObservableObject
         {
             GroupOf(issue.Kind, issue.Engine).Issues.Add(new ReportIssueRow(
                 issue.Ch, EngineDisplay(issue.Engine), issue.Text,
-                issue.Fix ?? "", issue.Action ?? "manual", issue.Pair));
+                issue.Fix ?? "", issue.Action ?? "manual", issue.Pair,
+                issue.Ctx, issue.File));
         }
 
         // 组排序: 按静态表的 display 顺序, 未知分组排最后。
@@ -668,7 +669,9 @@ public sealed class ReportIssueRow : ObservableObject
 {
     public ReportIssueRow(string chapter, string engineDisplay, string text,
         string note = "", string action = "manual",
-        IReadOnlyList<string>? pair = null)
+        IReadOnlyList<string>? pair = null,
+        IReadOnlyList<string>? ctx = null,
+        IReadOnlyList<string>? file = null)
     {
         Chapter = chapter;
         EngineDisplay = engineDisplay;
@@ -676,6 +679,8 @@ public sealed class ReportIssueRow : ObservableObject
         Note = note;
         Action = action;
         Pair = pair;
+        Ctx = ctx;
+        File = file;
     }
 
     public string Chapter { get; }
@@ -690,6 +695,13 @@ public sealed class ReportIssueRow : ObservableObject
 
     /// <summary>v1.44.1 typo 目标词 [错, 对]; repair.apply 缺它会拒绝执行。</summary>
     public IReadOnlyList<string>? Pair { get; }
+
+    /// <summary>v1.44.4 目标词在出错版正文里的上下文 [前文, 后文]; 交叉校验的
+    /// 单字差异靠它定位到唯一一处, 缺它后端拒绝执行。</summary>
+    public IReadOnlyList<string>? Ctx { get; }
+
+    /// <summary>v1.44.4 这条问题所属的版本文件名; repair.apply 按它分发到对应的文件。</summary>
+    public IReadOnlyList<string>? File { get; }
 
     private bool _selected;
     public bool Selected

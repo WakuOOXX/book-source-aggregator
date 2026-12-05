@@ -361,7 +361,16 @@ class AuthManager:
 
     def _run_auto(self):
         """三段式主流程(原 _auto_run,worker 线程):Phase0 秒过 → Phase1
-        并行扫 → Phase2 并行登录扫,终点发 auto_done 汇总。"""
+        并行扫 → Phase2 并行登录扫,终点发 auto_done 汇总。
+
+        auto_done 放在 finally 里**无条件**发:调用方靠它清批量状态机、结束
+        进程表任务。此前启动失败(浏览器拉不起来/配置读不出来)只发 error,
+        任务永远停在"运行中",之后每次批量抓取都被"已有批量抓取在进行"
+        拒绝,拉起的浏览器也一直留着。
+        """
+        info = {"n_instant": 0, "n_para": 0, "n_login": 0, "n_login_got": 0}
+        stopped = bool(self.stop_req) or not self.active
+        err = None
         try:
             first = self.hosts[0]
             self.handle = cdp_cookie.launch_for_auth(
@@ -405,13 +414,28 @@ class AuthManager:
                 self.emit(("login_stage", (len(instant), got, len(left), self.k)))
                 results2 = self._login_sweep(self.handle, left)
                 n_login_got = sum(1 for ck in results2.values() if ck)
-            self.emit(("auto_done", {
-                "n_instant": len(instant),
-                "n_para": got, "n_login": len(left),
-                "n_login_got": n_login_got,
-                "stopped": bool(self.stop_req) or not self.active}))
+            info.update(n_instant=len(instant), n_para=got,
+                        n_login=len(left), n_login_got=n_login_got)
+            stopped = bool(self.stop_req) or not self.active
         except Exception as e:
-            self.emit(("error", str(e)))
+            # 用户主动停止时, 浏览器已被 _cmd_auth_batch_stop 关掉, 后续 CDP
+            # 调用抛异常属正常收尾, 不能报成"抓取中断"。
+            stopped = bool(self.stop_req) or not self.active
+            if stopped:
+                self.emit(("log", "[注意] 批量已停止(%s)。" % e))
+            else:
+                err = str(e) or e.__class__.__name__
+                self.emit(("error", "批量抓取中断: %s" % err))
+        finally:
+            self.active = False
+            try:
+                self.close_browser()
+            except Exception:
+                pass
+            info["stopped"] = stopped or err is not None
+            if err:
+                info["error"] = err
+            self.emit(("auto_done", info))
 
     def _para_sweep(self, hosts):
         """Phase 1 并行扫:k 个标签同时开, 每站加载+settle 后按域取 Cookie

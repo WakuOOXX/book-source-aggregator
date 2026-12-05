@@ -220,6 +220,42 @@ public class ReviewViewModelTests
     // ------------------------------------------------------------- 报告渲染 --
 
     [Fact]
+    public void ApplyReport_CarriesCtxAndFileToTheRepairRow()
+    {
+        // v1.44.4: 上下文与所属版本文件必须从报告一路带到修复行 ——
+        // 缺 ctx 后端拒绝执行, 缺 file 修复会落到别的版本上。
+        var vm = new ReviewViewModel();
+
+        vm.ApplyReport(new ReportDto(
+            "书", "cross", "t",
+            new[] { "书_源A.txt", "书_源B.txt" },
+            new Dictionary<string, int> { ["cross"] = 1 },
+            new[]
+            {
+                new ReviewIssueDto("cross", "typo", "第二章 承",
+                    "单源差异[书_源B.txt]: 「她」→「他」", "采用基准版", null, "replace",
+                    new[] { "她", "他" }, new[] { "", "推开门走了进去她笑了笑" },
+                    new[] { "书_源B.txt" }),
+            }));
+
+        var row = Assert.Single(vm.ReportGroups[0].Issues);
+        Assert.Equal(new[] { "她", "他" }, row.Pair!);
+        Assert.Equal(new[] { "", "推开门走了进去她笑了笑" }, row.Ctx!);
+        Assert.Equal(new[] { "书_源B.txt" }, row.File!);
+        Assert.Equal("replace", row.Action);
+    }
+
+    [Fact]
+    public void AiJudge_IsOnlyEnabledInCrossMode()
+    {
+        // v1.44.4: XAML 现在绑定了这个开关; 本地规则模式没有 AI 环节, 必须禁用。
+        var vm = new ReviewViewModel { Mode = "local" };
+        Assert.False(vm.IsAiJudgeEnabled);
+        vm.Mode = "cross";
+        Assert.True(vm.IsAiJudgeEnabled);
+    }
+
+    [Fact]
     public void ApplyReport_GroupsByKindInCanonicalOrder()
     {
         var vm = new ReviewViewModel();
