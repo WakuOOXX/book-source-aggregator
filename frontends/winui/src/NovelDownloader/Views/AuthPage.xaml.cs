@@ -52,6 +52,19 @@ public sealed partial class AuthPage : Page
         _ = RefreshAuthListAsync("进入登录头页");
     }
 
+    protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        // VM 是 App 级单例、页面每次导航新建: 离开即退订, 防页面实例被 VM 滞留
+        // (对齐 MainPage/DownloadsPage 的成对订阅纪律, v1.44 补齐)。
+        ViewModel.FilterChanging -= OnFilterChanging;
+        ViewModel.FilterChanged -= OnFilterChanged;
+        ViewModel.ListRefreshed -= OnListRefreshed;
+        ViewModel.FetchAck -= OnFetchAck;
+        ViewModel.BatchStartAck -= OnBatchStartAck;
+        ViewModel.BatchFinished -= OnBatchFinished;
+    }
+
     // ------------------------------------------------------------ 选择/过滤 --
 
     private void AuthSourceList_SelectionChanged(object sender, SelectionChangedEventArgs e)

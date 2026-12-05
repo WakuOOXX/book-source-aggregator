@@ -71,7 +71,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.43.1"
+VERSION = "1.44.2"
 
 # 重操作(auth.fetch)仍走单槽 busy 语义; v1.43 起 search/verify 也迁入任务
 # 注册表(可多会话并发、进进程表、可停止), busy 单槽只兜 auth.fetch。
@@ -153,6 +153,38 @@ def _project_payload(kind, payload):
 
 
 # ------------------------------------------------------ 引擎注入 / 工作源 ----
+def _sniff_source_kind(path):
+    """粗判文件是书源 / RSS 订阅源 / 无效 JSON(v1.44.2)。
+
+    只看第一条对象的字段:
+      有 bookSourceUrl 或 bookSourceName → "book"
+      有 ruleArticles / sortUrl / sourceUrl → "rss"
+      其他 → "invalid"
+    用途: sources.add 时拒收订阅源, 避免用户把 RSS 源当书源导入后
+    反复困惑"为什么校验 0 源、搜索没它"。
+    """
+    import json as _json
+    try:
+        data = _json.loads(Path(path).read_bytes().decode("utf-8-sig"))
+    except Exception:
+        try:
+            data = _json.loads(Path(path).read_bytes().decode("gb18030"))
+        except Exception:
+            return "invalid"
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list) or not data:
+        return "invalid"
+    first = data[0]
+    if not isinstance(first, dict):
+        return "invalid"
+    if "bookSourceUrl" in first or "bookSourceName" in first:
+        return "book"
+    if any(k in first for k in ("ruleArticles", "sortUrl", "sourceUrl")):
+        return "rss"
+    return "invalid"
+
+
 def _discover_files(source_dir):
     """书源目录下的原始表清单(剔除校验产物与 auth_state.json)。与 cli.py 同口径。"""
     source_dir = Path(source_dir)
@@ -1175,6 +1207,53 @@ class Server:
                          lambda stop, pause: self._run_review(
                              ok, mode, stop, ai=ai))
 
+    def _cmd_review_merge(self, msg):
+        """review.merge: 把同名多版本合并成一本校对版(v1.44.2)。
+
+        paths: 版本文件绝对路径列表(须在下载目录内);
+        ai: 是否启用 AI 精修 —— 跟随校验页「AI 审校」开关, 关则纯代码合并。
+        产出: <书名>_校对版.txt + reports/<书名>.merge.html + .merge.json
+        """
+        paths = msg.get("paths")
+        if not isinstance(paths, list) or not paths:
+            self.error("review.merge 缺少非空 paths", cmd="review.merge")
+            return
+        ai = bool(msg.get("ai", False))
+        root = self._downloads_root()
+        ok = []
+        for raw in paths:
+            try:
+                p = Path(str(raw)).resolve()
+            except Exception:
+                continue
+            if p == root or root in p.parents:
+                ok.append(str(p))
+        if not ok:
+            self.error("review.merge 的路径都不在下载目录内",
+                       cmd="review.merge")
+            return
+        from core import merge as core_merge
+        title = "合并 %d 版" % len(ok)
+        self._spawn_task(
+            "review", title, {"mode": "merge", "n": len(ok), "ai": ai},
+            lambda stop, pause: self._run_merge(ok, stop, ai=ai))
+
+    def _run_merge(self, paths, stop, ai=False):
+        from core import merge as core_merge
+        tid = getattr(self._current_task_id, "v", None)
+        task = self._tasks.get(tid) if tid is not None else None
+
+        def gate():
+            return task is not None and task["pause"].is_set() and \
+                not task["stop"].is_set()
+
+        def emit2(ev):
+            kind, payload = ev
+            self.reply("event", scope="review", kind=kind,
+                       payload=_project_payload(kind, payload), task_id=tid)
+
+        core_merge.merge_run(paths, emit2, ai=ai, stop=stop, gate=gate)
+
     def _cmd_repair_apply(self, msg):
         """repair.apply: 报告勾选的问题真实写回 (v1.43 分类型人工处理)。
 
@@ -1204,7 +1283,8 @@ class Server:
             lambda stop, pause: core_repair.apply_fixes(
                 str(p), group_paths,
                 [{"kind": f.get("kind", ""), "ch": f.get("ch", ""),
-                  "action": f.get("action", "manual")} for f in fixes
+                  "action": f.get("action", "manual"),
+                  "pair": f.get("pair")} for f in fixes
                  if isinstance(f, dict)],
                 emit=lambda ev: self.reply(
                     "event", scope="review",
@@ -1360,6 +1440,19 @@ class Server:
                  checked=self._checked(), dir=str(self.source_dir),
                  groups=self._get_groups())
 
+    def _cmd_sources_restore(self, msg):
+        """恢复已移出(v1.44.2): 把目录下全部原始表重新纳入清单并持久化。
+
+        配合前端「移出清单 = 直接隐藏」—— 隐藏后没有恢复入口就会让文件
+        永久失联, 所以必须有这一步。
+        """
+        allf = self._all_files()
+        self.checked_files = list(allf)
+        self._groups = None
+        saved = self._persist_sources(list(allf))
+        self.ack("sources.restore", restored=len(allf), checked=list(allf),
+                 saved=saved)
+
     def _cmd_sources_add(self, msg):
         paths = msg.get("paths")
         if not isinstance(paths, list) or not paths:
@@ -1371,11 +1464,23 @@ class Server:
             self.error("书源目录创建失败: %s" % e, cmd="sources.add")
             return
         checked = list(self._checked())
-        added, copied, skipped = [], [], []
+        added, copied, skipped, rejected = [], [], [], []
         for p in paths:
             src = Path(p)
             if is_verify_artifact(src.name):     # 校验产物=缓存,不能当书源输入
                 skipped.append(src.name)
+                continue
+            # v1.44.2: 拒收非书源格式(RSS 订阅源等)。
+            # 这类文件没有 bookSourceUrl, 校验永远 0 源、搜索不参与,
+            # 混在书源列表里只会让人反复困惑"为什么扫不到"。
+            kind = _sniff_source_kind(src)
+            if kind == "rss":
+                rejected.append((src.name,
+                                 "这是 RSS 订阅源(规则字段 ruleArticles/"
+                                 "sortUrl), 不是书源格式"))
+                continue
+            if kind == "invalid":
+                rejected.append((src.name, "不是合法的书源 JSON"))
                 continue
             dest = self.source_dir / src.name
             try:
@@ -1390,21 +1495,49 @@ class Server:
                 added.append(src.name)
         self.checked_files = checked
         self._groups = None
+        self._persist_sources(checked)
         self.ack("sources.add", added=added, copied=copied, skipped=skipped,
+                 rejected=[{"file": f, "reason": r} for f, r in rejected],
                  checked=checked)
 
+    def _persist_sources(self, checked):
+        """把清单写回 sel_state.json; 失败只记日志, 不打断主流程。"""
+        if not self._state_file:
+            return False
+        try:
+            mem = core_mem.load_state(self._state_file)
+            mem["sources"] = list(checked)
+            core_mem.save_state(self._state_file, mem)
+            return True
+        except Exception as e:
+            self.emit_log("[注意] 清单未能持久化: %s" % e, scope="sources")
+            return False
+
     def _cmd_sources_remove(self, msg):
+        """移出清单(v1.44.2): 从清单移除 + 持久化 + 未命中不再假成功。
+
+        此前三个问题导致"点了移除文件还在":
+          ① 只改内存 checked_files, 从不写回 sel_state.json → 重启后复活;
+          ② 文件不在清单里时 checked.remove 不生效, 但照样 ack 成功;
+          ③ sources.list 返回目录全集, 前端按全集重建列表。
+        ③ 由前端按 checked 过滤解决, ①② 在这里修。
+        """
         fn = msg.get("file")
         if not fn:
             self.error("sources.remove 缺少 file", cmd="sources.remove")
             return
         checked = list(self._checked())
-        if fn in checked:
-            checked.remove(fn)
+        if fn not in checked:
+            # 不在清单里就不是"移出" —— 明确告知, 不再假成功
+            self.ack("sources.remove", removed=None, checked=checked,
+                     note="「%s」本来就不在清单内, 未做改动" % fn)
+            return
+        checked.remove(fn)
         self.checked_files = checked
         self._groups = None
-        self.ack("sources.remove", removed=fn, checked=checked,
-                 note="仅移出清单, 磁盘文件保留在数据目录")
+        saved = self._persist_sources(checked)
+        self.ack("sources.remove", removed=fn, checked=checked, saved=saved,
+                 note="已移出清单并持久化; 磁盘文件保留在数据目录")
 
     # ------------------------------------------------------- auth 命令族 -----
     def _cmd_auth_list(self, msg):

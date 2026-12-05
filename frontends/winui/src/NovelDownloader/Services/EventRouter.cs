@@ -859,18 +859,37 @@ public sealed class EventRouter : IDisposable
             }
         }
 
-        // 2) 合流锚点: 批内最后一条 sprog / vprog 的下标 (更早的同 kind 跳过, 不逐条刷)。
-        int lastSprog = -1;
-        int lastVprog = -1;
+        // 2) 合流锚点: 批内 sprog / vprog 按 (kind, task_id) 各保留最后一条
+        //    (更早的同 kind+同任务跳过, 不逐条刷)。v1.44 修正: 锚点原为全局
+        //    "最后一条", 多会话并发时同批交错会丢掉其它会话的进度文本。
+        //    无 task_id 的事件(旧信封)走独立哨兵。
+        var lastSprog = new Dictionary<int, int>();
+        var lastVprog = new Dictionary<int, int>();
+        var lastSprogAny = -1;
+        var lastVprogAny = -1;
         for (var i = 0; i < ops.Count; i++)
         {
-            if (ops[i] is EventOp { Event: SearchProgressEvent })
+            if (ops[i] is EventOp op1 && op1.Event is SearchProgressEvent)
             {
-                lastSprog = i;
+                if (op1.Event.TaskId is int t1)
+                {
+                    lastSprog[t1] = i;
+                }
+                else
+                {
+                    lastSprogAny = i;
+                }
             }
-            else if (ops[i] is EventOp { Event: VerifyProgressEvent })
+            else if (ops[i] is EventOp op2 && op2.Event is VerifyProgressEvent)
             {
-                lastVprog = i;
+                if (op2.Event.TaskId is int t2)
+                {
+                    lastVprog[t2] = i;
+                }
+                else
+                {
+                    lastVprogAny = i;
+                }
             }
         }
 
@@ -936,8 +955,12 @@ public sealed class EventRouter : IDisposable
 
                 case EventOp { Event: SearchProgressEvent prog }:
                 {
-                    // v1.43: 进度归所属会话 (当前视图的才更新 SearchProgress)。
-                    if (idx == lastSprog && vm is not null)
+                    // v1.43: 进度归所属会话 (当前视图的才更新 SearchProgress);
+                    // v1.44: 锚点按 task_id, 多会话同批不互吞。
+                    var sAnchor = prog.TaskId is int sid
+                        ? (lastSprog.TryGetValue(sid, out var sv) ? sv : -1)
+                        : lastSprogAny;
+                    if (sAnchor == idx && vm is not null)
                     {
                         vm.ApplySearchProgress(prog.Text, prog.TaskId);
                     }
@@ -948,7 +971,10 @@ public sealed class EventRouter : IDisposable
 
                 case EventOp op when op.Event is VerifyProgressEvent:
                 {
-                    if (idx == lastVprog && svm is not null)
+                    var vAnchor = op.Event.TaskId is int vid
+                        ? (lastVprog.TryGetValue(vid, out var vv) ? vv : -1)
+                        : lastVprogAny;
+                    if (vAnchor == idx && svm is not null)
                     {
                         svm.ApplyEvent(op.Event);
                     }

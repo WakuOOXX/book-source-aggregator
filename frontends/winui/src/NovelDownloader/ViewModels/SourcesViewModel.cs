@@ -165,12 +165,22 @@ public sealed class SourcesViewModel : ObservableObject
 
     // --------------------------------------------------------------- 文件清单 --
 
-    /// <summary>sources.list ack 上屏: 重建文件列表, 进入「已加载」态。</summary>
+    /// <summary>sources.list ack 上屏: 重建文件列表, 进入「已加载」态。
+    ///
+    /// v1.44.2: 只显示清单内的文件。此前按 result.Files（后端返回目录全集）
+    /// 全量重建，导致「移出清单」后行照样出现，用户以为移除失败。
+    /// 提交/校验范围本来就看 result.Checked，隐藏未入清单的行不影响功能。</summary>
     public void ApplySourcesList(SourcesListResult result)
     {
         SourceFiles.Clear();
+        int hidden = 0;
         foreach (var dto in result.Files)
         {
+            if (!dto.Checked)
+            {
+                hidden++;
+                continue;               // 已移出清单 → 不显示
+            }
             var item = new SourceFileItem
             {
                 Name = dto.Name,
@@ -184,8 +194,9 @@ public sealed class SourcesViewModel : ObservableObject
 
         IsListLoaded = true;
         OnPropertyChanged(nameof(FileCountText));
-        TraceLog.Write($"sources.list: {result.Files.Count} files, checked={result.Checked.Count}, dir={result.Dir}");
-        AppendLog($"· 书源清单: {result.Files.Count} 个文件 · 勾选 {result.Checked.Count} · 目录 {result.Dir}");
+        TraceLog.Write($"sources.list: {result.Files.Count} files, checked={result.Checked.Count}, hidden={hidden}, dir={result.Dir}");
+        AppendLog($"· 书源清单: {result.Checked.Count} 个文件 · 目录 {result.Dir}"
+                  + (hidden > 0 ? $"（{hidden} 个已移出清单, 未显示）" : ""));
     }
 
     /// <summary>

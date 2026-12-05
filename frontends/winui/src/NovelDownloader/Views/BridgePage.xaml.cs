@@ -16,7 +16,7 @@ public sealed partial class BridgePage : Page
     private const string InstallPrompt =
         "你可以通过本机回环接口操控正在运行的桌面软件「书源聚合下载器」(bookdl)。\n\n" +
         "【前置检查】\n" +
-        "读取发现文件 %LOCALAPPDATA%\\BookSourceAggregator\\bridge.json（内容含 port / token / pid / version）。\n" +
+        "读取发现文件 bridge.json（内容含 port / token / pid / version）：安装版在 %LOCALAPPDATA%\\BookSourceAggregator\\，直接跑 python server.py 的开发形态在仓库根。\n" +
         "文件不存在或 pid 已退出 → 软件未运行或未开启联动：请提示用户：\"请启动软件，并在侧边栏「AI 联动」页打开开关\"。然后停止。严禁猜测端口或令牌。\n\n" +
         "【调用方式】\n" +
         "命令：POST http://127.0.0.1:{port}/cmd，请求头 Authorization: Bearer {token}，body 为 JSON，如 {\"cmd\":\"search\",\"keyword\":\"诡秘之主\"}。\n" +

@@ -11,6 +11,7 @@
 """
 import threading
 import time
+from collections import OrderedDict
 
 import requests
 from bs4 import UnicodeDammit
@@ -44,7 +45,9 @@ else:
 DEFAULT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
-_sessions = {}
+SESSION_CAP = 512          # 会话缓存上限(LRU 淘汰): chrome124 会话实测 ~138KB/个,
+                           # 不设上限时长会话按(源,线程)累积可达数百 MB(2026-11-28 量化)
+_sessions = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -60,20 +63,29 @@ def new_session():
 
 
 def _session(key: str):
-    """同一 key(书源名+线程)复用独立 Session,避免 Cookie 串源。"""
+    """同一 key(书源名+线程)复用独立 Session,避免 Cookie 串源;LRU 封顶淘汰
+    (超限淘汰最久未用,活跃会话每次访问 touch 到队尾不受影响)。"""
     tid = threading.get_ident()
     k = (key, tid)
     with _lock:
         s = _sessions.get(k)
-        if s is None:
-            s = new_session()
+        if s is not None:
+            _sessions.move_to_end(k)
+            return s
+        s = new_session()
+        try:
+            s.headers.update({"User-Agent": DEFAULT_UA,
+                              "Accept-Language": "zh-CN,zh;q=0.9"})
+            s.trust_env = True
+        except Exception:
+            pass
+        _sessions[k] = s
+        while len(_sessions) > SESSION_CAP:
+            _k, old = _sessions.popitem(last=False)
             try:
-                s.headers.update({"User-Agent": DEFAULT_UA,
-                                  "Accept-Language": "zh-CN,zh;q=0.9"})
-                s.trust_env = True
+                old.close()
             except Exception:
                 pass
-            _sessions[k] = s
         return s
 
 

@@ -271,6 +271,13 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["file"] = file,
         }), ct);
 
+    /// <summary>恢复已移出: 把目录下被隐藏的书源重新纳入清单 (v1.44.2)。</summary>
+    public Task SourcesRestoreAsync(CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "sources.restore",
+        }), ct);
+
     // ------------------------------------------------ data / 清理 命令族 ----
 
     /// <summary>data.getdir: 查询当前数据目录布局 (ack 携带 data_dir/source_dir/… 经 EventRouter 投递)。</summary>
@@ -354,14 +361,29 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["ai"] = ai,
         }), ct);
 
+    /// <summary>review.merge: 同名多版本合并成一本校对版 (v1.44.2)。
+    /// ai = true 时对争议块做 AI 精修(跟随「AI 审校」开关)。</summary>
+    public Task ReviewMergeAsync(IReadOnlyList<string> paths, bool ai,
+        CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "review.merge",
+            ["paths"] = paths,
+            ["ai"] = ai,
+        }), ct);
+
     /// <summary>repair.apply: 报告勾选的问题真实写回 (替换文本/重抓补章)。</summary>
     public Task RepairApplyAsync(string path,
-        IReadOnlyList<Dictionary<string, object?>> fixes, CancellationToken ct = default)
+        IReadOnlyList<Dictionary<string, object?>> fixes,
+        IReadOnlyList<string>? groupPaths = null,
+        CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "repair.apply",
             ["path"] = path,
             ["fixes"] = fixes,
+            // v1.44.2: 补章需要同组其它版本作为来源, 之前一直没传 → refetch 永远失败
+            ["group_paths"] = groupPaths ?? new List<string>(),
         }), ct);
 
     /// <summary>site.list: 站点速度表 + 全局默认速度档。</summary>

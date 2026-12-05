@@ -19,6 +19,18 @@ public sealed class BridgeViewModel : ObservableObject
     /// <summary>最近调用一行 (时间 + 命令摘要)。</summary>
     public sealed record CallRow(string Time, string Command);
 
+    private readonly Services.SettingsStore? _settings;
+
+    /// <summary>
+    /// settings 用于把开关状态持久化到 settings.json (App 注入; 单测可传 null)。
+    /// 持久化在 ack 确认时写入 (SetPending 不写) —— 记忆的是"后端确认过的状态",
+    /// 启动时 App.RestoreBridgeAsync 据此自动恢复 (v1.44, 修"重启须手动开桥")。
+    /// </summary>
+    public BridgeViewModel(Services.SettingsStore? settings = null)
+    {
+        _settings = settings;
+    }
+
     private bool _running;
     private int _port;
     private string _token = "";
@@ -98,6 +110,7 @@ public sealed class BridgeViewModel : ObservableObject
         OnPropertyChanged(nameof(TokenDisplay));
         OnPropertyChanged(nameof(Port));
         OnPropertyChanged(nameof(StartedAt));
+        _settings?.SetOption(Services.SettingsStore.OptBridgeEnabled, true);
         Status = "运行中";
     }
 
@@ -107,6 +120,7 @@ public sealed class BridgeViewModel : ObservableObject
         Running = false;
         _token = "";
         OnPropertyChanged(nameof(TokenDisplay));
+        _settings?.SetOption(Services.SettingsStore.OptBridgeEnabled, false);
         Status = "未启用";
     }
 

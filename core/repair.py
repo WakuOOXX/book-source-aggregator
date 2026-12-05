@@ -12,9 +12,9 @@ import re
 import shutil
 from pathlib import Path
 
-from .review import (AD_PATTERNS, TYPO_PAIRS, read_book, norm_title,
-                     norm_text, chap_no)
-from .export import export_epub
+from .review import (AD_PATTERNS, INLINE_JUNK, TYPO_PAIRS, read_book,
+                     norm_title, norm_text, chap_no)
+from legado.export import export_epub
 
 
 def apply_fixes(target_path, group_paths, fixes, emit=None, stop=None):
@@ -36,6 +36,9 @@ def apply_fixes(target_path, group_paths, fixes, emit=None, stop=None):
         kind = fx.get("kind", "")
         ch = fx.get("ch", "")
         action = fx.get("action", "manual")
+        pair = fx.get("pair")
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+            pair = None
         if action == "manual":
             failed.append({"ch": ch, "kind": kind,
                            "result": "人工定夺项, 不自动修改"})
@@ -43,10 +46,17 @@ def apply_fixes(target_path, group_paths, fixes, emit=None, stop=None):
 
         try:
             if action == "replace":
-                n = _apply_replace(book["chapters"], ch, kind)
+                if kind == "typo" and not pair:
+                    # 没有目标词就不敢动全文: 整表替换会误伤 "在次强拍"
+                    # "没有分辩" "必需的脂肪" 等正确用法。
+                    failed.append({"ch": ch, "kind": kind,
+                                   "result": "缺少目标词, 跳过(需报告带 pair)"})
+                    continue
+                n = _apply_replace(book["chapters"], ch, kind, pair)
                 if n:
+                    label = ("「%s」→「%s」" % (pair[0], pair[1])) if pair else ""
                     applied.append({"ch": ch, "kind": kind,
-                                    "result": "已替换 %d 处" % n})
+                                    "result": "已替换 %d 章 %s" % (n, label)})
                 else:
                     failed.append({"ch": ch, "kind": kind,
                                    "result": "未找到可替换内容"})
@@ -72,12 +82,16 @@ def apply_fixes(target_path, group_paths, fixes, emit=None, stop=None):
 
 
 # ------------------------------------------------------------- replace ----
-def _apply_replace(chapters, ch, kind):
-    """对 ch 指定的章 (None/"全书" = 全部) 执行确定性替换, 返回修改章数。"""
+def _apply_replace(chapters, ch, kind, pair=None):
+    """对 ch 指定的章 (None/"全书" = 全部) 执行确定性替换, 返回修改章数。
+
+    pair: (错误写法, 正确写法)。typo 必须有 pair, 否则会退化成整表替换 ——
+    用户只勾「其它→其他」却连带改掉全书其它词, 属不可逆损坏。
+    """
     targets = _select_chapters(chapters, ch)
     changed = 0
     for name, text in targets:
-        new_text = _replace_text(text, kind)
+        new_text = _replace_text(text, kind, pair)
         if new_text != text:
             _set_chapter_text(chapters, name, new_text)
             changed += 1
@@ -98,9 +112,12 @@ def _select_chapters(chapters, ch):
     return list(chapters)
 
 
-def _replace_text(text, kind):
+def _replace_text(text, kind, pair=None):
     if kind == "watermark":
-        # 水印/推广: 删除匹配行 (AD_PATTERNS 行级清除)。
+        # 水印/推广: 先按**片段**删行内插入(盗版站会把 "(本章未完！)" 塞进
+        # 句子中间, "楼(本章未完！)梯" 删整行会把正文一起删掉), 再删整行广告。
+        for pat in INLINE_JUNK:
+            text = pat.sub("", text)
         lines = text.split("\n")
         kept = [ln for ln in lines
                 if not any(pat.search(ln) for pat in AD_PATTERNS)]
@@ -108,6 +125,10 @@ def _replace_text(text, kind):
     if kind == "garbled":
         return re.sub("�{3,}", "", text)
     if kind == "typo":
+        if pair:
+            wrong, right = pair
+            return text.replace(wrong, right) if wrong else text
+        # 无 pair(旧报告/外部调用): 只按无条件安全的词表替换。
         for wrong, right in TYPO_PAIRS:
             text = text.replace(wrong, right)
         return text
@@ -203,16 +224,21 @@ def _write_back(book, target_path):
 
 
 def _safe_title(title):
-    from .export import safe_name
+    from legado.export import safe_name
     return safe_name(title)
 
 
 def _txt_content(book):
-    """与 export_txt 同格式拼接 (重写覆盖用)。"""
-    ok = sum(1 for _, t in book["chapters"] if t)
+    """与 export_txt 同格式拼接 (重写覆盖用)。
+
+    read_book 只保证 title/path/chapters 三个字段, total/author/source
+    可能都不存在 —— 这里按实际章节数取, 不再依赖 total。
+    """
+    chapters = book["chapters"]
+    ok = sum(1 for _, t in chapters if t)
     parts = ["%s\n作者:%s\n来源书源:%s\n共 %d 章,成功 %d 章\n" % (
-        book["title"], book.get("author", ""), book.get("source", ""),
-        book["total"], ok)]
-    for name, text in book["chapters"]:
+        book.get("title", ""), book.get("author", ""), book.get("source", ""),
+        len(chapters), ok)]
+    for name, text in chapters:
         parts.append("\n" + "=" * 40 + "\n%s\n\n%s\n" % (name, text))
     return "\n".join(parts)

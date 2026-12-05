@@ -194,7 +194,7 @@ def explore_first_page(source, timeout=None):
     try:
         base = (source.get("bookSourceUrl") or "").strip()
         rules.set_page_context(page=1, src_key=source.get("bookSourceName", "?"),
-                               base_url=base)
+                               base_url=base, src_id=_src_id(source))
         req = rules.parse_request(first, {"key": "", "page": 1, "baseUrl": base})
         if base and not req["url"].lower().startswith(("http://", "https://")):
             req["url"] = urljoin(base, req["url"])
@@ -262,6 +262,11 @@ def _searchable(s) -> bool:
     return not critical_js(s)
 
 
+def _src_id(s):
+    """@get/@put 源内变量的作用域键 ((书源名, 站点URL), 与深度判定表同口径)。"""
+    return (s.get("bookSourceName", "?"), s.get("bookSourceUrl", ""))
+
+
 def _search_task(s, k, timeout=None):
     """单源搜索任务(search_sources 与深度试搜 search_one 共用,口径一致):
     展开 searchUrl → 请求(含 source_headers 登录头注入/JS 引擎)→ 解析
@@ -275,7 +280,7 @@ def _search_task(s, k, timeout=None):
         base = (s.get("bookSourceUrl") or "").strip()
         # 页面上下文:searchUrl JS(签名/时间戳等)需要 key/baseUrl
         rules.set_page_context(key=k, page=1, src_key=s.get("bookSourceName", "?"),
-                               base_url=base)
+                               base_url=base, src_id=_src_id(s))
         req = rules.parse_request(s["searchUrl"], {"key": k, "page": 1, "baseUrl": base})
         if base and not req["url"].lower().startswith(("http://", "https://")):
             req["url"] = urljoin(base, req["url"])
@@ -434,7 +439,7 @@ def fetch_book_info(source, book_url, timeout=None):
         if not text:
             return {}
         dom = rules.parse_dom(text)
-        rules.set_page_context(base_url=url, page_text=text)
+        rules.set_page_context(base_url=url, page_text=text, src_id=_src_id(source))
         out = {}
         for field, key in (("name", "name"), ("author", "author"),
                            ("kind", "kind"), ("lastChapter", "last_chapter"),
@@ -481,7 +486,7 @@ def _resolve_toc_url(source, book_url, timeout=None):
                           retry=req.get("retry") or 0,
                           charset=req.get("charset") or "")
         dom = rules.parse_dom(text)
-        rules.set_page_context(base_url=url, page_text=text)
+        rules.set_page_context(base_url=url, page_text=text, src_id=_src_id(source))
         href = rules.extract_value(dom, toc_rule)
         if href:
             return urljoin(url, href)
@@ -511,7 +516,8 @@ def fetch_toc(source, book_url, on_progress=None, stop=None, timeout=None, deadl
     cur = toc_url
     guard = 0
     headers = source_headers(source)
-    rules.set_page_context(src_key=source.get("bookSourceName", "?"))
+    rules.set_page_context(src_key=source.get("bookSourceName", "?"),
+                           src_id=_src_id(source))
     while cur and guard < 8:
         guard += 1
         if deadline is not None and time.time() > deadline and guard > 1:
@@ -580,7 +586,8 @@ def _fetch_chapter(source, url, base, headers, stop=None):
                            charset=req.get("charset") or "", stop=stop)
     dom = rules.parse_dom(text)
     rules.set_page_context(base_url=page_url, page_text=text,
-                           src_key=source.get("bookSourceName", "?"))
+                           src_key=source.get("bookSourceName", "?"),
+                           src_id=_src_id(source))
     parts = []
     # 多页正文
     rc = source.get("ruleContent") or {}

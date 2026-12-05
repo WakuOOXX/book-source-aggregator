@@ -5,6 +5,7 @@ dldone/dlcancel 的结构化汇总(成功/失败清单)由本模块 emit,UI 只�
 弹窗展示与标红;messagebox 等交互留在 UI 层。
 emit 接收**单个 (kind, payload) 元组**。
 """
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -12,7 +13,34 @@ from pathlib import Path
 from legado import engine, export
 from legado import throttle as _throttle
 
+from core import config as _config
 from core.config import DOWNLOAD_WORKERS
+
+
+class _ComboStop:
+    """把两个 threading.Event 合成一个 stop 接口(stop 只需 .is_set/.wait)。
+
+    正文阶段要同时响应"用户取消(整批)"和"单本超时(只这一本)", 但
+    engine.load_book 只接受一个 stop 对象 —— 用组合对象桥接, 避免为了
+    超时去改整批的 stop(那会连后面的书一起取消)。
+    """
+
+    __slots__ = ("_a", "_b")
+
+    def __init__(self, a, b):
+        self._a, self._b = a, b
+
+    def is_set(self):
+        return bool(self._a and self._a.is_set()) or bool(self._b and self._b.is_set())
+
+    def wait(self, timeout=None):
+        end = time.time() + timeout if timeout else None
+        while not self.is_set():
+            left = 0.05 if end is None else max(0, end - time.time())
+            if end is not None and left <= 0:
+                return False
+            time.sleep(min(0.05, left) if end else 0.05)
+        return True
 
 
 # ------------------------------------------------------------- 单本导出 ----
@@ -44,11 +72,17 @@ def export_one(book, out, fmt, batch, emit=None):
         return _do("txt")
 
 
-def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None, gate=None):
+def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None, gate=None,
+            book_deadline=None):
     """探测并下载一本书。返回 (book, path) 或抛异常。被封源直接抛 RuntimeError。
 
     探测(目录)阶段限时:单请求 6s、总 15s——半死源快速失败,
     "下载单一"模式能尽快换下一个候选,不会长时间停在探测上。
+
+    book_deadline:正文阶段整本时限(秒,缺省 _config.BOOK_DEADLINE)。
+    原来正文抓取没有任何总时限, 极慢源会一章一章地把整本上千章拖下去,
+    实测某源卡在正文阶段十余分钟不动, 后面的候选源全部排不上队。
+    超时用独立 Event + 旁路线程实现, 不污染调用方的 stop(那会取消整批)。
     gate:暂停门闸(engine.load_book 每章开抓前等待)。
     """
     srcname = h["source"].get("bookSourceName", "?")
@@ -67,13 +101,41 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None, gate=None):
                            timeout=6, deadline=time.time() + 15)
     if not toc:
         raise RuntimeError("目录为空(书源被封或需登录)")
-    book = engine.load_book(h, toc=toc, on_progress=prog, stop=stop,
-                            workers=workers or DOWNLOAD_WORKERS, gate=gate)
+    # 正文阶段整本限时: 到点置位 book_stop, load_book 每章检查后会提前收尾。
+    limit = _config.BOOK_DEADLINE if book_deadline is None else book_deadline
+    book_stop = threading.Event()
+    timed_out = {"hit": False}
+
+    if limit and limit > 0:
+        def _watch():
+            if book_stop.wait(float(limit)):
+                return                  # 正文已结束(被主流程置位), 不判超时
+            timed_out["hit"] = True
+            book_stop.set()
+
+        threading.Thread(target=_watch, daemon=True).start()
+        effective_stop = _ComboStop(stop, book_stop)
+    else:
+        effective_stop = stop           # 时限关闭时直接用调用方的 stop
+
+    try:
+        book = engine.load_book(h, toc=toc, on_progress=prog,
+                                stop=effective_stop,
+                                workers=workers or DOWNLOAD_WORKERS, gate=gate)
+    finally:
+        book_stop.set()                 # 通知 watcher 退出
     if stop.is_set():
         raise RuntimeError("已取消")
     if book["ok"] == 0:
         raise RuntimeError("正文 0/%d 章成功(书源被封)" % book["total"])
     path = export_one(book, out, fmt, batch, emit=emit)
+    if timed_out["hit"]:
+        # 超时但已抓到部分: 照样导出(用户的章节能用一章是一章), 再报失败原因,
+        # 让调用方把它计为"部分成功", 不至于白跑一趟。
+        emit(("log", "《%s》 超时收尾 %d/%d 章 · 源[%s] → %s"
+              % (book["title"], book["ok"], book["total"], srcname, path)))
+        raise RuntimeError("正文下载超时(%ds),已导出 %d/%d 章 → %s"
+                           % (int(limit), book["ok"], book["total"], path))
     emit(("log", "《%s》 %d/%d 章 · 源[%s] → %s" %
           (book["title"], book["ok"], book["total"], srcname, path)))
     return book, path

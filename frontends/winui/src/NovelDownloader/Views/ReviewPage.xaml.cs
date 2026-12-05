@@ -269,6 +269,8 @@ public sealed partial class ReviewPage : Page
                     ["kind"] = g.KindWire,
                     ["ch"] = row.Chapter,
                     ["action"] = row.Action,
+                    // v1.44.1: typo 必须带目标词, 后端缺 pair 会拒绝执行
+                    ["pair"] = row.Pair,
                 });
             }
         }
@@ -279,9 +281,54 @@ public sealed partial class ReviewPage : Page
             return;
         }
 
-        var report = ViewModel.PendingReportName ?? ViewModel.ReportTitle;
-        await backend.RepairApplyAsync(report, fixes);
-        ViewModel.Status = $"已提交 {fixes.Count} 项修复, 结果见日志页。";
+        // v1.44.2 修复: 此前把报告文件名(.json)当 path 传给后端, 后端
+        // read_book 对 .json 直接抛「不支持的文件类型」, 修复永远失败。
+        // 现在用报告里携带的版本绝对路径: 目标 = 第一版(主版本),
+        // 其余作 group_paths(补章来源)。
+        var paths = ViewModel.ReportPaths;
+        if (paths.Count == 0)
+        {
+            ViewModel.Status = "[失败] 该报告是旧格式(没有版本路径), 请重新校验一次。";
+            return;
+        }
+        var target = paths[0];
+        var groupPaths = paths.Skip(1).ToList();
+
+        await backend.RepairApplyAsync(target, fixes, groupPaths);
+        ViewModel.Status = $"已提交 {fixes.Count} 项修复到「{System.IO.Path.GetFileName(target)}」, 结果见日志页。";
+    }
+
+    /// <summary>生成校对版 (v1.44.2): 把报告涉及的多版本合并成一本。</summary>
+    private async void GenerateMerge_Click(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (backend is null || !backend.IsRunning)
+        {
+            ViewModel.Status = "[失败] 后端未运行, 无法生成校对版。";
+            return;
+        }
+
+        var paths = ViewModel.ReportPaths;
+        if (paths.Count < 2)
+        {
+            ViewModel.Status = "需要 2 个以上版本才能合并。"
+                + (paths.Count == 0 ? "(旧报告没有版本路径, 请重新校验)" : "");
+            return;
+        }
+
+        var missing = paths.Where(p => !System.IO.File.Exists(p)).ToList();
+        if (missing.Count > 0)
+        {
+            ViewModel.Status = $"[失败] 有 {missing.Count} 个版本文件已不在下载目录: "
+                               + string.Join("、", missing.Select(System.IO.Path.GetFileName));
+            return;
+        }
+
+        // AI 精修跟随「AI 审校」开关
+        await backend.ReviewMergeAsync(paths, ViewModel.AiJudge);
+        ViewModel.Status = $"已提交合并任务({paths.Count} 个版本"
+                           + (ViewModel.AiJudge ? ", 启用 AI 精修" : ", 纯代码合并")
+                           + "), 进度见进程页/日志页。";
     }
 
     private void ApplyReportRowLayout()

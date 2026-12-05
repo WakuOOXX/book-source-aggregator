@@ -24,7 +24,6 @@ namespace NovelDownloader;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
-    private readonly ShellViewModel _shell = new();
     private bool _paneExpanded = false;                 // 启动默认折叠 (窄条), 用户点汉堡再展开
     private bool _suppressNavEvent;
     private Storyboard? _paneAnim;
@@ -485,7 +484,6 @@ public sealed partial class MainWindow : Window
             _ => typeof(MainPage),
         };
 
-        _shell.CurrentTag = tag;
         SelectNavItem(tag);
 
         if (ContentFrame.CurrentSourcePageType != pageType)

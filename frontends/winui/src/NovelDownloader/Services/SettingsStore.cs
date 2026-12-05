@@ -125,9 +125,10 @@ public sealed class SettingsStore
     public const string OptDownloadWorkers = "download_workers"; // 下载并发(null=默认)
     public const string OptReviewMode = "review_mode";          // 校验页方式(local/deep)
     public const string OptLogLevel = "log_level";              // 日志详细程度(brief/std/detail)
+    public const string OptBridgeEnabled = "bridge_enabled";    // AI 联动桥开关记忆(v1.44, 启动自动恢复)
 
     private static readonly string[] KnownBoolKeys =
-        { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify };
+        { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify, OptBridgeEnabled };
     private static readonly string[] KnownStringKeys =
         { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel };
     private static readonly string[] KnownIntKeys =

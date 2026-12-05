@@ -89,15 +89,24 @@
                                            FontWeight="SemiBold"
                                            Foreground="{ThemeResource TextPrimaryBrush}" />
                             </StackPanel>
-                            <Button HorizontalAlignment="Right"
-                                    MinWidth="0"
-                                    AutomationProperties.Name="添加书源文件"
-                                    Click="AddSources_Click">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <FontIcon Glyph="&#xE710;" FontSize="12" VerticalAlignment="Center" />
-                                    <TextBlock Text="添加书源文件" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                <Button MinWidth="0"
+                                        AutomationProperties.Name="恢复已移出"
+                                        Click="RestoreSources_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE7A7;" FontSize="12" VerticalAlignment="Center" />
+                                        <TextBlock Text="恢复已移出" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button MinWidth="0"
+                                        AutomationProperties.Name="添加书源文件"
+                                        Click="AddSources_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE710;" FontSize="12" VerticalAlignment="Center" />
+                                        <TextBlock Text="添加书源文件" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
                         </Grid>
 
                         <!-- 加载占位 (sources.list 未回) -->
