@@ -268,10 +268,8 @@
                                Foreground="{ThemeResource TextSecondaryBrush}" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
                                 VerticalAlignment="Center">
-                        <Button Content="生成校对版" Click="GenerateMerge_Click"
-                                IsEnabled="{Binding CanGenerateMerge}"
-                                ToolTipService.ToolTip="把报告涉及的多版本合并成一本校对版; AI 精修跟随上方「AI 审校」开关" />
-                        <Button Content="应用修复" Click="ApplyRepair_Click" />
+                        <Button Content="修复" Click="ApplyRepair_Click"
+                                ToolTipService.ToolTip="按决策表生成修复版新文件(原文件不动), 旁注写入同名 .notes.json" />
                     </StackPanel>
                 </Grid>
 

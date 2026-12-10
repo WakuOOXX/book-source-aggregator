@@ -53,12 +53,12 @@ class TestArgParsing(unittest.TestCase):
 
     def test_download_defaults_and_mode_merge(self):
         a = cli.build_parser().parse_args(["download", "剑来", "--all"])
-        self.assertEqual(a.fmt, "epub")
+        self.assertEqual(a.fmt, "txt")          # v1.45.0: 缺省 TXT(auto 已删)
         self.assertEqual(a.mode, "single")
         self.assertTrue(a.all)
         a2 = cli.build_parser().parse_args(
-            ["download", "剑来", "--fmt", "txt", "--mode", "merge"])
-        self.assertEqual(a2.fmt, "txt")
+            ["download", "剑来", "--fmt", "epub", "--mode", "merge"])
+        self.assertEqual(a2.fmt, "epub")
         self.assertEqual(a2.mode, "merge")
 
     def test_workers_override(self):

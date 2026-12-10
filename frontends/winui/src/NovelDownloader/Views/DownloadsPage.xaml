@@ -36,9 +36,14 @@
                        FontSize="{ThemeResource FontSizeTitleLarge}"
                        FontWeight="SemiBold"
                        Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="下载目录里已有的书。双击或右键某一行可打开、定位或删除。"
+            <TextBlock Text="下载目录里已有的书。双击或右键某一行可打开、定位或删除。「修复版」页签列出生成的修复成品。"
                        TextWrapping="Wrap"
                        Foreground="{ThemeResource TextSecondaryBrush}" />
+            <SelectorBar x:Name="ModeBar" Margin="0,8,0,0"
+                         SelectionChanged="ModeBar_SelectionChanged">
+                <SelectorBarItem x:Name="TabDownloaded" Text="已下载" IsSelected="True" />
+                <SelectorBarItem x:Name="TabRepaired" Text="修复版" />
+            </SelectorBar>
         </StackPanel>
 
         <!-- 工具行 -->

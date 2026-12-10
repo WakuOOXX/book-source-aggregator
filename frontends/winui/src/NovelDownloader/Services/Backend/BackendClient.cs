@@ -303,25 +303,35 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
 
     // ------------------------------------------------ downloads 命令族 ----
 
-    /// <summary>downloads.list: 扫描下载目录里的 txt/epub (ack 携带 dir/items 经 EventRouter → DownloadsViewModel)。</summary>
-    public Task DownloadsListAsync(CancellationToken ct = default)
-        => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "downloads.list" }), ct);
+    /// <summary>downloads.list: 扫描下载目录里的 txt/epub (ack 携带 dir/items 经 EventRouter → DownloadsViewModel)。
+    /// repaired=true 时列 修复版(repaired/) 子目录。</summary>
+    public Task DownloadsListAsync(bool repaired = false, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "downloads.list",
+            ["repaired"] = repaired,
+        }), ct);
 
     /// <summary>downloads.open: 打开文件本体; reveal=true 时打开所在目录并选中。</summary>
-    public Task DownloadsOpenAsync(string path, bool reveal = false, CancellationToken ct = default)
+    public Task DownloadsOpenAsync(string path, bool reveal = false,
+        bool repaired = false, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "downloads.open",
             ["path"] = path,
             ["reveal"] = reveal,
+            ["repaired"] = repaired,
         }), ct);
 
-    /// <summary>downloads.delete: 删除一本已下载的书 (后端有下载目录包含性校验)。</summary>
-    public Task DownloadsDeleteAsync(string path, CancellationToken ct = default)
+    /// <summary>downloads.delete: 删除一本已下载的书 (后端有下载目录包含性校验)。
+    /// repaired=true 时连同名 .notes.json 一起删。</summary>
+    public Task DownloadsDeleteAsync(string path, bool repaired = false,
+        CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "downloads.delete",
             ["path"] = path,
+            ["repaired"] = repaired,
         }), ct);
 
     // ------------------------------------- 任务化 / 校验审查命令族 (v1.42) ----
@@ -352,27 +362,33 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// </summary>
     /// <summary>review v1.43: mode=local/cross(两项化), ai=是否启用 AI 审校定夺。</summary>
     public Task ReviewStartAsync(IReadOnlyList<string> paths, string mode,
-        bool ai = false, CancellationToken ct = default)
+        bool ai = false, bool normEquiv = true, bool normDigits = false,
+        CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "review",
             ["paths"] = paths,
             ["mode"] = mode,
             ["ai"] = ai,
+            ["norm"] = new Dictionary<string, object?>
+            {
+                ["enabled"] = normEquiv,
+                ["digits"] = normDigits,
+            },
         }), ct);
 
-    /// <summary>review.merge: 同名多版本合并成一本校对版 (v1.44.2)。
-    /// ai = true 时对争议块做 AI 精修(跟随「AI 审校」开关)。</summary>
-    public Task ReviewMergeAsync(IReadOnlyList<string> paths, bool ai,
+    /// <summary>repair.apply: 按决策表生成修复版(原文件不动)。</summary>
+    public Task RepairApplyAsync(IReadOnlyList<string> paths,
+        IReadOnlyList<Dictionary<string, object?>> fixes,
         CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
-            ["cmd"] = "review.merge",
+            ["cmd"] = "repair.apply",
             ["paths"] = paths,
-            ["ai"] = ai,
+            ["fixes"] = fixes,
         }), ct);
 
-    /// <summary>repair.apply: 报告勾选的问题真实写回 (替换文本/重抓补章)。</summary>
+    /// <summary>repair.apply 旧签名(单 path + group_paths), 保留给内部兼容路径。</summary>
     public Task RepairApplyAsync(string path,
         IReadOnlyList<Dictionary<string, object?>> fixes,
         IReadOnlyList<string>? groupPaths = null,
@@ -616,18 +632,13 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ? "merge"
             : "single";
 
-    /// <summary>UI 导出格式 → server 线协议: 自动/auto → "auto", 含 "epub" → "epub", 其余 → "txt"。</summary>
+    /// <summary>UI 导出格式 → server 线协议: 含 "epub" → "epub", 其余(含 null/旧「自动」) → "txt"。
+    /// v1.45.0 已删除 auto 格式, 后端也只认 txt/epub。</summary>
     public static string MapFormat(string? fmt)
     {
-        if (fmt is null)
+        if (string.IsNullOrWhiteSpace(fmt))
         {
-            return "auto";
-        }
-
-        if (fmt.Equals("自动", StringComparison.Ordinal) ||
-            fmt.Equals("auto", StringComparison.OrdinalIgnoreCase))
-        {
-            return "auto";
+            return "txt";
         }
 
         return fmt.Contains("epub", StringComparison.OrdinalIgnoreCase) ? "epub" : "txt";

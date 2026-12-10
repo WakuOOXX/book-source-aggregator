@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
@@ -123,6 +124,38 @@ public class DownloadsViewModelTests
 
         Assert.False(vm.IsBusy);
         Assert.Contains("路径不在下载目录内", vm.Status);
+    }
+
+    // ------------------------------------------------------- repaired 页签 --
+
+    [Fact]
+    public void ShowRepaired_TogglesModeLabelAndRaisesChange()
+    {
+        var vm = new DownloadsViewModel();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.False(vm.ShowRepaired);
+        Assert.Equal("已下载", vm.ModeLabel);
+
+        vm.ShowRepaired = true;
+
+        Assert.True(vm.ShowRepaired);
+        Assert.Equal("修复版", vm.ModeLabel);
+        Assert.Contains(nameof(DownloadsViewModel.ShowRepaired), changed);
+        Assert.Contains(nameof(DownloadsViewModel.ModeLabel), changed);
+    }
+
+    [Fact]
+    public void ShowRepaired_SameValue_NoChangeNotification()
+    {
+        var vm = new DownloadsViewModel();
+        var count = 0;
+        vm.PropertyChanged += (_, _) => count++;
+
+        vm.ShowRepaired = false;      // 已经是 false, 不应通知
+
+        Assert.Equal(0, count);
     }
 
     // ------------------------------------------------------- 表头排序 --

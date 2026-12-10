@@ -229,6 +229,15 @@ def norm_key(key: str) -> str:
     return re.sub(r"[\s\W_]+", "", s, flags=re.UNICODE)
 
 
+# 变体停用词(v1.45.0): 这些词单独作为"段"时没有检索价值, 还会把无关书
+# 判成相关(《诡秘之主》精校 → 变体含"精校" → relevant 认为书名带"精校"的
+# 无关书也相关)。只过滤"整段等于停用词"的情况, 2 字书名(剑来)不受影响。
+_VARIANT_STOPWORDS = frozenset((
+    "精校", "精校版", "全本", "完结", "txt", "下载", "小说", "著", "作者",
+    "免费", "在线阅读", "全文", "无弹窗", "完整版", "修订版",
+))
+
+
 def make_key_variants(key: str):
     """模糊搜索关键词变体:密排、逐段(≤3)、去尾字、截前段。不含原词、至少 2 字。"""
     key = (key or "").strip()
@@ -242,6 +251,8 @@ def make_key_variants(key: str):
     def add(s):
         s = (s or "").strip()
         if len(s) >= 2 and s not in seen:
+            if s.lower() in _VARIANT_STOPWORDS:
+                return                       # 纯修饰词/站务词, 不进变体
             seen.add(s)
             out.append(s)
 

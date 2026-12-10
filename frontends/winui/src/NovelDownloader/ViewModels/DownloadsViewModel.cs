@@ -60,6 +60,25 @@ public sealed class DownloadsViewModel : ObservableObject
         private set => SetProperty(ref _dir, value);
     }
 
+    private bool _showRepaired;
+
+    /// <summary>当前页签: false = 已下载, true = 修复版(repaired/ 子目录)。
+    /// 切换后由页面重新发 downloads.list(repaired=...)。</summary>
+    public bool ShowRepaired
+    {
+        get => _showRepaired;
+        set
+        {
+            if (SetProperty(ref _showRepaired, value))
+            {
+                OnPropertyChanged(nameof(ModeLabel));
+            }
+        }
+    }
+
+    /// <summary>当前页签文案(状态栏/日志用)。</summary>
+    public string ModeLabel => _showRepaired ? "修复版" : "已下载";
+
     /// <summary>是否有 downloads.* 命令在途 (刷新/删除期间锁按钮)。</summary>
     public bool IsBusy
     {

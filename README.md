@@ -21,7 +21,7 @@ Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Le
 
 搜索时一次并发扫遍所有有效书源，结果边出边上屏，不用干等。直搜没结果会自动换关键词变体重试；「只看相关」这个开关能挡住那些无视搜索词、甩一堆热门书凑数的小站。带 JS 的书源也能搜（内置 V8 跑 Legado 的 `java.*` 脚本），要登录的源会自动跳过，不会卡住整轮。
 
-选书的体验和资源管理器一致：点选、Ctrl 加选、Shift 连选，在空白处按住拖还能出绿框框选，也有全选 / 反选 / 清空，重开程序记得你上次勾了哪些。下载分两种模式，「万里挑一」是勾的书依次换源试下、第一本成功就停，「全部下载」则每本各存一份。格式选「自动」的话优先 EPUB、源不支持就降 TXT，也可以手动指定。正文一章章抓，目录分页拼全，重名的书自动带书源后缀，不会互相覆盖。
+选书的体验和资源管理器一致：点选、Ctrl 加选、Shift 连选，在空白处按住拖还能出绿框框选，也有全选 / 反选 / 清空，重开程序记得你上次勾了哪些。下载分两种模式，「万里挑一」是勾的书依次换源试下、第一本成功就停，「全部下载」则每本各存一份。格式只有 TXT / EPUB 两种（默认 TXT）。每本书是一个独立任务，进程页能单独停；同一站点同时最多下 2 本。正文一章章抓，目录分页拼全，重名的书自动带书源后缀，不会互相覆盖。
 
 书源这边，多个 JSON 文件会自动合并去重，384 并发做连通性体检生成有效表；深度校验会真发一次搜索、再探一遍分类页，给每个源打质量等级。源按 Legado 顶层分组名自动归组，搜索时可以只搜某个分组。碰到要登录的源，程序会驱动 Chrome 逐站打开登录页，你正常登录，Cookie 和请求头自动抓回、注入对应书源。
 
@@ -36,7 +36,7 @@ Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Le
 ```bash
 git clone https://github.com/WakuOOXX/book-source-aggregator.git
 cd book-source-aggregator
-pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy diff-match-patch
+pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy opencc
 pip install mini-racer        # 可选, 装了就解锁带 JS 的书源
 python server.py              # JSONL 后端, 正常由 WinUI 前端自动拉起
 python cli.py                 # 或直接用命令行版

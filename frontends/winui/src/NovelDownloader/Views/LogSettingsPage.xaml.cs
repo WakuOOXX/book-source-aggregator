@@ -76,7 +76,22 @@ public sealed partial class LogSettingsPage : Page
         {
             ExportTxtRadio.IsChecked = true;
         }
+
+        // v1.45.0: 归一化开关初值 = settings 记忆(等价层默认开, 数字写法默认关)。
+        if (App.Settings is { } st)
+        {
+            NormEquivToggle.IsOn = st.GetOption(SettingsStore.OptNormEquiv, true);
+            NormDigitsToggle.IsOn = st.GetOption(SettingsStore.OptNormDigits, false);
+        }
     }
+
+    // --------------------------------------------------------- 文本归一化 --
+
+    private void NormEquiv_Toggled(object sender, RoutedEventArgs e)
+        => App.Settings?.SetOption(SettingsStore.OptNormEquiv, NormEquivToggle.IsOn);
+
+    private void NormDigits_Toggled(object sender, RoutedEventArgs e)
+        => App.Settings?.SetOption(SettingsStore.OptNormDigits, NormDigitsToggle.IsOn);
 
     // ------------------------------------------------------------- 主题 --
 

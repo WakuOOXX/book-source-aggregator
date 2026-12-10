@@ -426,30 +426,19 @@ public sealed class ReviewViewModel : ObservableObject
         private set => SetProperty(ref _reportCountsText, value);
     }
 
-    /// <summary>报告涉及的版本文件名 (v1.44.2, 供「生成校对版」显示)。</summary>
+    /// <summary>报告涉及的版本文件名。</summary>
     public IReadOnlyList<string> ReportVersions
     {
         get => _reportVersions;
-        private set
-        {
-            _reportVersions = value;
-            OnPropertyChanged(nameof(CanGenerateMerge));
-        }
+        private set => SetProperty(ref _reportVersions, value);
     }
 
     /// <summary>各版本绝对路径 (服务端写入报告); 旧报告为空。</summary>
     public IReadOnlyList<string> ReportPaths
     {
         get => _reportPaths;
-        private set
-        {
-            _reportPaths = value;
-            OnPropertyChanged(nameof(CanGenerateMerge));
-        }
+        private set => SetProperty(ref _reportPaths, value);
     }
-
-    /// <summary>多版本才允许合并 (单版本合并没意义)。</summary>
-    public bool CanGenerateMerge => Math.Max(_reportVersions.Count, _reportPaths.Count) > 1;
 
     /// <summary>ardone 到达后待拉取的报告文件名 (reports.get 的 name 参数)。</summary>
     public string? PendingReportName

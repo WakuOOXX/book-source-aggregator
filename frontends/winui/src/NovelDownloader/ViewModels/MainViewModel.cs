@@ -60,7 +60,7 @@ public sealed class MainViewModel : ObservableObject
     // 下载状态
     private bool _isDownloading;
     private string _downloadMode = "万里挑一";
-    private string _exportFormat = "自动";
+    private string _exportFormat = "TXT";
     private string _outDir = "";
     private int _downloadBookCount;
     private int _downloadBookIndex;

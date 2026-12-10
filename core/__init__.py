@@ -10,7 +10,6 @@
   download      正文下载/导出编排(download_run)
   review        成品正文校验(本地规则/多源交叉/AI)
   repair        校验报告修复写回
-  merge         多版本合并成校对版(merge_run)
   auth_manager  登录头批量抓取状态机
   cdp_cookie    浏览器登录抓取的 CDP 封装
   sitespeed     站点速度表持久化

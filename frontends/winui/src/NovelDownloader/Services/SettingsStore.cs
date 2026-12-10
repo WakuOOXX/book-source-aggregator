@@ -126,9 +126,12 @@ public sealed class SettingsStore
     public const string OptReviewMode = "review_mode";          // 校验页方式(local/deep)
     public const string OptLogLevel = "log_level";              // 日志详细程度(brief/std/detail)
     public const string OptBridgeEnabled = "bridge_enabled";    // AI 联动桥开关记忆(v1.44, 启动自动恢复)
+    public const string OptNormEquiv = "norm_equiv";      // 文本归一化等价层(v1.45.0, 默认开)
+    public const string OptNormDigits = "norm_digits";    // 数字写法等价(默认关)
 
     private static readonly string[] KnownBoolKeys =
-        { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify, OptBridgeEnabled };
+        { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify, OptBridgeEnabled,
+          OptNormEquiv, OptNormDigits };
     private static readonly string[] KnownStringKeys =
         { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel };
     private static readonly string[] KnownIntKeys =

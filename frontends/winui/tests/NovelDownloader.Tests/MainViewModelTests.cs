@@ -176,7 +176,7 @@ public class MainViewModelTests
     {
         var vm = new MainViewModel();
         vm.ApplyLine(HitLine("上一轮"));
-        Assert.Equal(1, vm.Hits.Count);
+        Assert.Single(vm.Hits);
 
         vm.BeginSearch("新一轮");
 
@@ -373,8 +373,10 @@ public class MainViewModelTests
         => Assert.Equal(wire, BackendClient.MapMode(ui));
 
     [Theory]
-    [InlineData(null, "auto")]
-    [InlineData("自动", "auto")]
+    // v1.45.0: auto 已删除, null/旧「自动」一律落 txt
+    [InlineData(null, "txt")]
+    [InlineData("自动", "txt")]
+    [InlineData("auto", "txt")]
     [InlineData("EPUB", "epub")]
     [InlineData("TXT", "txt")]
     public void MapFormatUiTextToWireProtocol(string? ui, string wire)

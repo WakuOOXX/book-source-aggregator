@@ -66,8 +66,15 @@ public sealed partial class DownloadsPage : Page
         }
 
         ViewModel.BeginList();
-        await backend.DownloadsListAsync();
+        await backend.DownloadsListAsync(repaired: ViewModel.ShowRepaired);
     }
+
+    private async void ModeBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        => await UiGuard.Run("切换下载页签", async () =>
+        {
+            ViewModel.ShowRepaired = ReferenceEquals(sender.SelectedItem, TabRepaired);
+            await RefreshAsync("切换页签");
+        });
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await UiGuard.Run("刷新下载列表", async () => await RefreshAsync("点刷新"));
 
@@ -117,7 +124,7 @@ public sealed partial class DownloadsPage : Page
             return;
         }
 
-        await backend.DownloadsOpenAsync(row.Path);
+        await backend.DownloadsOpenAsync(row.Path, repaired: ViewModel.ShowRepaired);
     }
 
     private void RowReveal_Click(object sender, RoutedEventArgs e)
@@ -175,7 +182,7 @@ public sealed partial class DownloadsPage : Page
         }
         foreach (var row in rows)
         {
-            await backend.DownloadsDeleteAsync(row.Path);
+            await backend.DownloadsDeleteAsync(row.Path, repaired: ViewModel.ShowRepaired);
         }
     }
 
@@ -203,7 +210,7 @@ public sealed partial class DownloadsPage : Page
             return;
         }
 
-        await backend.DownloadsDeleteAsync(row.Path);
+        await backend.DownloadsDeleteAsync(row.Path, repaired: ViewModel.ShowRepaired);
     }
 
     // ------------------------------------------------------- 列表动画 --
