@@ -71,7 +71,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.44.4"
+VERSION = "1.45.0"
 
 # 重操作(auth.fetch)仍走单槽 busy 语义; v1.43 起 search/verify 也迁入任务
 # 注册表(可多会话并发、进进程表、可停止), busy 单槽只兜 auth.fetch。
@@ -79,7 +79,9 @@ VERSION = "1.44.4"
 # 任务并发上限: 下载同时 2 个(章节抓取本身还有每书 DOWNLOAD_WORKERS 线程),
 # AI 审校同时 2 个(按量计费, 不放大并发), 搜索同时 3 个(多会话, 384 并发
 # 全量书源 ×3, 超出的排队), 书源校验同一时刻 1 个, 登录头批量 1 个。
-MAX_DL_TASKS = 2
+# v1.45.0: 下载改为"每本一个任务", 任务槽放大到 4 —— 同时可跑 4 本书;
+# 真正的站点压力由 core.download.BookHostGate(每域并行本数 2)控制。
+MAX_DL_TASKS = 4
 MAX_RV_TASKS = 2
 MAX_SEARCH_TASKS = 3
 MAX_VERIFY_TASKS = 1
@@ -115,6 +117,117 @@ def _clamp_workers(v):
     except (TypeError, ValueError):
         return None
     return max(2, min(512, n))
+
+
+class _DownloadBatch:
+    """一批下载任务的协调器(v1.45.0 "每本一个任务")。
+
+    为什么需要它: 拆成 N 个子任务后, 每个子任务都发 dldone/dlcancel 会让
+    前端收到 N 次"整批结束"。这里把所有子任务的终态收口, 只在**最后一个**
+    子任务收尾时 emit 一次整批结果, 事件契约保持不变。
+
+    记账规则:
+      · 成功 → ok_list 追加 (book, path);
+      · 失败/取消 → fail_list 追加 (hit_idx, name, srcname, err);
+      · 用户整批取消 → 终态发 dlcancel(而不是 dldone)。
+
+    `remap(kind, payload)` 负责把子任务的 dlbook/dlprog/dlone 里的书籍序号
+    换成整批的全局序号, 并把子任务的 dldone/dlcancel 吞掉(返回 None)。
+    """
+
+    def __init__(self, srv, batch_id, hits, mode, fmt):
+        self._srv = srv
+        self.batch_id = batch_id
+        self.hits = list(hits)
+        self.mode = mode
+        self.fmt = fmt
+        self.ok_list = []
+        self.fail_list = []
+        self._lock = threading.Lock()
+        self._task_ids = []
+        # 子任务线程在 spawn 后立刻就可能跑完, 所以 pending 必须在**拉起线程
+        # 之前**一次性预置为总数, 不能每 spawn 一个 +1 —— 否则先跑完的那个
+        # 会把 pending 减到 0 并提前发终态(实测只记到 1 本)。
+        self._pending = len(self.hits)
+        self._canceled = False
+        self._emitted = False
+        self._seen_ok = set()          # 防同一本重复记成功
+        self._seen_fail = set()
+
+    # ---------------------------------------------------- 任务登记/收尾 --
+    def add_task(self, tid):
+        with self._lock:
+            self._task_ids.append(tid)
+
+    def task_finished(self):
+        """子任务收尾(成功/失败/异常都调)。最后一个负责发整批终态。"""
+        with self._lock:
+            self._pending -= 1
+            if self._pending > 0 or self._emitted:
+                return
+            self._emitted = True
+            canceled = self._canceled
+            ok = list(self.ok_list)
+            fail = list(self.fail_list)
+            mode, fmt = self.mode, self.fmt
+        if canceled:
+            self._emit(("dlcancel", (ok, fail)))
+        else:
+            self._emit(("dldone", (mode, fmt, ok, fail)))
+
+    def _emit(self, ev):
+        kind, payload = ev
+        try:
+            self._srv.reply("event",
+                            scope=_scope_of(kind) or "download",
+                            kind=kind,
+                            payload=_project_payload(kind, payload),
+                            batch_id=self.batch_id)
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------ 记账 --
+    def record_result(self, ok, book, path, name, srcname, err):
+        bi = self._index_of(name, srcname)
+        with self._lock:
+            if ok and bi not in self._seen_ok:
+                self._seen_ok.add(bi)
+                self.ok_list.append((book, path))
+            elif not ok and bi not in self._seen_fail:
+                self._seen_fail.add(bi)
+                self.fail_list.append((bi, name, srcname, err))
+
+    def record_fail(self, bi, h, err):
+        name = h.get("name") or "?"
+        srcname = ((h.get("source") or {}).get("bookSourceName", "?")
+                   if isinstance(h.get("source"), dict) else "?")
+        with self._lock:
+            if bi in self._seen_ok or bi in self._seen_fail:
+                return
+            self._seen_fail.add(bi)
+            self.fail_list.append((bi, name, srcname, err))
+
+    def mark_canceled(self):
+        with self._lock:
+            self._canceled = True
+
+    def _index_of(self, name, srcname):
+        for i, h in enumerate(self.hits):
+            sn = ((h.get("source") or {}).get("bookSourceName", "?")
+                  if isinstance(h.get("source"), dict) else "?")
+            if h.get("name") == name and sn == srcname:
+                return i
+        return 0
+
+    # ---------------------------------------------------------- 事件改写 --
+    def remap(self, kind, payload):
+        """子任务事件 → 整批口径。返回 None 表示这条事件不该由子任务发。"""
+        if kind in ("dldone", "dlcancel"):
+            return None                # 终态由协调器统一发
+        if kind == "dlbook" and isinstance(payload, tuple) and len(payload) >= 2:
+            # (book_idx, n, name, srcname, msg) → 保留全局序号, n 换成整批本数
+            return (payload[0], len(self.hits)) + tuple(payload[2:])
+        return payload
 
 
 def _scope_of(kind):
@@ -391,6 +504,9 @@ class Server:
         self._tasks = {}                    # id -> task dict
         self._task_seq = 0
         self._task_lock = threading.Lock()
+        # v1.45.0: 下载批次 —— batch_id -> _DownloadBatch(整批终态收口)
+        self._batches = {}
+        self._batch_seq = 0
         self._dl_sem = threading.Semaphore(MAX_DL_TASKS)
         self._rv_sem = threading.Semaphore(MAX_RV_TASKS)
         self._sr_sem = threading.Semaphore(MAX_SEARCH_TASKS)
@@ -524,16 +640,18 @@ class Server:
     # 下载与校验审查(v1.42): 每个任务一条线程 + 独立 stop/pause Event,
     # 事件全部带 task_id, 前端「进程」页按 task_id 归行。并发上限用信号量
     # 控制(下载 2 / 审查 2), 超出的任务排队等槽位。
-    def _spawn_task(self, kind, title, meta, run_fn):
+    def _spawn_task(self, kind, title, meta, run_fn, batch_id=None):
         """登记并启动一个任务。run_fn(stop, pause) 在工作线程里执行。
-        返回 task_id; kind: "download" | "review"。"""
+        返回 task_id; kind: "download" | "review"。
+        batch_id: 下载批次号(同一次 download 命令拆出的 N 个任务共用),
+        用于"整批取消"与前端按批次归组。"""
         with self._task_lock:
             self._task_seq += 1
             tid = self._task_seq
             task = {"id": tid, "kind": kind, "title": title, "meta": meta,
                     "status": "queued", "done": 0, "total": 0, "note": "",
                     "stop": threading.Event(), "pause": threading.Event(),
-                    "_thread": None}
+                    "batch_id": batch_id, "_thread": None}
             self._tasks[tid] = task
 
         def run():
@@ -574,12 +692,14 @@ class Server:
     def ack_task(self, tid):
         task = self._tasks.get(tid)
         if task:
-            self.ack("task", id=tid, kind=task["kind"], title=task["title"])
+            self.ack("task", id=tid, kind=task["kind"], title=task["title"],
+                     batch_id=task.get("batch_id"))
 
     def _task_payload(self, task):
         return {"id": task["id"], "kind": task["kind"], "title": task["title"],
                 "meta": task["meta"], "status": task["status"],
-                "done": task["done"], "total": task["total"], "note": task["note"]}
+                "done": task["done"], "total": task["total"],
+                "note": task["note"], "batch_id": task.get("batch_id")}
 
     def _cmd_tasks_list(self, msg):
         with self._task_lock:
@@ -599,12 +719,36 @@ class Server:
         return task
 
     def _cmd_task_stop(self, msg):
+        # v1.45.0: 支持"整批取消" —— 带 batch_id 时停掉该批全部子任务。
+        batch_id = msg.get("batch_id")
+        if batch_id is not None:
+            try:
+                batch_id = int(batch_id)
+            except (TypeError, ValueError):
+                self.error("task.stop 的 batch_id 无效", cmd="task.stop")
+                return
+            with self._task_lock:
+                targets = [t for t in self._tasks.values()
+                           if t.get("batch_id") == batch_id]
+            for t in targets:
+                t["stop"].set()
+                t["pause"].clear()
+            self._mark_batch_canceled(batch_id)
+            self.ack("task.stop", batch_id=batch_id, stopping=True,
+                     count=len(targets))
+            return
         task = self._get_task(msg.get("id"), "task.stop")
         if task is None:
             return
         task["stop"].set()
         task["pause"].clear()
         self.ack("task.stop", id=task["id"], stopping=True)
+
+    def _mark_batch_canceled(self, batch_id):
+        """让批次协调器知道这次是"整批取消", 终态发 dlcancel 而不是 dldone。"""
+        coord = getattr(self, "_batches", {}).get(batch_id)
+        if coord is not None:
+            coord.mark_canceled()
 
     def _cmd_task_pause(self, msg):
         task = self._get_task(msg.get("id"), "task.pause")
@@ -952,11 +1096,17 @@ class Server:
     def _downloads_root(self):
         return Path(_config.DEFAULT_OUT).resolve()
 
-    def _safe_download_path(self, raw):
-        """downloads.* 路径门禁:只允许下载目录本身或其下文件(防任意删/开)。"""
+    def _repaired_root(self):
+        return (Path(_config.DEFAULT_OUT) / "repaired").resolve()
+
+    def _safe_download_path(self, raw, repaired=False):
+        """downloads.* 路径门禁:只允许对应根目录本身或其下文件(防任意删/开)。
+
+        repaired=True 时门禁切到 downloads/repaired(修复版页签用)。
+        """
         if not raw:
             return None
-        root = self._downloads_root()
+        root = self._repaired_root() if repaired else self._downloads_root()
         try:
             p = Path(str(raw)).resolve()
         except Exception:
@@ -964,25 +1114,32 @@ class Server:
         return p if p == root or root in p.parents else None
 
     def _cmd_downloads_list(self, msg):
-        root = self._downloads_root()
+        # repaired=true → 列 修复版(repaired/)子目录; 默认只列下载目录本身
+        # (repaired 是子目录, 靠 is_file() 天然不进默认列表)。
+        repaired = bool(msg.get("repaired"))
+        root = self._repaired_root() if repaired else self._downloads_root()
         items = []
         try:
             if root.exists():
                 for p in root.iterdir():
                     if p.is_file() and p.suffix.lower() in (".txt", ".epub"):
                         st = p.stat()
+                        notes = p.with_suffix(".notes.json")
                         items.append({
                             "name": p.stem, "file": p.name, "path": str(p),
                             "ext": p.suffix.lower().lstrip("."),
-                            "size": st.st_size, "mtime": st.st_mtime})
+                            "size": st.st_size, "mtime": st.st_mtime,
+                            "has_notes": notes.is_file()})
         except Exception as e:
             self.error("downloads.list 读取失败: %s" % e, cmd="downloads.list")
             return
         items.sort(key=lambda d: -d["mtime"])
-        self.ack("downloads.list", dir=str(root), items=items)
+        self.ack("downloads.list", dir=str(root), repaired=repaired,
+                 items=items)
 
     def _cmd_downloads_open(self, msg):
-        p = self._safe_download_path(msg.get("path"))
+        p = self._safe_download_path(msg.get("path"),
+                                     repaired=bool(msg.get("repaired")))
         if p is None or not p.exists():
             self.error("downloads.open 路径无效或不在下载目录内",
                        cmd="downloads.open")
@@ -999,13 +1156,19 @@ class Server:
     def _cmd_downloads_delete(self, msg):
         if self._guard_idle("downloads.delete"):
             return
-        p = self._safe_download_path(msg.get("path"))
+        p = self._safe_download_path(msg.get("path"),
+                                     repaired=bool(msg.get("repaired")))
         if p is None or not p.is_file():
             self.error("downloads.delete 路径无效或不在下载目录内",
                        cmd="downloads.delete")
             return
         try:
             p.unlink()
+            # 修复版删除时把同名旁注一起带走(旁注脱离正文没有意义)
+            if msg.get("repaired"):
+                notes = p.with_suffix(".notes.json")
+                if notes.is_file():
+                    notes.unlink()
             self.ack("downloads.delete", path=str(p), deleted=True)
         except Exception as e:
             self.error("downloads.delete 失败: %s" % e, cmd="downloads.delete")
@@ -1132,30 +1295,55 @@ class Server:
             return
         # 前端口径 merge → core 内部口径 batch(照抄 cli.cmd_download 的映射)。
         mode = "batch" if (msg.get("mode") or "single") == "merge" else "single"
-        fmt = msg.get("fmt") or "auto"
-        if fmt not in ("txt", "epub", "auto"):
-            fmt = "auto"
+        # v1.45.0: 导出格式只认 txt/epub(删了 auto)。旧前端仍可能发 "auto",
+        # 一律按 txt 处理并留一条日志 —— 静默换格式会让用户以为设置没生效。
+        raw_fmt = msg.get("fmt")
+        fmt = str(raw_fmt or "").strip().lower() or "txt"
+        if fmt not in ("txt", "epub"):
+            if raw_fmt:
+                self.emit_log("[注意] 未知导出格式 %r, 按 TXT 处理"
+                              % (raw_fmt,), scope="download")
+            fmt = "txt"
         out = str(msg.get("out") or _config.DEFAULT_OUT)
         policy = (msg.get("policy") or "").strip()
         if policy:
             throttle.set_policy(policy)
-        title = hits[0].get("name") or "下载"
-        if len(hits) > 1:
-            title += " 等 %d 本" % len(hits)
-        self._spawn_task("download", title, {"mode": mode, "fmt": fmt,
-                                             "n": len(hits)},
-                         lambda stop, pause: self._run_download(
-                             hits, out, mode, fmt, stop, pause,
-                             workers=_clamp_workers(msg.get("workers"))))
-
-    def _run_download(self, hits, out, mode, fmt, stop, pause, workers=None):
         try:
             Path(out).mkdir(parents=True, exist_ok=True)
         except Exception as e:
-            # emit 给前端即时显示, raise 让任务注册表标 fail(不能 return
-            # 假装完成)。
-            self.emit(("dlerr", "导出目录创建失败: %s" % e))
-            raise
+            self.error("导出目录创建失败: %s" % e, cmd="download")
+            return
+        workers = _clamp_workers(msg.get("workers"))
+
+        # v1.45.0: 每本一个独立任务(可单本取消), 由一个批次协调器收口
+        # dldone/dlcancel —— 事件契约不变, 前端仍收到一次整批结果。
+        with self._task_lock:
+            self._batch_seq += 1
+            batch_id = self._batch_seq
+        coord = _DownloadBatch(self, batch_id, hits, mode, fmt)
+        self._batches[batch_id] = coord
+        for bi, h in enumerate(hits):
+            srcname = (h.get("source") or {}).get("bookSourceName", "?") \
+                if isinstance(h.get("source"), dict) else "?"
+            name = h.get("name") or "下载"
+            title = "《%s》· %s" % (name, srcname) if len(hits) > 1 else name
+            tid = self._spawn_task(
+                "download", title,
+                {"mode": mode, "fmt": fmt, "n": len(hits), "batch_id": batch_id,
+                 "book_index": bi, "book_count": len(hits)},
+                lambda stop, pause, _bi=bi, _h=h: self._run_download_single(
+                    coord, _bi, _h, out, mode, fmt, stop, pause, workers),
+                batch_id=batch_id)
+            coord.add_task(tid)
+
+    def _run_download_single(self, coord, bi, h, out, mode, fmt, stop, pause,
+                             workers=None):
+        """单本书的下载任务体(每本一条线程, 可单独 stop)。
+
+        结果统一交给批次协调器: 成功/失败都记进批次, 最后一位到达时由
+        协调器 emit 一次 dldone/dlcancel。本函数抛出的异常同样交给协调器
+        记账, 不再让任务"静默失败却不计入整批结果"。
+        """
         tid = getattr(self._current_task_id, "v", None)
         task = self._tasks.get(tid) if tid is not None else None
 
@@ -1164,7 +1352,7 @@ class Server:
                 not task["stop"].is_set()
 
         def emit2(ev):
-            # 下载事件补 task_id, 前端按 id 归行; dlprog 同时回写任务进度。
+            # 子任务事件补 task_id; dlbook/dlprog 的书籍序号已由协调器改写。
             kind, payload = ev
             if task is not None:
                 if kind == "dlprog" and isinstance(payload, tuple) and \
@@ -1175,11 +1363,22 @@ class Server:
                     task["total"] = task["total"] or payload[1]
                 elif kind in ("dldone", "dlcancel"):
                     task["done"] = task["total"]
+            payload = coord.remap(kind, payload)
+            if payload is None:
+                return                # 协调器吞掉子任务的 dldone/dlcancel
             self.reply("event", scope=_scope_of(kind) or "download", kind=kind,
                        payload=_project_payload(kind, payload), task_id=tid)
 
-        download_run(hits, out, mode, fmt, emit=emit2, stop=stop,
-                     workers=workers, gate=gate)
+        try:
+            download_run([h], out, mode, fmt, emit=emit2, stop=stop,
+                         workers=workers, gate=gate, book_index=bi,
+                         book_count=len(coord.hits),
+                         on_result=coord.record_result)
+        except Exception as e:
+            coord.record_fail(bi, h, str(e))
+            raise
+        finally:
+            coord.task_finished()
 
     # ------------------------------------------------- 校验(AI 审查) 命令族 --
     _current_task_id = threading.local()
@@ -1207,133 +1406,87 @@ class Server:
             self.error("review 的路径都不在下载目录内", cmd="review")
             return
         title = "校验 %d 本" % len(ok)
+        norm = msg.get("norm") if isinstance(msg.get("norm"), dict) else None
         self._spawn_task("review", title, {"mode": mode, "n": len(ok)},
                          lambda stop, pause: self._run_review(
-                             ok, mode, stop, ai=ai))
-
-    def _cmd_review_merge(self, msg):
-        """review.merge: 把同名多版本合并成一本校对版(v1.44.2)。
-
-        paths: 版本文件绝对路径列表(须在下载目录内);
-        ai: 是否启用 AI 精修 —— 跟随校验页「AI 审校」开关, 关则纯代码合并。
-        产出: <书名>_校对版.txt + reports/<书名>.merge.html + .merge.json
-        """
-        paths = msg.get("paths")
-        if not isinstance(paths, list) or not paths:
-            self.error("review.merge 缺少非空 paths", cmd="review.merge")
-            return
-        ai = bool(msg.get("ai", False))
-        root = self._downloads_root()
-        ok = []
-        for raw in paths:
-            try:
-                p = Path(str(raw)).resolve()
-            except Exception:
-                continue
-            if p == root or root in p.parents:
-                ok.append(str(p))
-        if not ok:
-            self.error("review.merge 的路径都不在下载目录内",
-                       cmd="review.merge")
-            return
-        from core import merge as core_merge
-        title = "合并 %d 版" % len(ok)
-        self._spawn_task(
-            "review", title, {"mode": "merge", "n": len(ok), "ai": ai},
-            lambda stop, pause: self._run_merge(ok, stop, ai=ai))
-
-    def _run_merge(self, paths, stop, ai=False):
-        from core import merge as core_merge
-        tid = getattr(self._current_task_id, "v", None)
-        task = self._tasks.get(tid) if tid is not None else None
-
-        def gate():
-            return task is not None and task["pause"].is_set() and \
-                not task["stop"].is_set()
-
-        def emit2(ev):
-            kind, payload = ev
-            self.reply("event", scope="review", kind=kind,
-                       payload=_project_payload(kind, payload), task_id=tid)
-
-        core_merge.merge_run(paths, emit2, ai=ai, stop=stop, gate=gate)
+                             ok, mode, stop, ai=ai, norm=norm))
 
     def _cmd_repair_apply(self, msg):
-        """repair.apply: 报告勾选的问题真实写回 (v1.43 分类型人工处理)。
+        """repair.apply: 生成修复版(原文件不动)。
 
-        path: 默认目标文件; group_paths: 同名组全部版本(补章来源);
-        fixes: [{"kind","ch","action"[,"pair"[,"ctx"[,"file"]]]}...]。
-        file = 问题所属的版本文件名(列表)。同一份报告里的问题分属不同版本
-        ("单源差异[B.epub]" 要改的是 B), 按它分发到各自的文件; 不带的按 path。
+        v1.45.0 新协议:
+          paths[]:  参与修复的版本文件绝对路径(须在下载目录内);
+          fixes[]:  决策表条目 {ch, scope, action, source, text, offset,
+                    offset_end, context, versions, note, id};
+          refetch[]:补章指令 {ch, from_file}(单独路径, 不进决策表)。
+
+        旧协议向后兼容: 只给 path + group_paths 时, 把它们合成 paths 并把
+        fixes 转成决策表条目(缺 offset 的条目会被 build_repair_variant 跳过
+        并记 warning)。
+
+        产物: downloads/repaired/<前缀>_修复版[_时间戳].(txt|epub) + .notes.json。
         """
         from core import repair as core_repair
-        path = msg.get("path")
         fixes = msg.get("fixes")
-        if not path or not isinstance(fixes, list) or not fixes:
-            self.error("repair.apply 缺少 path 或 fixes", cmd="repair.apply")
+        if not isinstance(fixes, list):
+            self.error("repair.apply 缺少 fixes", cmd="repair.apply")
             return
-        p = self._safe_download_path(path)
-        if p is None:
-            self.error("repair.apply 的路径无效或不在下载目录内",
-                       cmd="repair.apply")
+
+        # ---- 收集 paths(新协议 paths[], 旧协议 path + group_paths) ----
+        raw_paths = msg.get("paths")
+        if isinstance(raw_paths, list) and raw_paths:
+            candidates = [str(x) for x in raw_paths if isinstance(x, str)]
+        else:
+            path = msg.get("path")
+            if not path:
+                self.error("repair.apply 缺少 paths 或 path", cmd="repair.apply")
+                return
+            candidates = [str(path)] + [str(x) for x in
+                                        (msg.get("group_paths") or [])
+                                        if isinstance(x, str)]
+        paths = []
+        for raw in candidates:
+            q = self._safe_download_path(raw)
+            if q is None:
+                self.error("repair.apply 的路径无效或不在下载目录内: %s"
+                           % Path(raw).name, cmd="repair.apply")
+                return
+            paths.append(str(q))
+
+        refetch = [r for r in (msg.get("refetch") or []) if isinstance(r, dict)]
+        decisions = [f for f in fixes if isinstance(f, dict)]
+        if not decisions and not refetch:
+            self.error("repair.apply 没有可执行的修复项", cmd="repair.apply")
             return
-        group_paths = [str(x) for x in (msg.get("group_paths") or [])
-                       if isinstance(x, str)]
-        by_name = {}
-        for x in [str(p)] + group_paths:
-            by_name.setdefault(Path(x).name, x)
-        routed, lost = {}, []
-        for f in fixes:
-            if not isinstance(f, dict):
-                continue
-            fx = {"kind": f.get("kind", ""), "ch": f.get("ch", ""),
-                  "action": f.get("action", "manual"),
-                  "pair": f.get("pair"), "ctx": f.get("ctx")}
-            names = f.get("file")
-            targets = [str(p)]
-            if isinstance(names, list) and names:
-                targets = []
-                for name in names:
-                    q = self._safe_download_path(
-                        by_name.get(name)) if isinstance(name, str) else None
-                    if q is None:
-                        lost.append({"ch": fx["ch"], "kind": fx["kind"],
-                                     "result": "版本「%s」不在本组文件里, 没有写回"
-                                               % name})
-                        continue
-                    targets.append(str(q))
-            for t in targets:
-                routed.setdefault(t, []).append(fx)
 
         tid = getattr(self._current_task_id, "v", None)
-        siblings = [str(p)] + group_paths
 
         def emit(ev):
             self.reply("event", scope="review", kind=ev[0],
                        payload=ev[1], task_id=tid)
 
-        def report(target, done, errs):
-            # 逐项结果只在这里出口: 任务返回值不进协议, 不打日志的话
-            # "为什么没改"用户永远看不到。
-            if target:
-                emit(("log", "[修复] %s: 已写回 %d 项, 未执行 %d 项"
-                      % (Path(target).name, len(done), len(errs))))
-            for it in errs:
-                emit(("log", "[修复]   未执行 %s(%s): %s"
-                      % (it["ch"] or "全书", it["kind"] or "?", it["result"])))
+        outcome = {"res": None}
 
         def run(stop, pause):
-            report(None, [], lost)
-            for target, items in routed.items():
-                done, errs = core_repair.apply_fixes(
-                    target, siblings, items, emit=emit)
-                report(target, done, errs)
+            res = core_repair.build_repair_variant(
+                paths, decisions,
+                out_dir=str(_config.DEFAULT_OUT / core_repair.REPAIRED_DIRNAME),
+                refetch=refetch, emit=emit, norm=msg.get("norm"))
+            outcome["res"] = res
+            for w in res.get("warnings") or []:
+                emit(("log", "[修复] 注意: %s" % w))
+            # 任务 note 里带上产物名, 前端进程页可见("已生成 xxx, 原文件未改动")
+            task = self._tasks.get(getattr(self._current_task_id, "v", None))
+            if task is not None:
+                task["note"] = "已生成 %s(原文件未改动)" % Path(
+                    res["book"]).name
 
-        title = ("修复 %s" % Path(t).name if len(routed) == 1
-                 else "修复 %d 个版本" % len(routed))
-        self._spawn_task("review", title, "应用修复 %d 项" % len(fixes), run)
+        title = ("修复 %s" % Path(paths[0]).name if len(paths) == 1
+                 else "修复 %d 个版本" % len(paths))
+        self._spawn_task("review", title,
+                         "生成修复版 %d 项" % len(decisions), run)
 
-    def _run_review(self, paths, mode, stop, ai=False):
+    def _run_review(self, paths, mode, stop, ai=False, norm=None):
         tid = getattr(self._current_task_id, "v", None)
         task = self._tasks.get(tid) if tid is not None else None
 
@@ -1350,7 +1503,7 @@ class Server:
                 task["done"] = task["total"]
             self.reply("event", scope=_scope_of(kind) or "review", kind=kind,
                        payload=_project_payload(kind, payload), task_id=tid)
-        review_run(paths, mode, emit2, stop=stop, gate=gate, ai=ai)
+        review_run(paths, mode, emit2, stop=stop, gate=gate, ai=ai, norm=norm)
 
     def _cmd_ai_config(self, msg):
         """AI 服务配置: 无参=读取; save=true=保存(url/model/key/provider/
@@ -1796,7 +1949,7 @@ class Server:
     # 受控命令, 不放宽这张表。新增命令默认不在白名单(显式加入才对桥开放)。
     _BRIDGE_ALLOW = frozenset((
         "init", "config.get", "tasks.list",
-        "search", "verify", "download", "review", "review.merge", "reports.get",
+        "search", "verify", "download", "review", "reports.get",
         "sources.list", "downloads.list",
         "site.list", "site.set", "site.remove",
         "task.stop", "task.pause", "task.remove", "tasks.clear",

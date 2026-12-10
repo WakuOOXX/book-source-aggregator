@@ -306,7 +306,7 @@ class TestCommandSemantics(unittest.TestCase):
             seen = {}
             with patch.object(server, "download_run",
                               side_effect=lambda hits, o, mode, fmt, *,
-                              emit, stop, workers=None, gate=None: seen.update(mode=mode, fmt=fmt,
+                              emit, stop, workers=None, gate=None, **kw: seen.update(mode=mode, fmt=fmt,
                                                       out=o, n=len(hits))):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "mode": "merge", "fmt": "txt", "out": str(out)})
@@ -323,7 +323,7 @@ class TestCommandSemantics(unittest.TestCase):
             seen = {}
             with patch.object(server, "download_run",
                               side_effect=lambda hits, o, mode, fmt, *,
-                              emit, stop, workers=None, gate=None: seen.update(mode=mode)):
+                              emit, stop, workers=None, gate=None, **kw: seen.update(mode=mode)):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "out": str(Path(td) / "o")})
                 srv.join()
@@ -812,32 +812,42 @@ class TestDataDirAndCleanup(unittest.TestCase):
                 self.assertFalse(b.exists())
 
 
-# ------------------------------------------------------------- 自动格式 ------
-class TestAutoFormat(unittest.TestCase):
+# ------------------------------------------------------------- 导出格式 ------
+class TestFmtWhitelist(unittest.TestCase):
+    """v1.45.0: 删除 auto 格式, 只认 txt/epub, 非法值落 txt 并留日志。"""
+
     BOOK = {"title": "书", "source": "源A"}
 
-    def test_auto_prefers_epub(self):
+    def test_txt_is_default(self):
+        from core.download import export_one
+        with tempfile.TemporaryDirectory() as td, \
+                patch("core.download.export") as ex:
+            ex.safe_name.side_effect = lambda s: s
+            ex.export_txt.return_value = str(Path(td) / "书.txt")
+            r = export_one(dict(self.BOOK), td, None, batch=False)
+            self.assertEqual(r, ex.export_txt.return_value)
+            ex.export_epub.assert_not_called()
+
+    def test_legacy_auto_falls_to_txt(self):
+        """旧前端还会发 "auto": 现在按 txt 处理, 不再尝试 EPUB。"""
+        from core.download import export_one
+        with tempfile.TemporaryDirectory() as td, \
+                patch("core.download.export") as ex:
+            ex.safe_name.side_effect = lambda s: s
+            ex.export_txt.return_value = str(Path(td) / "书.txt")
+            r = export_one(dict(self.BOOK), td, "auto", batch=False)
+            self.assertEqual(r, ex.export_txt.return_value)
+            ex.export_epub.assert_not_called()
+
+    def test_epub_still_supported(self):
         from core.download import export_one
         with tempfile.TemporaryDirectory() as td, \
                 patch("core.download.export") as ex:
             ex.safe_name.side_effect = lambda s: s
             ex.export_epub.return_value = str(Path(td) / "书.epub")
-            r = export_one(dict(self.BOOK), td, "auto", batch=False)
+            r = export_one(dict(self.BOOK), td, "epub", batch=False)
             self.assertEqual(r, ex.export_epub.return_value)
             ex.export_txt.assert_not_called()
-
-    def test_auto_falls_back_to_txt(self):
-        from core.download import export_one
-        with tempfile.TemporaryDirectory() as td, \
-                patch("core.download.export") as ex:
-            ex.safe_name.side_effect = lambda s: s
-            ex.export_epub.side_effect = RuntimeError("epub 库炸了")
-            ex.export_txt.return_value = str(Path(td) / "书.txt")
-            evs = []
-            r = export_one(dict(self.BOOK), td, "auto", batch=False,
-                           emit=evs.append)
-            self.assertEqual(r, ex.export_txt.return_value)
-            self.assertTrue(any("降级 TXT" in e[1] for e in evs), evs)
 
     def test_explicit_epub_error_not_swallowed(self):
         from core.download import export_one
@@ -849,24 +859,30 @@ class TestAutoFormat(unittest.TestCase):
                 export_one(dict(self.BOOK), td, "epub", batch=False)
 
     def test_download_cmd_fmt_whitelist(self):
+        """非法格式与缺省都落 txt, 且非法值会留一条 [注意] 日志。"""
         with tempfile.TemporaryDirectory() as td:
             prep_sources(td)
             srv, buf = make_server(td)
             seen = {}
             with patch.object(server, "download_run",
                               side_effect=lambda hits, o, mode, fmt, *,
-                              emit, stop, workers=None, gate=None: seen.update(fmt=fmt)):
+                              emit, stop, workers=None, gate=None, **kw:
+                              seen.update(fmt=fmt)):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "fmt": "exe", "out": str(Path(td) / "o")})
                 srv.join()
-            self.assertEqual(seen["fmt"], "auto")        # 非法值回 auto
+            self.assertEqual(seen["fmt"], "txt")
+            logs = [o for o in objs(buf) if o.get("kind") == "log"]
+            self.assertTrue(any("[注意]" in str(o.get("payload")) for o in logs),
+                            logs)
             with patch.object(server, "download_run",
                               side_effect=lambda hits, o, mode, fmt, *,
-                              emit, stop, workers=None, gate=None: seen.update(fmt=fmt)):
+                              emit, stop, workers=None, gate=None, **kw:
+                              seen.update(fmt=fmt)):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "out": str(Path(td) / "o")})
                 srv.join()
-            self.assertEqual(seen["fmt"], "auto")        # 缺省 auto
+            self.assertEqual(seen["fmt"], "txt")        # 缺省 txt
 
 
 # ------------------------------------------------- 任务注册表(v1.42) --------
@@ -878,7 +894,7 @@ class TestTaskRegistry(unittest.TestCase):
             srv, buf = make_server(td)
             with patch.object(server, "download_run",
                               side_effect=lambda hits, o, mode, fmt, *,
-                              emit, stop, workers=None, gate=None:
+                              emit, stop, workers=None, gate=None, **kw:
                               emit(("dlprog", (5, 10, "x")))):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "out": str(out)})
@@ -904,7 +920,7 @@ class TestTaskRegistry(unittest.TestCase):
             srv, buf = make_server(td)
             gate = threading.Event()
 
-            def slow(hits, o, mode, fmt, *, emit, stop, workers=None, gate=None):
+            def slow(hits, o, mode, fmt, *, emit, stop, workers=None, gate=None, **kw):
                 gate.wait(3)
             with patch.object(server, "download_run", side_effect=slow):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
@@ -926,7 +942,7 @@ class TestTaskRegistry(unittest.TestCase):
             srv, buf = make_server(td)
             stop_flag = threading.Event()
 
-            def forever(hits, o, mode, fmt, *, emit, stop, workers=None, gate=None):
+            def forever(hits, o, mode, fmt, *, emit, stop, workers=None, gate=None, **kw):
                 stop.wait(5)
                 stop_flag.set()
             with patch.object(server, "download_run", side_effect=forever):
@@ -982,7 +998,7 @@ class TestTaskRegistry(unittest.TestCase):
             srv, buf = make_server(td)
 
             def boom(hits, o, mode, fmt, *, emit, stop, workers=None,
-                     gate=None):
+                     gate=None, **kw):
                 emit(("dlerr", "下载线程异常,已终止: 测试爆炸"))
                 raise RuntimeError("测试爆炸")
             with patch.object(server, "download_run", side_effect=boom):
@@ -1003,7 +1019,7 @@ class TestTaskRegistry(unittest.TestCase):
             hold = threading.Event()
 
             def slow(hits, o, mode, fmt, *, emit, stop, workers=None,
-                     gate=None):
+                     gate=None, **kw):
                 hold.wait(5)
             with patch.object(server, "download_run", side_effect=slow):
                 for i in range(server.MAX_DL_TASKS + 1):   # 前 2 占满, 第 3 排队
@@ -1027,7 +1043,7 @@ class TestTaskRegistry(unittest.TestCase):
             srv, buf = make_server(td)
             with patch.object(server, "download_run",
                               side_effect=lambda hits, o, mode, fmt, *,
-                              emit, stop, workers=None, gate=None: None):
+                              emit, stop, workers=None, gate=None, **kw: None):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "out": str(Path(td) / "o")})
                 self.assertTrue(srv.join(5))
@@ -1052,18 +1068,27 @@ class TestTaskRegistry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             prep_sources(td)
             srv, buf = make_server(td)
-            gate = threading.Event()
+            hold = threading.Event()
 
-            def slow(hits, o, mode, fmt, *, emit, stop, workers=None, gate=None):
-                gate.wait(3)
+            # download_run 的关键字参数 gate 是"暂停门闸函数", 与 Event 同名会
+            # 遮蔽 —— 这里改用 hold, 否则 gate.wait() 直接 AttributeError,
+            # 任务瞬间 fail, 轻量命令的拒绝就测不到了(旧写法靠竞态偶然通过)。
+            def slow(hits, o, mode, fmt, *, emit, stop, workers=None,
+                     gate=None, **kw):
+                hold.wait(3)
             with patch.object(server, "download_run", side_effect=slow):
                 feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                            "out": str(Path(td) / "o")})
-            feed(srv, {"cmd": "downloads.delete", "path": "whatever"})
-            busy = [o for o in objs(buf) if o.get("type") == "busy"]
-            self.assertTrue(busy, "下载任务运行中应拒绝轻量命令")
-            gate.set()
-            self.assertTrue(srv.join(5))
+                # 等任务真正进 run 态再发轻量命令(queued 阶段不算"运行中")
+                for _ in range(200):
+                    if any(t["status"] == "run" for t in srv._tasks.values()):
+                        break
+                    time.sleep(0.02)
+                feed(srv, {"cmd": "downloads.delete", "path": "whatever"})
+                busy = [o for o in objs(buf) if o.get("type") == "busy"]
+                self.assertTrue(busy, "下载任务运行中应拒绝轻量命令")
+                hold.set()
+                self.assertTrue(srv.join(5))
 
 
 # ------------------------------------------------------- AI 联动桥白名单 ------
@@ -1095,7 +1120,7 @@ class TestBridgeAllowlist(unittest.TestCase):
 
     EXPECTED = frozenset((
         "init", "config.get", "tasks.list",
-        "search", "verify", "download", "review", "review.merge", "reports.get",
+        "search", "verify", "download", "review", "reports.get",
         "sources.list", "downloads.list",
         "site.list", "site.set", "site.remove",
         "task.stop", "task.pause", "task.remove", "tasks.clear",

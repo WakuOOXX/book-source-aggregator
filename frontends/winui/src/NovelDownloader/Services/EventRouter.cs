@@ -119,7 +119,7 @@ public sealed class EventRouter : IDisposable
             _vm = vm;
             // v1.43: 本地操作提示转投日志页 (来源=系统)。
             vm.LocalLogged += m => LogVm()?.Append(
-                "sys", m, DateTime.Now.ToString("HH:mm:ss"), DateTime.Now.ToString("fff"));
+                "sys", m, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), DateTime.Now.ToString("fff"));
         }
     }
 
@@ -933,11 +933,11 @@ public sealed class EventRouter : IDisposable
                     {
                         var scope = l.Scope ?? "";
                         LogVm()?.Append(scope, l.Message,
-                            now.ToString("HH:mm:ss"),
+                            now.ToString("yyyy-MM-dd HH:mm:ss"),
                             now.ToString("fff"));
                         if (scope == "bridge")
                         {
-                            BridgeVm()?.ApplyCall(l.Message, now.ToString("HH:mm:ss"));
+                            BridgeVm()?.ApplyCall(l.Message, now.ToString("yyyy-MM-dd HH:mm:ss"));
                         }
                         j++;
                     }

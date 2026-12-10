@@ -317,47 +317,11 @@ public sealed partial class ReviewPage : Page
             ViewModel.Status = "[失败] 该报告是旧格式(没有版本路径), 请重新校验一次。";
             return;
         }
-        var target = paths[0];
-        var groupPaths = paths.Skip(1).ToList();
-
-        await backend.RepairApplyAsync(target, fixes, groupPaths);
-        ViewModel.Status = $"已提交 {fixes.Count} 项修复到「{System.IO.Path.GetFileName(target)}」, 结果见日志页。";
-    }
-
-    /// <summary>生成校对版 (v1.44.2): 把报告涉及的多版本合并成一本。</summary>
-    private async void GenerateMerge_Click(object sender, RoutedEventArgs e)
-        => await UiGuard.Run("生成校对版", () => GenerateMerge_ClickAsync(sender, e));
-
-    private async Task GenerateMerge_ClickAsync(object sender, RoutedEventArgs e)
-    {
-        var backend = Backend;
-        if (backend is null || !backend.IsRunning)
-        {
-            ViewModel.Status = "[失败] 后端未运行, 无法生成校对版。";
-            return;
-        }
-
-        var paths = ViewModel.ReportPaths;
-        if (paths.Count < 2)
-        {
-            ViewModel.Status = "需要 2 个以上版本才能合并。"
-                + (paths.Count == 0 ? "(旧报告没有版本路径, 请重新校验)" : "");
-            return;
-        }
-
-        var missing = paths.Where(p => !System.IO.File.Exists(p)).ToList();
-        if (missing.Count > 0)
-        {
-            ViewModel.Status = $"[失败] 有 {missing.Count} 个版本文件已不在下载目录: "
-                               + string.Join("、", missing.Select(System.IO.Path.GetFileName));
-            return;
-        }
-
-        // AI 精修跟随「AI 审校」开关
-        await backend.ReviewMergeAsync(paths, ViewModel.AiJudge);
-        ViewModel.Status = $"已提交合并任务({paths.Count} 个版本"
-                           + (ViewModel.AiJudge ? ", 启用 AI 精修" : ", 纯代码合并")
-                           + "), 进度见进程页/日志页。";
+        // v1.45.0: 修复只产出新文件(downloads/repaired/), 原文件不动。
+        // 发 paths[] —— 后端按"每处决策表"组装修复版, 旁注写同名 .notes.json。
+        await backend.RepairApplyAsync(paths, fixes);
+        ViewModel.Status = $"已提交 {fixes.Count} 项修复({paths.Count} 个版本), "
+                           + "修复版将生成在 downloads/repaired/, 结果见日志页。";
     }
 
     private void ApplyReportRowLayout()

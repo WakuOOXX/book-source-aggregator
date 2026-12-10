@@ -41,7 +41,11 @@ def _logs(objs):
 
 
 class CrossRepairRouting(unittest.TestCase):
-    """三版本多数表决: 修复只改出错的那一版、只改对的那一处。"""
+    """v1.45.0: 交叉校验只出决策表, 修复阶段按 offset 在骨架原文上逐处应用。
+
+    旧模型是"多数表决 + 原地写回出错版本"; 新模型是"骨架 + 决策表 + 修复版
+    新文件"。这三条用例随之改写: 关心的仍是"只改那一处、不动别的字节"。
+    """
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="bdl_repair_")
@@ -54,16 +58,17 @@ class CrossRepairRouting(unittest.TestCase):
                 self.dir, suffix="_" + src)
 
     def _review(self):
-        """走真实编排 review_run, 取交叉校验给出的问题条目。"""
+        """走真实编排 review_run, 取交叉校验产出的决策表。"""
         hits = []
         review.review_run(
             list(self.paths.values()), "cross",
             lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
             report_dir=self.dir / "reports")
-        return [it for _, (_, it) in hits if it["engine"] == "cross"]
+        return [it["decision"] for _, (_, it) in hits
+                if it["engine"] == "cross" and "decision" in it]
 
     def _apply(self, fixes, default="源A"):
-        """模拟前端: path = 组里第一个版本, 其余作 group_paths。"""
+        """旧协议(单 path + group_paths)的原地修复链路 —— 仍保留作兼容路径。"""
         buf = io.StringIO()
         with patch.object(cfg_mod, "DEFAULT_OUT", self.dir):
             srv = server.Server(out=buf, source_dir=self.dir, state_file=False)
@@ -74,61 +79,87 @@ class CrossRepairRouting(unittest.TestCase):
             srv._tasks[srv._task_seq]["_thread"].join(10)
         return [json.loads(l) for l in buf.getvalue().splitlines() if l.strip()]
 
-    def _typo(self):
-        typo = [i for i in self._review() if i["kind"] == "typo"]
-        self.assertEqual(len(typo), 1)
-        return typo[0]
+    def test_issue_points_at_deviant_with_skeleton_coordinates(self):
+        """决策表条目: offset 落在骨架(源A/源C)坐标系, 三个版本都列出。"""
+        d = self._review()[0]
+        self.assertEqual(d["scope"], "处")
+        self.assertEqual(d["source"], "本地")
+        ids = [v["id"] for v in d["versions"]]
+        self.assertEqual(len(set(ids)), len(ids))
+        # 骨架版本的差异段是"他", 差异版本是"她"
+        texts = {v["file"]: v["text"] for v in d["versions"]}
+        self.assertEqual(texts["测试书_源B.txt"], "她")
+        self.assertIn("测试书_源A.txt", texts)
+        # offset 能切出骨架原文里的那一个字
+        skel = d["skeleton_file"] if "skeleton_file" in d else None
+        raw = review.read_book(self.paths["源A"])["chapters"][1][1]
+        self.assertEqual(raw[d["offset"]:d["offset_end"]], "他")
 
-    def test_issue_points_at_deviant_with_base_spelling(self):
-        it = self._typo()
-        norm = review.norm_text(BAD)
-        self.assertEqual(it["file"], [Path(self.paths["源B"]).name])
-        self.assertEqual(it["pair"], ["她", "他"])          # 错写 → 正写
-        self.assertEqual(it["ctx"], ["", norm[1:13]])      # 取自出错版正文
-        self.assertEqual(it["fix"], "采用基准版")
-        self.assertEqual(it["action"], "replace")
-        self.assertIn("「她」→「他」", it["text"])
-
-    def test_fix_changes_deviant_only_and_only_that_spot(self):
+    def test_fix_changes_only_that_spot_and_leaves_originals(self):
+        """修复版只改那一处; 三个原文件一个字节都不动。"""
         before = {k: Path(p).read_bytes() for k, p in self.paths.items()}
-        objs = self._apply([self._typo()])
-        text = review.read_book(self.paths["源B"])["chapters"][1][1]
+        d = self._review()[0]
+        d = dict(d, action="No", source="AI", text="他",
+                 note="AI 裁决为骨架写法")   # 等价于 keep 骨架, 便于断言文本
+        out = repair.build_repair_variant(
+            list(self.paths.values()), [d], out_dir=str(self.dir / "repaired"))
+        self.assertEqual({k: Path(p).read_bytes() for k, p in self.paths.items()},
+                         before, "原文件必须一字不动")
+        text = review.read_book(out["book"])["chapters"][1][1]
         self.assertIn("他推开门走了进去。她笑了笑", text)   # 后面那个"她"不动
-        self.assertEqual(Path(self.paths["源A"]).read_bytes(), before["源A"])
-        self.assertEqual(Path(self.paths["源C"]).read_bytes(), before["源C"])
-        self.assertNotEqual(Path(self.paths["源B"]).read_bytes(), before["源B"])
-        msgs = _logs(objs)
-        self.assertTrue(any("测试书_源B.txt: 已写回 1 项, 未执行 0 项" in m
-                            for m in msgs), msgs)
+        self.assertNotIn("她推开门", text)
 
     def test_routing_works_whichever_version_is_first(self):
-        # 出错版正好是 paths[0] 时也要改对位置(此前方向反, 会把对的改成错的)
-        self._apply([self._typo()], default="源B")
-        self.assertIn("他推开门走了进去。她笑了笑",
-                      review.read_book(self.paths["源B"])["chapters"][1][1])
-        self.assertNotIn("她推开门",
-                         review.read_book(self.paths["源A"])["chapters"][1][1])
+        """骨架选择与参数顺序无关: 骨架永远是该书字数最多的版本。"""
+        d = self._review()[0]
+        raw = review.read_book(self.paths["源A"])["chapters"][1][1]
+        self.assertEqual(raw[d["offset"]:d["offset_end"]], "他")
+        # 反过来传参也不能改变骨架
+        hits = []
+        review.review_run(
+            list(reversed(list(self.paths.values()))), "cross",
+            lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
+            report_dir=self.dir / "reports2")
+        d2 = [it["decision"] for _, (_, it) in hits
+              if it["engine"] == "cross" and "decision" in it][0]
+        raw2 = review.read_book(self.paths["源A"])["chapters"][1][1]
+        self.assertEqual(raw2[d2["offset"]:d2["offset_end"]], "他")
 
-    def test_typo_without_context_is_rejected(self):
-        """旧报告(pair 方向反、没有上下文)不能照着改。"""
+    def test_patch_without_offset_skipped_and_logged(self):
+        """v1.45.0: 决策表条目缺 offset 时跳过并记 warning(不再原地猜着改)。"""
         before = Path(self.paths["源B"]).read_bytes()
-        objs = self._apply([{"kind": "typo", "ch": "第二章 承", "action": "replace",
-                             "pair": ["她", "他"],
-                             "file": [Path(self.paths["源B"]).name]}])
+        buf = io.StringIO()
+        with patch.object(cfg_mod, "DEFAULT_OUT", self.dir):
+            srv = server.Server(out=buf, source_dir=self.dir, state_file=False)
+            srv._cmd_repair_apply({
+                "paths": [self.paths["源A"], self.paths["源B"]],
+                "fixes": [{"kind": "typo", "ch": "第二章 承",
+                           "action": "replace", "pair": ["她", "他"]}]})
+            srv._tasks[srv._task_seq]["_thread"].join(10)
+        objs = [json.loads(l) for l in buf.getvalue().splitlines() if l.strip()]
+        self.assertTrue(any("offset" in m for m in _logs(objs)), _logs(objs))
         self.assertEqual(Path(self.paths["源B"]).read_bytes(), before)
-        self.assertTrue(any("缺少定位上下文" in m for m in _logs(objs)), _logs(objs))
 
-    def test_file_outside_group_is_refused(self):
+    def test_path_outside_downloads_refused(self):
+        """路径不在下载目录内 → 整个请求拒绝, 一个字节都不动。"""
         before = {k: Path(p).read_bytes() for k, p in self.paths.items()}
-        objs = self._apply([{"kind": "typo", "ch": "第二章 承", "action": "replace",
-                             "pair": ["帐号", "账号"], "file": ["别的书.txt"]}])
-        self.assertTrue(any("不在本组文件里" in m for m in _logs(objs)), _logs(objs))
+        # 下载目录设为 self.dir/downloads, 传入 self.dir 下的文件 → 越界
+        downloads = self.dir / "downloads"
+        downloads.mkdir(exist_ok=True)
+        buf = io.StringIO()
+        with patch.object(cfg_mod, "DEFAULT_OUT", downloads):
+            srv = server.Server(out=buf, source_dir=self.dir, state_file=False)
+            srv._cmd_repair_apply({
+                "paths": [self.paths["源A"]],
+                "fixes": [{"ch": "第1章", "action": "keep"}]})
+        objs = [json.loads(l) for l in buf.getvalue().splitlines() if l.strip()]
+        self.assertTrue(any(o.get("type") == "error" for o in objs), objs)
         self.assertEqual({k: Path(p).read_bytes() for k, p in self.paths.items()},
                          before)
 
 
 class GapFanOut(unittest.TestCase):
-    """一条缺章问题可能同时命中多个版本, 修复要分发到每个缺章文件。"""
+    """缺章 → 从有这一章的版本 refetch 补入修复版。"""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="bdl_repair_")
@@ -145,22 +176,29 @@ class GapFanOut(unittest.TestCase):
                           report_dir=self.dir / "reports")
         self.issues = [it for _, (_, it) in hits if it["engine"] == "cross"]
 
-    def test_one_gap_issue_covers_both_lacking_versions(self):
+    def test_gap_issue_lists_both_lacking_versions(self):
         gaps = [i for i in self.issues if i["kind"] == "gap"]
         self.assertEqual(len(gaps), 1, gaps)
         self.assertEqual(sorted(gaps[0]["file"]),
                          sorted(Path(self.paths[s]).name for s in ("乙", "丙")))
+
+    def test_refetch_fills_missing_chapter_in_variant(self):
+        """修复版从甲补入第3章, 原三个文件不动。"""
+        before = {k: Path(p).read_bytes() for k, p in self.paths.items()}
         buf = io.StringIO()
         with patch.object(cfg_mod, "DEFAULT_OUT", self.dir):
             srv = server.Server(out=buf, source_dir=self.dir, state_file=False)
             srv._cmd_repair_apply({
-                "path": self.paths["甲"],
-                "group_paths": [self.paths["乙"], self.paths["丙"]],
-                "fixes": gaps})
+                "paths": [self.paths["乙"], self.paths["甲"]],
+                "fixes": [],
+                "refetch": [{"ch": "第3章", "from_file": self.paths["甲"]}]})
             srv._tasks[srv._task_seq]["_thread"].join(10)
-        for src in ("乙", "丙"):
-            self.assertEqual([n for n, _ in review.read_book(self.paths[src])["chapters"]],
-                             ["第1章", "第2章", "第3章", "第4章"])
+        self.assertEqual({k: Path(p).read_bytes() for k, p in self.paths.items()},
+                         before, "原文件必须不动")
+        produced = list((self.dir / "repaired").glob("*.txt"))
+        self.assertTrue(produced, "应产出修复版")
+        names = [n for n, _t in review.read_book(str(produced[0]))["chapters"]]
+        self.assertIn("第3章", names)
 
 
 class ChapterSelection(unittest.TestCase):

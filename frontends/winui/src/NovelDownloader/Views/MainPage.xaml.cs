@@ -186,7 +186,7 @@ public sealed partial class MainPage : Page
         }
 
         var mode = ViewModel.DownloadMode ?? "万里挑一";
-        var fmt = ViewModel.ExportFormat ?? "自动";
+        var fmt = ViewModel.ExportFormat ?? "TXT";
         // 输出目录以后端 hello 的 default_out 为准; 未握手时回退本地 downloads 目录。
         var outDir = string.IsNullOrEmpty(ViewModel.OutDir)
             ? System.IO.Path.Combine(AppContext.BaseDirectory, "downloads")

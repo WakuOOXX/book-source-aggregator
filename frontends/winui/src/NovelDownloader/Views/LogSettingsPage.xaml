@@ -155,7 +155,34 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ============ 关于 ============ -->
+                <!-- ============ 文本归一化 (v1.45.0) ============ -->
+                <Border Background="{ThemeResource CardBrush}"
+                        BorderBrush="{ThemeResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{ThemeResource CardCornerRadius}"
+                        Padding="{ThemeResource CardPadding}">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE8D2;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                            <TextBlock Text="文本归一化"
+                                       VerticalAlignment="Center"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="校验比对时抹平排版/字形差异(全半角、繁简、零宽字符、标点、空白)。HTML 实体还原始终生效, 不受此开关影响。"
+                                   TextWrapping="Wrap"
+                                   FontSize="{ThemeResource FontSizeCaption}"
+                                   Foreground="{ThemeResource TextSecondaryBrush}" />
+                        <ToggleSwitch x:Name="NormEquivToggle"
+                                      Header="归一化等价层"
+                                      OnContent="开" OffContent="关"
+                                      Toggled="NormEquiv_Toggled" />
+                        <ToggleSwitch x:Name="NormDigitsToggle"
+                                      Header="数字写法等价(十二 = 12)"
+                                      OnContent="开" OffContent="关"
+                                      Toggled="NormDigits_Toggled" />
+                    </StackPanel>
+                </Border>
                 <Border Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"

@@ -81,7 +81,7 @@ public class AuthViewModelTests
 
         Assert.Equal(2, vm.Sources.Count);
         Assert.Equal(new[] { "http://a.com" }, vm.SelectedUrls);
-        Assert.Equal(1, vm.SelectedUrls.Count);
+        Assert.Single(vm.SelectedUrls);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public class AuthViewModelTests
 
         vm.SetSelectedUrls(new[] { "http://a.com" });
 
-        Assert.Equal(1, vm.SelectedUrls.Count);
+        Assert.Single(vm.SelectedUrls);
         Assert.StartsWith("当前源", vm.DetailTitle);
         Assert.Contains("已配置", vm.DetailTitle);
         Assert.Equal("x=1", vm.EditCookie);
@@ -291,7 +291,7 @@ public class AuthViewModelTests
             new[] { "http://a.com", "http://b.com/", "https://c.com#别名" },
             skipConfigured: true);
 
-        Assert.Equal(1, result.Hosts.Count);
+        Assert.Single(result.Hosts);
         Assert.Equal("b.com", result.Hosts[0]);
         Assert.Equal(2, result.Skipped);
     }
@@ -368,7 +368,7 @@ public class AuthViewModelTests
         var next = manual.SkipSite();
 
         Assert.Equal("h1.com", next);
-        Assert.False(manual.BatchProgress.Contains("不支持单站跳过"));
+        Assert.DoesNotContain("不支持单站跳过", manual.BatchProgress);
 
         var auto = NewBatchVm("auto", 3);
         auto.NextSite();

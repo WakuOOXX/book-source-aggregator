@@ -15,7 +15,8 @@ import tempfile
 from pathlib import Path
 
 from .review import (AD_PATTERNS, INLINE_JUNK, TYPO_PAIRS, read_book,
-                     norm_text, norm_text_indexed, chap_no)
+                     norm_text, norm_text_indexed, chap_no, strip_ad_lines,
+                     load_typo_dict)
 from legado.export import export_epub
 
 # 定位上下文逐级缩短的长度(前/后各取多少个归一字符)。
@@ -167,23 +168,34 @@ def _replace_text(text, kind, pair=None, ctx=None):
     if kind == "watermark":
         # 水印/推广: 先按**片段**删行内插入(盗版站会把 "(本章未完！)" 塞进
         # 句子中间, "楼(本章未完！)梯" 删整行会把正文一起删掉), 再删整行广告。
+        # v1.45.0: 整行删改为 strip_ad_lines 二次校验 —— 删完还剩正文的行
+        # 不删, 空行结构保留。"为您提供大神之作并不容易。" 这类正文句不再被误删。
         for pat in INLINE_JUNK:
             text = pat.sub("", text)
-        lines = text.split("\n")
-        kept = [ln for ln in lines
-                if not any(pat.search(ln) for pat in AD_PATTERNS)]
-        return "\n".join(kept), None
+        return strip_ad_lines(text), None
     if kind == "garbled":
         return re.sub("\ufffd{3,}", "", text), None
     if kind == "typo":
+        # v1.45.0: 上下文规则优先于无条件替换 —— 先把命中上下文规则的位置
+        # 摘出来(那几处交人工定夺), 再对剩余文本做 pairs 替换, 避免把
+        # "做为所欲为" 这类需要整词判断的地方改错。
+        pairs, ctx_rules = load_typo_dict()
         if pair:
             wrong, right = pair
             if ctx:
                 return _replace_at_context(text, wrong, right, ctx)
             return (text.replace(wrong, right), None) if wrong else (text, None)
-        # 无 pair(旧报告/外部调用): 只按无条件安全的词表替换。
-        for wrong, right in TYPO_PAIRS:
-            text = text.replace(wrong, right)
+        # 无 pair(旧报告/外部调用): 先保护上下文规则命中的片段, 再按表替换。
+        guards = []
+        for pat, _rep in ctx_rules:
+            for m in pat.finditer(text):
+                guards.append((m.start(), m.end()))
+        if guards:
+            # 有上下文待人工判定的位置, 不做任何整表替换(宁可不动)。
+            return text, "含需人工判断的上下文错字, 未自动替换"
+        for wrong, right in pairs:
+            if len(wrong) > 1:            # 单字只报不改
+                text = text.replace(wrong, right)
         return text, None
     return text, None
 
@@ -351,3 +363,252 @@ def _txt_content(book):
             out.append("")
         out += [name, "", text]
     return "\n".join(out) + "\n"
+
+
+# ===================================================== 修复版产物(v1.45.0) ==
+# 与上面的 apply_fixes(原地覆盖)不同, 这里**只产新文件**:
+#   downloads/repaired/<前缀>_修复版[_时间戳].(txt|epub)
+#   downloads/repaired/<同前缀>_修复版[_时间戳].notes.json
+# 原文件只读, 一个字节都不动。旁注永不进正文。
+
+REPAIRED_DIRNAME = "repaired"
+_MARK = "_修复版"
+
+
+def repaired_root(downloads_root):
+    """修复版目录(downloads/repaired)。"""
+    return Path(downloads_root) / REPAIRED_DIRNAME
+
+
+def _common_prefix(names):
+    """取名文件的公共前缀(按 '_' 边界比)。
+
+    单文件或无 '_' → 去扩展名; 无公共前缀 → 第一个文件名去扩展名。
+    """
+    stems = [Path(n).stem for n in names]
+    if not stems:
+        return "修复版"
+    if len(stems) == 1:
+        return stems[0]
+    parts = [s.split("_") for s in stems]
+    common = []
+    for segs in zip(*parts):
+        if len(set(segs)) == 1:
+            common.append(segs[0])
+        else:
+            break
+    return "_".join(common) if common else stems[0]
+
+
+def _has_repair_mark(path):
+    return _MARK in Path(path).stem
+
+
+def pick_output_format(paths):
+    """产物格式: TXT 数 >= EPUB 数 → txt, 否则 epub。"""
+    txt = sum(1 for p in paths if Path(p).suffix.lower() == ".txt")
+    epub = sum(1 for p in paths if Path(p).suffix.lower() == ".epub")
+    return "epub" if epub > txt else "txt"
+
+
+def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
+                         emit=None, norm=None):
+    """按决策表组装修复版。原文件只读, 产物落 downloads/repaired/。
+
+    paths:    参与修复的版本文件路径(至少 1 个)。
+    decisions:决策表条目 [{id,ch,scope,action,source,text,offset,offset_end,
+              context,versions,note}...]。
+    refetch:  [{ch, from_file}] 补章指令(单独路径, 不进决策表)。
+    norm:     生成决策表时的归一化口径(enabled/digits), 写入旁注以便复现。
+
+    offset 语义: **原始骨架文本坐标**。S6 已把清洗/归一下标映射回原文,
+    这里直接切片, 不再做任何归一。
+
+    返回 {"book","notes","format","title","applied","rejected","warnings"}。
+    """
+    def log(msg):
+        if emit:
+            emit(("log", msg))
+
+    paths = [str(p) for p in paths if p]
+    if not paths:
+        raise ValueError("没有可修复的版本文件")
+    for p in paths:
+        if _has_repair_mark(p):
+            raise ValueError("输入文件已是修复版(%s), 拒绝二次修复"
+                             % Path(p).name)
+
+    books = {p: read_book(p) for p in paths}
+
+    def book_len(p):
+        return sum(len(norm_text(t)) for _n, t in books[p]["chapters"])
+    skel_path = max(paths, key=book_len)
+    skel = books[skel_path]
+
+    chapters = [(n, t) for n, t in skel["chapters"]]
+    by_name = {}
+    for i, (n, _t) in enumerate(chapters):
+        by_name.setdefault(n, i)
+
+    warnings = []
+    applied, rejected = 0, 0
+
+    # refetch: 从其它版本补章(组装前并入章节序, 不进决策表)
+    for rf in (refetch or []):
+        ch = rf.get("ch") or ""
+        src = rf.get("from_file")
+        if not src or src not in books:
+            warnings.append("补章 %s: 来源版本不在组里" % ch)
+            continue
+        got = next((t for n, t in books[src]["chapters"] if n == ch), None)
+        if not got:
+            warnings.append("补章 %s: 来源版本没有这一章" % ch)
+            continue
+        if ch in by_name:
+            chapters[by_name[ch]] = (ch, got)
+        else:
+            _insert_chapter_keep_order(chapters, ch, got)
+            by_name[ch] = next(i for i, (n, _t) in enumerate(chapters)
+                               if n == ch)
+        applied += 1
+
+    # 按决策表逐处应用(offset = 原始骨架文本坐标, 直接切片)
+    notes_rows = []
+    by_ch = {}
+    for d in decisions or []:
+        by_ch.setdefault(d.get("ch") or "", []).append(d)
+    for ch, items in by_ch.items():
+        if ch not in by_name:
+            warnings.append("决策表引用了骨架里没有的章: %s" % ch)
+            continue
+        idx = by_name[ch]
+        name, text = chapters[idx]
+        orig = text
+        # 同一章按 offset 从后往前应用, 避免前面的替换位移影响后面的坐标
+        for d in sorted(items, key=lambda x: x.get("offset") or 0,
+                        reverse=True):
+            act = d.get("action") or "keep"
+            src = d.get("source") or "本地"
+            note = d.get("note") or ""
+            off = d.get("offset")
+            if off is None or off < 0 or off > len(text):
+                warnings.append("%s: 决策 %s 的 offset 越界或缺失, 跳过"
+                                % (ch, d.get("id") or "?"))
+                continue
+            end = d.get("offset_end")
+            if end is None or end < off:
+                end = min(len(text), off + len(d.get("text") or ""))
+            if act == "keep":
+                if note.startswith("未采纳"):
+                    rejected += 1
+                    notes_rows.append({"ch": ch, "id": d.get("id"),
+                                       "action": "keep", "source": src,
+                                       "note": note})
+                continue                 # 保留骨架, 不动文本
+            if act in ("No", "replace", "merge"):
+                new = d.get("text") or ""
+                text = text[:off] + new + text[end:]
+                applied += 1
+                notes_rows.append({"ch": ch, "id": d.get("id"),
+                                   "action": act, "source": src,
+                                   "note": note})
+            else:
+                warnings.append("%s: 未知决策动作 %r" % (ch, act))
+        if text != orig:
+            chapters[idx] = (name, text)
+            warnings.extend(_consistency_check(name, orig, text))
+
+    fmt = pick_output_format(paths)
+    out_root = Path(out_dir) if out_dir else (
+        Path(paths[0]).parent / REPAIRED_DIRNAME)
+    out_root.mkdir(parents=True, exist_ok=True)
+    prefix = _common_prefix([Path(p).name for p in paths])
+    book_path = _unique_path(out_root, "%s%s" % (prefix, _MARK), ".%s" % fmt)
+    notes_path = book_path.with_suffix(".notes.json")
+
+    model = {"title": prefix, "author": skel.get("author", ""),
+             "source": skel.get("source", ""),
+             "total": len(chapters),
+             "ok": sum(1 for _n, t in chapters if t),
+             "chapters": [{"name": n, "text": t} for n, t in chapters]}
+    suffix = _MARK + book_path.stem[len(prefix) + len(_MARK):]
+    if fmt == "epub":
+        from legado.export import export_epub
+        written = export_epub(model, str(out_root), suffix=suffix)
+    else:
+        from legado.export import export_txt
+        written = export_txt(model, str(out_root), suffix=suffix)
+    book_path = Path(written)
+    notes_path = book_path.with_suffix(".notes.json")
+
+    payload = {
+        "version": 1,
+        "book": prefix,
+        "generated": _now_str(),
+        "source_versions": [Path(p).name for p in paths],
+        "skeleton_version": Path(skel_path).name,
+        "format": fmt,
+        "norm": norm or {"enabled": True, "digits": False},
+        "applied": applied,
+        "rejected": rejected,
+        "warnings": warnings,
+        "notes": notes_rows,
+    }
+    _write_notes(notes_path, payload)
+    log("[完成] 已生成 %s，原文件未改动" % book_path.name)
+    return {"book": str(book_path), "notes": str(notes_path), "format": fmt,
+            "title": prefix, "applied": applied, "rejected": rejected,
+            "warnings": warnings}
+
+
+def _insert_chapter_keep_order(chapters, ch, text):
+    """按章号顺序插入一章(不整表重排 —— 分卷重启章号重排会交错)。"""
+    no = chap_no(ch)
+    idx = len(chapters)
+    if no is not None:
+        for i, (n, _t) in enumerate(chapters):
+            cn = chap_no(n)
+            if cn is not None and cn > no:
+                idx = i
+                break
+    chapters.insert(idx, (ch, text))
+
+
+def _consistency_check(name, before, after):
+    """全文一致性检查(章节级): 长度突变 / 重复段落。只产 warning, 不阻断。"""
+    out = []
+    nb, na = len(norm_text(before)), len(norm_text(after))
+    if nb and na < nb * 0.1:
+        out.append("%s: 修复后正文不足原文 10%%(%d → %d 字)"
+                   % (name, nb, na))
+    if nb and na > nb * 3:
+        out.append("%s: 修复后正文超过原文 3 倍(%d → %d 字)"
+                   % (name, nb, na))
+    paras = [p.strip() for p in re.split(r"\n\s*\n", after or "") if p.strip()]
+    for i in range(1, len(paras)):
+        if paras[i] == paras[i - 1] and len(paras[i]) > 30:
+            out.append("%s: 出现重复段落(第 %d/%d 段相同)" % (name, i, i + 1))
+            break
+    return out
+
+
+def _now_str():
+    import time
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _unique_path(root, base, ext):
+    """重名时加时间戳: <base>_yyyyMMdd_HHmm<ext>。"""
+    import time
+    p = Path(root) / ("%s%s" % (base, ext))
+    if not p.exists():
+        return p
+    return Path(root) / ("%s_%s%s" % (base, time.strftime("%Y%m%d_%H%M"), ext))
+
+
+def _write_notes(path, payload):
+    import json
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                   encoding="utf-8")
+    os.replace(tmp, path)

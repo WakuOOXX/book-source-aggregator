@@ -235,7 +235,8 @@ public sealed class LogSettingsViewModel : ObservableObject
         {
             return "未知";
         }
-        // 只显示主.次会在 patch 版本(1.44.4)上看不出实际版本, 与后端版本行对不上。
-        return v.Build > 0 ? $"v{v.Major}.{v.Minor}.{v.Build}" : $"v{v.Major}.{v.Minor}";
+        // 始终显示三段: 与后端版本行(server.py / csproj 的 1.45.0)逐字对齐。
+        // 此前 Build==0 时省略第三段, 1.45.0 会显示成 "v1.45", 前后端版本对不上。
+        return $"v{v.Major}.{v.Minor}.{v.Build}";
     }
 }

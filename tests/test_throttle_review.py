@@ -291,6 +291,7 @@ class TestReview(unittest.TestCase):
                              ["第1章 起点", "第2章 终点"])
 
     def test_cross_scan_majority(self):
+        """v1.45.0: 不再判对错, 只把差异上报 —— 骨架永远保留, 差异进决策表。"""
         a = [("第1章", "正文" * 100), ("第2章", "正确的内容" * 50)]
         b = [("第1章", "正文" * 100), ("第2章", "错误的内容" * 50)]
         c = [("第1章", "正文" * 100), ("第2章", "正确的内容" * 50)]
@@ -298,12 +299,16 @@ class TestReview(unittest.TestCase):
                  {"title": "X", "path": "B.epub", "chapters": b},
                  {"title": "X", "path": "C.epub", "chapters": c}]
         issues = review.cross_scan(group)
-        # 第2章 2v1: B 版是异类
-        typo = [i for i in issues if i["kind"] == "typo"]
-        self.assertTrue(any("B.epub" in i["text"] for i in typo), issues)
+        # 第2章的差异必须上报, 且决策表里带上三个版本的文本
+        decs = [i["decision"] for i in issues if "decision" in i]
+        self.assertTrue(decs, issues)
+        texts = {v["id"]: v["text"] for v in decs[0]["versions"]}
+        self.assertIn("A", texts)
+        self.assertIn("B", texts)
+        self.assertEqual(len(texts), 3)
 
-    def test_cross_scan_no_majority_only_reports(self):
-        # 三版全不同(无多数队): 只报差异不判对错 —— 不能建议"采用基准版"
+    def test_cross_scan_no_voting_any_more(self):
+        """三版全不同: 不再有"多数队/采用基准版"这类判词, 只给决策表。"""
         a = [("第1章", "甲" * 200)]
         b = [("第1章", "乙" * 200)]
         c = [("第1章", "丙" * 200)]
@@ -312,9 +317,36 @@ class TestReview(unittest.TestCase):
                  {"title": "X", "path": "C.epub", "chapters": c}]
         issues = review.cross_scan(group)
         self.assertTrue(issues)
-        self.assertIn("多版差异", issues[0]["text"])
-        self.assertEqual(issues[0]["fix"], "人工核对")
-        self.assertNotIn("采用基准版", issues[0]["text"])
+        blob = repr(issues)
+        self.assertNotIn("采用基准版", blob)
+        self.assertNotIn("单源差异", blob)
+        self.assertNotIn("多版差异", blob)
+        # 每条差异都带决策表, 且三个版本都在候选里(带固定字母 id)
+        for it in issues:
+            d = it.get("decision")
+            self.assertIsNotNone(d, it)
+            ids = [v["id"] for v in d["versions"]]
+            self.assertEqual(ids[:3], ["A", "B", "C"])
+
+    def test_cross_scan_reports_all_diffs_no_three_cap(self):
+        """v1.45.0: 取消每章 3 条上限 —— 5 处差异必须全报。"""
+        base = "一二三四五六七八九十"
+        other = "X二X四X六X八X十"      # 5 处互不相邻的替换
+        group = [{"title": "X", "path": "A.txt", "chapters": [("第1章", base)]},
+                 {"title": "X", "path": "B.txt", "chapters": [("第1章", other)]}]
+        issues = review.cross_scan(group)
+        decs = [i["decision"] for i in issues]
+        self.assertGreaterEqual(len(decs), 5, len(decs))
+
+    def test_cross_scan_one_char_diff_reported(self):
+        """一个字的差异也要上报(旧版 ≤4 字才算 typo, 但也可能被 3 条上限吃掉)。"""
+        group = [{"title": "X", "path": "A.txt",
+                  "chapters": [("第1章", "他说道。" + "正文" * 50)]},
+                 {"title": "X", "path": "B.txt",
+                  "chapters": [("第1章", "他笑道。" + "正文" * 50)]}]
+        issues = review.cross_scan(group)
+        self.assertEqual(len(issues), 1, issues)
+        self.assertEqual(issues[0]["decision"]["text"], "说")
 
     def test_cross_scan_missing_chapter(self):
         a = [("第1章", "x" * 300), ("第2章", "y" * 300)]
@@ -454,6 +486,28 @@ class TestReviewFixesV1441(unittest.TestCase):
         self.assertEqual(len(groups[0][1]), 2)
         self.assertIn("旧日音乐家", groups[0][0])   # 组名优先中文书名
 
+    def test_group_books_keeps_different_books_apart(self):
+        """不同的书必须分开 —— 曾因 _same_book 拿 A 的采样段比 A 自己的正文,
+        任意两本都判成同书, 校验报告把整批书并成一组。"""
+        a = {"title": "甲书", "path": "甲书.txt",
+             "chapters": [("第一章 甲", "甲" * 4000)]}
+        b = {"title": "乙书", "path": "乙书.txt",
+             "chapters": [("第一章 乙", "乙" * 4000)]}
+        groups = review._group_books([a, b])
+        self.assertEqual(len(groups), 2, groups)
+
+    def test_group_books_merges_short_version_into_full(self):
+        """短版本(某站只有开头几十章)要归进完整版那组, 不能因排序落单。"""
+        long_body = "".join(chr(0x4e00 + i % 2000) for i in range(40000))
+        short_body = long_body[:4000]        # 只覆盖书头
+        full = {"title": "X", "path": "full.txt",
+                "chapters": [("第一章 甲", long_body)]}
+        short = {"title": "X", "path": "short.txt",
+                 "chapters": [("第一章 甲", short_body)]}
+        for order in ([full, short], [short, full]):
+            groups = review._group_books(order)
+            self.assertEqual(len(groups), 1, groups)
+
     def test_replace_typo_only_target_pair(self):
         """勾一个错字只能改这一个词, 不能连带改掉正确用法。"""
         from core import repair
@@ -474,6 +528,95 @@ class TestReviewFixesV1441(unittest.TestCase):
         self.assertIn("楼梯", out)
         self.assertIn("真正的正文在下面", out)
         self.assertNotIn("本章未完", out)
+
+    def test_watermark_keeps_paragraph_structure(self):
+        """清理广告后段落空行必须保留 —— 连续空行压成一个, 单空行不消失。"""
+        from core import repair
+        text = "第一段正文。\n\n第二段正文。\n\n\n\n第三段正文。"
+        out, _ = repair._replace_text(text, "watermark")
+        self.assertEqual(out, "第一段正文。\n\n第二段正文。\n\n第三段正文。")
+
+
+class TestAdRegexSafety(unittest.TestCase):
+    """三条毁数据正则的回归守卫(v1.45.0)。
+
+    历史缺陷(均已实测复现):
+      · INLINE_JUNK 的 `免费阅读[a-z0-9.\\-]*` 后缀可空 → "他免费阅读了这本书"
+        被删成 "他了这本书";
+      · AD_PATTERNS 的 `^[『』「』\\s，,：:]*$` 能匹配空串 → 按行过滤时删光所有空行;
+      · AD_PATTERNS 的 `^加入书签|方便阅读|快捷键$` 优先级写错 → "方便阅读"
+        一支无锚, 含该词的正文整行被删。
+    """
+
+    def _clean(self, text):
+        from core import repair
+        return repair._replace_text(text, "watermark")[0]
+
+    def test_bare_free_reading_kept(self):
+        """裸"免费阅读"(无域名)不是广告, 正文必须原样保留。"""
+        text = "他免费阅读了这本书，然后睡了。"
+        self.assertEqual(self._clean(text), text)
+
+    def test_convenient_reading_in_sentence_kept(self):
+        """'方便阅读' 嵌在正文句子里不能被整行删。"""
+        text = "他为了读者的方便阅读着想，特意把字放大了。"
+        self.assertEqual(self._clean(text), text)
+
+    def test_shortcut_chapter_title_kept(self):
+        """章名带"快捷键"不能被当成广告行删掉。"""
+        text = "第3章 快捷键"
+        self.assertEqual(self._clean(text), text)
+
+    def test_promo_word_in_complete_sentence_kept(self):
+        """含推广词但有句末标点的整句是正文。"""
+        text = "他说为您提供大神之作并不容易。"
+        self.assertEqual(self._clean(text), text)
+
+    def test_blank_lines_preserved(self):
+        """单空行是段落结构, 不能被删。"""
+        text = "第一段。\n\n第二段。"
+        self.assertEqual(self._clean(text), text)
+
+    def test_consecutive_blank_lines_collapse_to_one(self):
+        text = "第一段。\n\n\n\n\n第二段。"
+        self.assertEqual(self._clean(text), "第一段。\n\n第二段。")
+
+    def test_real_ads_still_removed(self):
+        """真广告仍要删干净: 整行推广语、网址行、引号空壳行。"""
+        text = ("正常正文第一段。\n\n"
+                "最新网址：www.spam.com\n"
+                "『』\n"
+                "www.spam.com\n"
+                "========\n\n"
+                "正常正文第二段。")
+        out = self._clean(text)
+        self.assertIn("正常正文第一段", out)
+        self.assertIn("正常正文第二段", out)
+        for junk in ("最新网址", "spam.com", "『』", "========"):
+            self.assertNotIn(junk, out, out)
+
+    def test_inline_junk_still_removed(self):
+        """行内固定串(括号包裹)仍按片段删除。"""
+        out = self._clean("他沿着楼(本章未完！)梯走了上去。")
+        self.assertEqual(out, "他沿着楼梯走了上去。")
+
+    def test_url_inside_sentence_removed_but_sentence_kept(self):
+        """网址本身删掉, 其余正文保留。"""
+        out = self._clean("他打开了www.abc.com查看。")
+        self.assertIn("他打开了", out)
+        self.assertNotIn("abc.com", out)
+        self.assertIn("查看", out)
+
+    def test_naked_domain_alone_is_ad(self):
+        """整行只有一个裸域名 → 广告行。"""
+        self.assertFalse("abc.com" in self._clean("正文。\nabc.com\n正文。"))
+
+    def test_http_url_alone_is_ad(self):
+        """整行只有一个 http 网址 → 广告行删掉, 段落空行保留。"""
+        out = self._clean("正文。\nhttp://abc.com/x\n正文。")
+        self.assertNotIn("abc.com", out)
+        self.assertIn("正文。", out)
+        self.assertEqual(out.count("正文。"), 2)
 
     def test_typo_pairs_drop_ambiguous_words(self):
         """'在次/分辩/必需' 有正确用法, 不能留在无条件替换表里。"""
