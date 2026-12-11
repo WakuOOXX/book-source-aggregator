@@ -24,6 +24,12 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>日志上限 (防长跑内存膨胀; 旧版 tk.Text 无上限是已知短板)。</summary>
     public const int LogCapacity = 500;
 
+    /// <summary>
+    /// 相关度重排的命中数上限 (v1.45.0)。超过即跳过重排: 整表 Clear + 重建在
+    /// 几千条下会让 UI 假死, 此时保住可用性比排序完整性重要。
+    /// </summary>
+    public const int ReorderThreshold = 5000;
+
     private readonly List<string> _log = new();
 
     private string _keyword = string.Empty;
@@ -81,7 +87,7 @@ public sealed class MainViewModel : ObservableObject
     {
         public int TaskId { get; set; } = -1;
         public string Keyword { get; }
-        public ObservableCollection<HitItem> Hits { get; } = new();
+        public RangeObservableCollection<HitItem> Hits { get; } = new();
         public string State { get; set; } = "搜索中";
         public string LastProgress { get; set; } = "";
 
@@ -97,7 +103,7 @@ public sealed class MainViewModel : ObservableObject
 
     private readonly Dictionary<int, SearchSession> _sessions = new();
     private SearchSession? _currentSession;
-    private readonly ObservableCollection<HitItem> _noHits = new();
+    private readonly RangeObservableCollection<HitItem> _noHits = new();
 
     // 无会话 fallback 的分组游标 (旧测试直调 AddHit 时用)。
     private string? _fallbackLastHitName;
@@ -647,13 +653,26 @@ public sealed class MainViewModel : ObservableObject
     public void ReorderHitsByRelevance(IReadOnlyList<IReadOnlyList<string>> order)
         => ReorderHitsByRelevance(order, _currentSession);
 
-    /// <summary>会话级重排 (v1.43): 相同算法, 分组游标挂会话。</summary>
+    /// <summary>
+    /// 会话级重排 (v1.43): 相同算法, 分组游标挂会话。
+    ///
+    /// v1.45.0: 命中数超过 <see cref="ReorderThreshold"/> 时**跳过重排** ——
+    /// 整表 Clear + 重建在几千条下必卡死 UI, 保命优先于排序完整性。
+    /// </summary>
     public void ReorderHitsByRelevance(
         IReadOnlyList<IReadOnlyList<string>> order, SearchSession? session)
     {
         var hits = session?.Hits ?? _noHits;    // 无会话 = 兜底集合
         if (order.Count == 0 || hits.Count == 0)
         {
+            return;
+        }
+
+        if (hits.Count > ReorderThreshold)
+        {
+            TraceLog.Write($"reorder: skipped n={hits.Count} (> {ReorderThreshold})");
+            AppendLog($"[提示] 命中 {hits.Count} 本超过 {ReorderThreshold}, 保持到达序"
+                      + "(跳过相关度重排以免界面卡死)。");
             return;
         }
 
@@ -688,7 +707,7 @@ public sealed class MainViewModel : ObservableObject
             return;                                 // 顺序未变, 不重建
         }
 
-        hits.Clear();
+        // 整表重建走 Reset (本来就该重建: 顺序已变, 且原实现就是 Clear + 逐条 Add)。
         if (session is not null)
         {
             session.LastHitName = null;
@@ -703,7 +722,20 @@ public sealed class MainViewModel : ObservableObject
         }
         foreach (var item in reordered)
         {
-            AddHitCore(item, session);              // 重算同书分组注记 (相邻同名)
+            MarkGrouping(item, session);             // 重算同书分组注记 (相邻同名)
+        }
+
+        if (hits is RangeObservableCollection<HitItem> range)
+        {
+            range.ResetRange(reordered);
+        }
+        else
+        {
+            hits.Clear();
+            foreach (var item in reordered)
+            {
+                hits.Add(item);
+            }
         }
 
         if (session is null || _currentSession == session)
@@ -761,7 +793,12 @@ public sealed class MainViewModel : ObservableObject
         AddHitsRange(items, null);
     }
 
-    /// <summary>会话归属版 (EventRouter 按 task_id 分段调用; null = 当前会话)。</summary>
+    /// <summary>
+    /// 会话归属版 (EventRouter 按 task_id 分段调用; null = 当前会话)。
+    ///
+    /// v1.45.0: 先在纯数据层算完分组游标, 再**一次性**入集 —— 逐条 Add 在
+    /// 384 并发洪峰下每条都发 CollectionChanged, UI 线程被逐条布局占满。
+    /// </summary>
     public void AddHitsRange(IReadOnlyList<HitItem> items, int? taskId)
     {
         if (items.Count == 0)
@@ -777,9 +814,10 @@ public sealed class MainViewModel : ObservableObject
         {
             foreach (var item in items)
             {
-                AddHitCore(item, null);     // 无会话 (旧测试直调): 进兜底集合
+                MarkGrouping(item, null);
             }
 
+            _noHits.AddRange(items);
             HitCount = _noHits.Count;
             OnPropertyChanged(nameof(ShowEmptyHint));
             return;
@@ -787,9 +825,10 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var item in items)
         {
-            AddHitCore(item, session);
+            MarkGrouping(item, session);
         }
 
+        session.Hits.AddRange(items);
         session.LastProgress = $"已命中 {session.Hits.Count} 本";
         if (_currentSession == session)
         {
@@ -821,8 +860,28 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>分组注记 + Hits.Add (不触碰计数, 供单条/批量两条路径复用)。</summary>
+    /// <summary>
+    /// 分组注记 + Hits.Add (不触碰计数, 供单条/批量两条路径复用)。
+    ///
+    /// 单条路径保留逐条 Add —— MainViewModelTests 断言"3 条命中触发 3 次
+    /// CollectionChanged"; 批量路径走 <see cref="MarkGrouping"/> + 一次性入集。
+    /// </summary>
     private void AddHitCore(HitItem item, SearchSession? session)
+    {
+        MarkGrouping(item, session);
+
+        if (session is not null)
+        {
+            session.Hits.Add(item);
+        }
+        else
+        {
+            _noHits.Add(item);      // 无会话 (兼容旧测试直调): 进兜底集合
+        }
+    }
+
+    /// <summary>只算分组注记并推进游标 (不动集合; 批量路径先算完再一次性入集)。</summary>
+    private void MarkGrouping(HitItem item, SearchSession? session)
     {
         string? last;
         int gi;
@@ -864,15 +923,6 @@ public sealed class MainViewModel : ObservableObject
                 _fallbackLastHitName = item.Name;
                 _fallbackCurrentGroupAlt = gi % 2 == 1;
             }
-        }
-
-        if (session is not null)
-        {
-            session.Hits.Add(item);
-        }
-        else
-        {
-            _noHits.Add(item);      // 无会话 (兼容旧测试直调): 进兜底集合
         }
     }
 

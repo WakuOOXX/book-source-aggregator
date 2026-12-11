@@ -293,4 +293,94 @@ public class DownloadsViewModelTests
 
         Assert.False(vm.IsBusy);
     }
+
+    // ------------------------------------------------- v1.45.0 旁注 --
+
+    [Fact]
+    public void ApplyList_CarriesHasNotesFromDto()
+    {
+        // 后端 downloads.list 一直下发 has_notes, 此前被前端丢弃 → 无法知道哪本有旁注。
+        var vm = new DownloadsViewModel();
+        vm.ApplyList(new DownloadsListResult
+        {
+            Dir = "D:/out",
+            Items = new[]
+            {
+                new DownloadItemDto("甲", "甲_修复版.txt", "D:/out/甲_修复版.txt",
+                    "txt", 100, 1_750_000_000, HasNotes: true),
+                new DownloadItemDto("乙", "乙_修复版.txt", "D:/out/乙_修复版.txt",
+                    "txt", 100, 1_750_000_000, HasNotes: false),
+            },
+        });
+
+        Assert.True(vm.Files[0].HasNotes);
+        Assert.False(vm.Files[1].HasNotes);
+    }
+
+    [Fact]
+    public void HasNotes_ParticipatesInRecordEquality()
+    {
+        // R5: DownloadBookRow 的值相等被 ApplySort/RemoveRow 的 IndexOf 依赖。
+        // 加 HasNotes 改变了相等语义 —— 同名同大小但有无旁注不再是同一行。
+        var withNotes = new DownloadBookRow("甲", "甲.txt", "D:/甲.txt", "txt",
+            100, DateTimeOffset.UnixEpoch, "100 B", "2020-01-01 00:00", true);
+        var without = withNotes with { HasNotes = false };
+
+        Assert.NotEqual(withNotes, without);
+        Assert.Equal(withNotes, withNotes with { });
+    }
+
+    [Fact]
+    public void ApplyList_SortingStillFindsRowsByValueEquality()
+    {
+        // 排序用 Files.IndexOf(sorted[i]) 找行 —— HasNotes 改变相等语义后仍须正确。
+        var vm = new DownloadsViewModel();
+        vm.ApplyList(new DownloadsListResult
+        {
+            Dir = "D:/out",
+            Items = new[]
+            {
+                new DownloadItemDto("乙", "乙.txt", "D:/out/乙.txt", "txt",
+                    200, 1_750_000_000, HasNotes: true),
+                new DownloadItemDto("甲", "甲.txt", "D:/out/甲.txt", "txt",
+                    100, 1_750_000_000, HasNotes: false),
+            },
+        });
+
+        vm.ToggleSort("name");     // 名称升序
+
+        Assert.Equal(new[] { "甲", "乙" }, vm.Files.Select(f => f.Name).ToArray());
+        Assert.True(vm.Files[1].HasNotes);     // 行对象没被换错
+    }
+
+    [Fact]
+    public void EventRouter_DownloadsNotesAck_RaisesNotesReady()
+    {
+        var (router, vm) = Routed();
+        string? gotPath = null;
+        var gotApplied = -1;
+        vm.NotesReady += (path, notes) =>
+        {
+            gotPath = path;
+            gotApplied = notes.GetProperty("applied").GetInt32();
+        };
+
+        router.RouteRawLine(
+            """{"type":"ack","cmd":"downloads.notes","path":"D:/out/甲_修复版.txt","notes":{"applied":2,"rejected":1,"notes":[]}}""");
+
+        Assert.Equal("D:/out/甲_修复版.txt", gotPath);
+        Assert.Equal(2, gotApplied);
+    }
+
+    [Fact]
+    public void EventRouter_MalformedNotesAck_IsIgnored()
+    {
+        var (router, vm) = Routed();
+        var raised = 0;
+        vm.NotesReady += (_, _) => raised++;
+
+        router.RouteRawLine("""{"type":"ack","cmd":"downloads.notes","path":"x"}""");
+
+        Assert.Equal(0, raised);
+    }
 }

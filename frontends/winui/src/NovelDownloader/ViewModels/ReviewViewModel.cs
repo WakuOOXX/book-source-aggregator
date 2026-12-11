@@ -94,8 +94,55 @@ public sealed class ReviewViewModel : ObservableObject
         {
             var saved = settings.GetOption(SettingsStore.OptReviewMode, "local");
             _mode = saved == "cross" ? "cross" : "local";
+            _normEquiv = settings.GetOption(SettingsStore.OptNormEquiv, true);
+            _normDigits = settings.GetOption(SettingsStore.OptNormDigits, false);
         }
     }
+
+    // ------------------------------------------------------- 归一化口径 (v1.45.0) --
+    // 设置页的两个开关必须真正下传给 review/repair.apply: offset 坐标依赖归一化
+    // 口径, 校验时用一套、修复时按另一套就是错位事故 (后端文档明文要求复用)。
+
+    private bool _normEquiv = true;
+    private bool _normDigits;
+
+    /// <summary>归一化等价层 (默认开; 关掉只关繁简这类语义级等价, 排版层仍抹平)。</summary>
+    public bool NormEquiv
+    {
+        get => _normEquiv;
+        set
+        {
+            if (SetProperty(ref _normEquiv, value))
+            {
+                _settings?.SetOption(SettingsStore.OptNormEquiv, value);
+                OnPropertyChanged(nameof(IsNormDigitsEnabled));
+            }
+        }
+    }
+
+    /// <summary>数字写法等价 (十二 = 12; 默认关)。</summary>
+    public bool NormDigits
+    {
+        get => _normDigits;
+        set
+        {
+            if (SetProperty(ref _normDigits, value))
+            {
+                _settings?.SetOption(SettingsStore.OptNormDigits, value);
+            }
+        }
+    }
+
+    /// <summary>子开关随总开关联动 (总关时数字等价无意义)。</summary>
+    public bool IsNormDigitsEnabled => _normEquiv;
+
+    /// <summary>当前口径 → repair.apply 的 norm 载荷。</summary>
+    public Dictionary<string, object?> NormPayload()
+        => new()
+        {
+            ["enabled"] = _normEquiv,
+            ["digits"] = _normDigits,
+        };
 
     // ------------------------------------------------------------- 校验方式 --
 
@@ -401,6 +448,112 @@ public sealed class ReviewViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 勾选行 → repair.apply 的 fixes (决策表条目**原样回传**, 不重组字段)。
+    ///
+    /// 后端 build_repair_variant 只认决策表口径: offset/offset_end 缺失的条目
+    /// 会被逐条 warning 跳过 —— 那正是此前"修复版=骨架原样复制"的根因。
+    /// 因此这里只接受 HasDecision 的行。
+    /// </summary>
+    public List<Dictionary<string, object?>> BuildFixes()
+    {
+        var fixes = new List<Dictionary<string, object?>>();
+        foreach (var g in ReportGroups)
+        {
+            foreach (var row in g.Issues.Where(r => r.Selected && !r.IsDone))
+            {
+                if (row.Decision is not { } d)
+                {
+                    continue;
+                }
+
+                fixes.Add(new Dictionary<string, object?>
+                {
+                    ["id"] = d.Id,
+                    ["ch"] = d.Ch,
+                    ["ch_occ"] = d.ChOcc,
+                    ["scope"] = d.Scope,
+                    ["action"] = d.Action,
+                    ["source"] = d.Source,
+                    ["text"] = d.Text,
+                    ["offset"] = d.Offset,
+                    ["offset_end"] = d.OffsetEnd,
+                    ["norm_offset"] = d.NormOffset,
+                    ["context"] = d.Context is null
+                        ? null
+                        : new Dictionary<string, object?>
+                        {
+                            ["before"] = d.Context.Before,
+                            ["after"] = d.Context.After,
+                        },
+                    ["versions"] = d.Versions?.Select(v => new Dictionary<string, object?>
+                    {
+                        ["id"] = v.Id,
+                        ["file"] = v.File,
+                        ["text"] = v.Text,
+                        ["is_skeleton"] = v.IsSkeleton,
+                    }).ToList(),
+                    ["excluded"] = d.Excluded?.Select(v => new Dictionary<string, object?>
+                    {
+                        ["id"] = v.Id,
+                        ["file"] = v.File,
+                        ["reason"] = v.Reason,
+                    }).ToList(),
+                    ["note"] = d.Note,
+                    ["confidence"] = d.Confidence,
+                });
+            }
+        }
+
+        return fixes;
+    }
+
+    /// <summary>
+    /// 勾选且动作 refetch 的行 → 补章指令 [{ch, from_file}]。
+    ///
+    /// from_file **必须是 paths 里的绝对路径** (后端用 paths 的绝对路径当键,
+    /// 传文件名会直接 warning 跳过)。缺映射的行丢弃并计数。
+    /// </summary>
+    public (List<Dictionary<string, object?>> Refetch, int Unmapped) BuildRefetch()
+    {
+        var refetch = new List<Dictionary<string, object?>>();
+        var unmapped = 0;
+        foreach (var g in ReportGroups)
+        {
+            foreach (var row in g.Issues.Where(r => r.Selected && !r.IsDone))
+            {
+                if (row.Action != "refetch")
+                {
+                    continue;
+                }
+
+                // 缺章类 issue 的 file 是"缺这一章的版本"; 来源取该章存在的那个版本
+                // (报告里 file 缺的项由后端从组内补), 这里优先按 file 映射。
+                var src = row.File?.FirstOrDefault() is { } f
+                          && VersionPathMap.TryGetValue(f, out var p) ? p : null;
+                if (src is null)
+                {
+                    unmapped++;
+                    continue;
+                }
+
+                refetch.Add(new Dictionary<string, object?>
+                {
+                    ["ch"] = row.Chapter,
+                    ["from_file"] = src,
+                });
+            }
+        }
+
+        return (refetch, unmapped);
+    }
+
+    /// <summary>修复时用的归一化口径: 报告里记录优先 (offset 是按它算出来的)。</summary>
+    public Dictionary<string, object?> RepairNormPayload()
+        => ReportNorm is { } n
+            ? new Dictionary<string, object?> { ["enabled"] = n.Enabled, ["digits"] = n.Digits }
+            : NormPayload();
+
     // ---------------------------------------------------------- 报告区 --
 
     /// <summary>报告分组 (按 kind 归组, 组内按报告原序)。</summary>
@@ -439,6 +592,17 @@ public sealed class ReviewViewModel : ObservableObject
         get => _reportPaths;
         private set => SetProperty(ref _reportPaths, value);
     }
+
+    /// <summary>
+    /// 版本文件名 → 绝对路径 (refetch 的 from_file 必须是 paths 里的绝对路径,
+    /// 后端用 paths 的绝对路径当键, 传文件名会直接 warning 跳过)。
+    /// versions 与 paths 在后端同源同序 (core.review 逐一下标写出), 按下标对齐。
+    /// </summary>
+    public IReadOnlyDictionary<string, string> VersionPathMap { get; private set; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>生成本报告时的归一化口径 (修复时必须复用, 否则 offset 坐标错位)。</summary>
+    public ReviewNormDto? ReportNorm { get; private set; }
 
     /// <summary>ardone 到达后待拉取的报告文件名 (reports.get 的 name 参数)。</summary>
     public string? PendingReportName
@@ -505,12 +669,27 @@ public sealed class ReviewViewModel : ObservableObject
             return g;
         }
 
+        // 先按组收集, 再一次性入集 (v1.45.0): 一处一条后单组可达数千行,
+        // 逐条 Add 每条都发一次 CollectionChanged, 报告页会被通知洪流占满。
+        var pending = new Dictionary<ReportGroup, List<ReportIssueRow>>();
         foreach (var issue in report.Issues)
         {
-            GroupOf(issue.Kind, issue.Engine).Issues.Add(new ReportIssueRow(
+            var g = GroupOf(issue.Kind, issue.Engine);
+            if (!pending.TryGetValue(g, out var list))
+            {
+                list = new List<ReportIssueRow>();
+                pending[g] = list;
+            }
+
+            list.Add(new ReportIssueRow(
                 issue.Ch, EngineDisplay(issue.Engine), issue.Text,
                 issue.Fix ?? "", issue.Action ?? "manual", issue.Pair,
-                issue.Ctx, issue.File));
+                issue.Ctx, issue.File, issue.Decision, issue.Local));
+        }
+
+        foreach (var (g, rows) in pending)
+        {
+            g.Issues.AddRange(rows);
         }
 
         // 组排序: 按静态表的 display 顺序, 未知分组排最后。
@@ -529,6 +708,17 @@ public sealed class ReviewViewModel : ObservableObject
         ReportTitle = report.Title;
         ReportVersions = report.Versions ?? Array.Empty<string>();
         ReportPaths = report.Paths ?? Array.Empty<string>();
+        ReportNorm = report.Norm;
+        // versions 与 paths 同源同序 (core.review 按 group 顺序逐一下标写出)。
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var versions = report.Versions ?? Array.Empty<string>();
+        var paths = report.Paths ?? Array.Empty<string>();
+        for (var i = 0; i < versions.Count && i < paths.Count; i++)
+        {
+            map[versions[i]] = paths[i];
+        }
+
+        VersionPathMap = map;
         var engineText = string.Join(" · ",
             report.Counts.Select(kv => $"{EngineDisplay(kv.Key)} {kv.Value}"));
         ReportCountsText = $"《{report.Title}》 共 {report.Issues.Count} 个问题"
@@ -650,7 +840,11 @@ public sealed class ReportGroup
     /// <summary>分组 kind 线协议值 (repair.apply 按 kind 定位分类型动作)。</summary>
     public string KindWire { get; }
 
-    public ObservableCollection<ReportIssueRow> Issues { get; } = new();
+    /// <summary>
+    /// 组内问题行。批量入集 (v1.45.0): 一处一条后单组可达数千行, 逐条 Add
+    /// 会让报告页卡死; 组内 ListView 虚拟化 + 一次性入集两头兜底。
+    /// </summary>
+    public RangeObservableCollection<ReportIssueRow> Issues { get; } = new();
 }
 
 /// <summary>报告一行问题: 章节 + 引擎徽标 + 描述 + 分类型修复动作 (v1.43)。</summary>
@@ -660,7 +854,9 @@ public sealed class ReportIssueRow : ObservableObject
         string note = "", string action = "manual",
         IReadOnlyList<string>? pair = null,
         IReadOnlyList<string>? ctx = null,
-        IReadOnlyList<string>? file = null)
+        IReadOnlyList<string>? file = null,
+        ReviewDecisionDto? decision = null,
+        bool local = false)
     {
         Chapter = chapter;
         EngineDisplay = engineDisplay;
@@ -670,6 +866,8 @@ public sealed class ReportIssueRow : ObservableObject
         Pair = pair;
         Ctx = ctx;
         File = file;
+        Decision = decision;
+        IsLocal = local;
     }
 
     public string Chapter { get; }
@@ -691,6 +889,52 @@ public sealed class ReportIssueRow : ObservableObject
 
     /// <summary>v1.44.4 这条问题所属的版本文件名; repair.apply 按它分发到对应的文件。</summary>
     public IReadOnlyList<string>? File { get; }
+
+    /// <summary>
+    /// v1.45.0 决策表条目 (原样持有, 修复时原样回传 —— 不重组字段)。
+    /// offset/offset_end 只存在这里; 没有它后端逐条 warning 跳过。
+    /// </summary>
+    public ReviewDecisionDto? Decision { get; }
+
+    /// <summary>本地规则产出的决策 (量太大且无歧义, 不经 AI 裁决)。</summary>
+    public bool IsLocal { get; }
+
+    /// <summary>有决策表条目 = 修复时能带上 offset (否则勾选也没用)。</summary>
+    public bool HasDecision => Decision is not null;
+
+    /// <summary>AI 裁决结论 (note): "AI 选 B" / "未采纳 AI(...)" / "AI 自写" 等。</summary>
+    public string DecisionSummary => Decision?.Note is { Length: > 0 } n ? n : "";
+
+    /// <summary>
+    /// 裁决状态 (驱动药丸配色): accepted=AI 采纳 / rejected=未采纳 / local=本地规则 /
+    /// manual=只报不改 / none=无决策。
+    /// </summary>
+    public string DecisionState
+    {
+        get
+        {
+            if (Decision is null)
+            {
+                return "none";
+            }
+
+            var note = Decision.Note ?? "";
+            if (note.StartsWith("未采纳", StringComparison.Ordinal))
+            {
+                return "rejected";
+            }
+
+            return Decision.Source == "AI" ? "accepted" : "local";
+        }
+    }
+
+    /// <summary>可自动修复: 必须**有决策表**且动作可执行 (manual 项只报不动)。</summary>
+    public bool CanRepair => HasDecision && Action is "replace" or "refetch";
+
+    /// <summary>调试用: 决策落点 (章@offset..offset_end)。</summary>
+    public string OffsetText => Decision is { Offset: int o } d
+        ? $"{d.Ch}@{o}..{d.OffsetEnd?.ToString() ?? "?"}"
+        : "";
 
     private bool _selected;
     public bool Selected
@@ -714,7 +958,4 @@ public sealed class ReportIssueRow : ObservableObject
     }
 
     public bool IsDone => Result.Length > 0;
-
-    /// <summary>可自动修复 (replace/refetch 才给勾选; manual 项只报不动)。</summary>
-    public bool CanRepair => Action is "replace" or "refetch";
 }

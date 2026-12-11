@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.Json;
 using NovelDownloader.Services.Backend;
 
 namespace NovelDownloader.ViewModels;
@@ -79,6 +80,15 @@ public sealed class DownloadsViewModel : ObservableObject
     /// <summary>当前页签文案(状态栏/日志用)。</summary>
     public string ModeLabel => _showRepaired ? "修复版" : "已下载";
 
+    /// <summary>
+    /// downloads.notes ack 到达 (v1.45.0): 抛出给页面弹窗展示。
+    /// AI 裁决依据与被拒原因只在旁注里, 报告 issues 中没有。
+    /// </summary>
+    public event Action<string, JsonElement>? NotesReady;
+
+    /// <summary>记录待展示的旁注 (ack 路由入口)。</summary>
+    public void OnNotesAck(string path, JsonElement notes) => NotesReady?.Invoke(path, notes);
+
     /// <summary>是否有 downloads.* 命令在途 (刷新/删除期间锁按钮)。</summary>
     public bool IsBusy
     {
@@ -98,7 +108,7 @@ public sealed class DownloadsViewModel : ObservableObject
     public string Status
     {
         get => _status;
-        private set => SetProperty(ref _status, value);
+        set => SetProperty(ref _status, value);
     }
 
     /// <summary>发出 downloads.list 前调用。</summary>
@@ -234,11 +244,17 @@ public sealed class DownloadsViewModel : ObservableObject
     }
 }
 
-/// <summary>下载页列表一行: 书名 / 格式徽标 / 大小 / 下载时间 (SizeBytes/ModifiedAt 供排序, 其余供显示)。</summary>
-public sealed record DownloadBookRow(string Name, string File, string Path, string Ext, long SizeBytes, DateTimeOffset ModifiedAt, string SizeText, string ModifiedText)
+/// <summary>
+/// 下载页列表一行: 书名 / 格式徽标 / 大小 / 下载时间 (SizeBytes/ModifiedAt 供排序, 其余供显示)。
+///
+/// ★ HasNotes 参与 record 值相等 —— 而 ApplySort/RemoveRow 用 Files.IndexOf(row) 找行,
+///   靠的正是值相等。新增字段会改变相等语义: 同名同大小但一个有旁注的修复版
+///   不再被判为同一行 (这正是期望行为, 排序/删除仍按引用命中的那一行)。
+/// </summary>
+public sealed record DownloadBookRow(string Name, string File, string Path, string Ext, long SizeBytes, DateTimeOffset ModifiedAt, string SizeText, string ModifiedText, bool HasNotes = false)
 {
     public static DownloadBookRow From(DownloadItemDto dto) => new(
-        dto.Name, dto.File, dto.Path, dto.Ext, dto.Size, dto.Modified, FormatSize(dto.Size), dto.Modified.ToString("yyyy-MM-dd HH:mm"));
+        dto.Name, dto.File, dto.Path, dto.Ext, dto.Size, dto.Modified, FormatSize(dto.Size), dto.Modified.ToString("yyyy-MM-dd HH:mm"), dto.HasNotes);
 
     private static string FormatSize(long bytes)
     {

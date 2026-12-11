@@ -491,21 +491,59 @@ def load_typo_dict():
     return pairs, context
 
 
+def _local_decision(did, ch, ch_occ, text, off, end, skel_file,
+                    action="replace", new_text="", note=""):
+    """本地规则的决策表条目(与 cross_scan 的 decision 同形, repair 靠它定位)。
+
+    text 传的是**该章原始正文**, off/end 是原始正文坐标。
+    decision["text"] 放**替换后**的文本; 原文切片只存在 versions[is_skeleton]
+    —— repair 的切片守卫只认后者(decision["text"] 会被 AI 裁决覆盖)。
+    """
+    return {
+        "id": did,
+        "ch": ch,
+        "ch_occ": ch_occ,          # ★ 同名章的出现序号, 跨文件定位用
+        "scope": "处",
+        "action": action,
+        "source": "本地",
+        "text": new_text,
+        "confidence": None,
+        "note": note,
+        "context": {"before": text[max(0, off - _CTX):off],
+                    "after": text[end:end + _CTX]},
+        "offset": off,
+        "offset_end": end,
+        "norm_offset": None,
+        "versions": ([{"id": "A", "file": skel_file, "text": text[off:end],
+                       "is_skeleton": True}] if skel_file else []),
+        "excluded": [],
+    }
+
+
 def local_scan(title, chapters, on_progress=None, stop=None,
-               include_gap=True):
+               include_gap=True, skeleton_file=None):
     """本地规则扫描, 返回 issue 列表。issue: engine/kind/ch/text/fix。
 
     v1.43: include_gap=False 时跳过章号断档检测 —— 单版本的书没有对照,
     章号/页数差异不可判, 按"单版本不报不管"原则直接不产出 (多版本组由
     cross_scan 的交叉逻辑报缺口, 并给出补章来源)。
+
+    v1.45.0: 改为**一处一条** —— 每处错字/每段水印各出一条带 decision 的
+    issue(offset = 该章原始正文坐标), repair 直接按它切片。行数因此暴涨,
+    前端报告区必须虚拟化。skeleton_file 给出这批章所属的版本文件名,
+    decision.versions 据此标 is_skeleton(repair 靠它定位基准文本)。
     """
     issues = []
     total = max(1, len(chapters))
     typo_pairs, typo_ctx = load_typo_dict()
-    typo_count = {w: [] for w, _ in typo_pairs}
-    # 上下文规则先于无条件替换(决策 15): 一旦某章命中了上下文规则的位置,
-    # 该章就不再对同一"错写"做 pairs 全书替换 —— 避免把本该人工判断的词改错。
-    ctx_guarded = {w for w, _r in typo_pairs}
+    # 同名章的出现序号(按原始章名计) —— 与 cross_scan 的 ch_occ 同口径,
+    # repair 靠它在跨文件取章时区分同名章。
+    name_occ = {}
+    occ_of = []
+    for _n, _t in chapters:
+        k = name_occ.get(_n, 0)
+        occ_of.append(k)
+        name_occ[_n] = k + 1
 
     for i, (name, text) in enumerate(chapters):
         if on_progress:
@@ -522,14 +560,33 @@ def local_scan(title, chapters, on_progress=None, stop=None,
         elif n < _config.SHORT_CHAPTER:
             issues.append(_is("local", "short", name,
                               "正文仅 %d 字, 疑似请假条/短章, 建议核对" % n, None))
-        hits = set()
-        for pat in INLINE_JUNK + AD_PATTERNS:
+        # 水印/推广: 一处一条。INLINE_JUNK 是纯片段(网址、"本章未完"括注),
+        # 按 offset 删与旧的整章 pat.sub 语义等价; AD_PATTERNS 是**整行**语义,
+        # 删不删要靠 _is_ad_line 二次校验(历史毁数据事故的防线), 不能按 offset
+        # 盲删 —— 只报不给决策, 交人工确认。
+        seen_spans = set()
+        for pat in INLINE_JUNK:
             for m in pat.finditer(text):
-                hits.add(m.group(0)[:30])
-        if hits:
+                if m.end() <= m.start() or (m.start(), m.end()) in seen_spans:
+                    continue
+                seen_spans.add((m.start(), m.end()))
+                it = _is("local", "watermark", name,
+                         "行内水印/推广片段: %s" % m.group(0)[:30],
+                         "删除该片段")
+                it["decision"] = _local_decision(
+                    "l%d-w%d" % (i, len(seen_spans)), name, occ_of[i], text,
+                    m.start(), m.end(), skeleton_file,
+                    action="replace", new_text="", note="行内水印片段")
+                it["local"] = True  # ★ 本地决策: AI 裁决不介入(量太大, 且无歧义)
+                issues.append(it)
+        ad_hits = set()
+        for pat in AD_PATTERNS:
+            for m in pat.finditer(text):
+                ad_hits.add(m.group(0)[:30])
+        if ad_hits:
             issues.append(_is("local", "watermark", name,
-                              "检测到站点水印/推广: %s" % "、".join(list(hits)[:3]),
-                              "清除水印片段"))
+                              "检测到整行推广语: %s" % "、".join(list(ad_hits)[:3]),
+                              "整行清理需人工确认"))
         dq, cq = text.count("“"), text.count("”")
         if abs(dq - cq) > _config.QUOTE_DIFF:
             issues.append(_is("local", "quote", name,
@@ -539,22 +596,42 @@ def local_scan(title, chapters, on_progress=None, stop=None,
             issues.append(_is("local", "garbled", name,
                               "乱码字符 � ×%d, 疑似编码错误" % text.count("�"),
                               "换源重下该章"))
+        # 错别字: 一处一条。上下文规则优先(决策 15) —— 落在上下文规则命中区间内
+        # 的位置不自动替换("做为所欲为" 不能被 pairs 改成 "作为所欲为")。
+        guard_spans = []
+        for pat, _rep in typo_ctx:
+            for m in pat.finditer(text):
+                guard_spans.append((m.start(), m.end()))
         for wrong, right in typo_pairs:
-            if wrong in text:
-                typo_count[wrong].append(name)
+            single = len(wrong) == 1          # 单字对只报不改(整章全换风险)
+            pos = text.find(wrong)
+            hit = 0
+            while pos >= 0:
+                end = pos + len(wrong)
+                hit += 1
+                # 落在上下文规则区间内的位置不自动替换("做为所欲为" 不能被
+                # pairs 改成 "作为所欲为") —— 由下面的上下文规则循环单独报。
+                if any(pos < ge and end > gs for gs, ge in guard_spans):
+                    pos = text.find(wrong, end)
+                    continue
+                if single:
+                    issues.append(_is(
+                        "local", "typo", name,
+                        "「%s」(单字, 需人工确认)" % wrong,
+                        None, pair=(wrong, right)))
+                else:
+                    it = _is("local", "typo", name,
+                             "「%s」应为「%s」" % (wrong, right),
+                             "替换为「%s」" % right, pair=(wrong, right))
+                    it["decision"] = _local_decision(
+                        "l%d-t%d" % (i, hit), name, occ_of[i], text, pos, end,
+                        skeleton_file, action="replace", new_text=right,
+                        note="错字替换")
+                    it["local"] = True  # ★ 本地决策: AI 裁决不介入
+                    issues.append(it)
+                pos = text.find(wrong, end)
 
-    for wrong, right in typo_pairs:
-        chs = typo_count[wrong]
-        if chs:
-            # 单字对(如 他/她)只报不改: 一改就是整章全换, 必须人工定夺。
-            single = len(wrong) == 1
-            issues.append(_is(
-                "local", "typo", "%s 等 %d 章" % (chs[0], len(chs)),
-                "「%s」出现于 %d 章, 应为「%s」%s"
-                % (wrong, len(chs), right, "(单字, 需人工确认)" if single else ""),
-                None if single else "全书替换 %s → %s" % (wrong, right),
-                pair=(wrong, right)))
-    # 上下文规则: 命中即单独报一条(正确写法为 None 时只报不改)
+    # 上下文规则: 命中即单独报一条(只报不改, 交人工定夺)
     for pat, rep in typo_ctx:
         for name, text in chapters:
             for m in pat.finditer(text):
@@ -580,6 +657,8 @@ def local_scan(title, chapters, on_progress=None, stop=None,
                              for a, b in missing[:8])
             if len(missing) > 8:
                 segs += " 等 %d 处" % len(missing)
+            # 章号断档只报: 缺失章在本版本里不存在, 没有章头可定位, 补章要靠
+            # cross_scan 的跨版本缺口(它带精确章名与来源文件)。
             issues.append(_is("local", "gap", "全书",
                               "章号断档 %d 处: %s" % (len(missing), segs),
                               "从其他版本补齐"))
@@ -747,6 +826,32 @@ def _chapter_index_src(chapters):
     return out
 
 
+def _chapter_occ(chapters, name, key):
+    """该章在 chapters 里的"同名出现序号"(与 key 的出现序号同源, 但按**原始
+    章名**计), 以及绝对下标。找不到回 (None, None)。
+
+    repair 要跨文件取章: 决策表的 offset 相对逐章骨架文件, 而它要定位到全局
+    骨架的章节表里 —— 绝对下标在两套文件间互不相干, 只有"同名第几次出现"
+    才是可移植的键。
+    """
+    seen_key = {}
+    occ = 0
+    for i, (title, _t) in enumerate(chapters):
+        k = _title_key(title) or norm_text(title)
+        if not k:
+            continue
+        n = seen_key.get(k, 0)
+        seen_key[k] = n + 1
+        if (k, n) != key:
+            if title == name:
+                occ += 1
+            continue
+        if title != name:
+            return None, None
+        return occ, i
+    return None, None
+
+
 def _segment_for_span(clean_text, base_norm_seg, other_norm_seg, digits,
                       norm_enabled):
     """在一版清洗文本里取出"对应这一处差异"的原始片段。
@@ -912,6 +1017,11 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
             issue["decision"] = {
                 "id": "c%d-d%02d" % (i, n),
                 "ch": keyed[skel][key][0],
+                # ★ 同名章的出现序号: cross_scan 用 (标题键, 出现序号) 区分同名章,
+                # 但 ch 只留了章名字符串 —— repair 按名定位会恒落到第一个同名章
+                # 上。绝对下标在两套文件间不可移植, "同名第几次出现"才是。
+                "ch_occ": _chapter_occ(group[skel]["chapters"],
+                                       keyed[skel][key][0], key)[0],
                 "scope": "处",
                 "action": "keep",          # 默认保留骨架, 等裁决覆盖
                 "source": "本地",
@@ -1556,7 +1666,8 @@ def _ai_decide_issues(issues, cfg, on_progress=None, stop=None, gate=None):
     真正的产物是**原地更新** issues 里那些带 decision 的条目 —— 修复阶段
     读报告里的决策表即可。
     """
-    targets = [it for it in issues if isinstance(it.get("decision"), dict)]
+    targets = [it for it in issues
+               if isinstance(it.get("decision"), dict) and not it.get("local")]
     if not targets:
         return []
     decisions = [it["decision"] for it in targets]
@@ -1622,6 +1733,7 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
         if stop is not None and stop.is_set():
             break
         primary = max(group, key=lambda b: len(b["chapters"]))
+        primary_file = Path(primary["path"]).name
         all_issues = []
         ai_on = bool(cfg.get("url") and cfg.get("model"))
 
@@ -1631,9 +1743,12 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
         try:
             prog(1, 3, "章节分类")
             # 单版本书: 章号/页数差异不可判, 不报 gap (v1.43 定稿)。
+            # skeleton_file 告诉 repair: 本地决策的 offset 是相对哪个文件的正文
+            # (本地规则只扫 primary, 它的 offset 只能切 primary 的章)。
             all_issues.extend(local_scan(title, primary["chapters"],
                                          on_progress=prog, stop=stop,
-                                         include_gap=len(group) >= 2))
+                                         include_gap=len(group) >= 2,
+                                         skeleton_file=primary_file))
             if mode == "cross":
                 prog(2, 3, "章节对比")
                 if len(group) >= 2:
@@ -1656,7 +1771,6 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
         counts = {}
         # 本地规则与 AI 审校只扫主版本, 它们的问题都归主版本; 交叉校验的问题
         # 已自带 file (具体出错版本 / 缺章的版本)。
-        primary_file = Path(primary["path"]).name
         for it in all_issues:
             counts[it["engine"]] = counts.get(it["engine"], 0) + 1
             it.setdefault("file", [primary_file])

@@ -198,7 +198,8 @@ public sealed partial class ReviewPage : Page
         // v1.44.4: AI 审校开关要传给后端 —— 此前只传 mode, 「AI 审校定夺」
         // 勾了也不生效(后端 ai 恒为 False), 并且这个开关在 XAML 里没有任何
         // 绑定, 从界面根本无法启用。
-        await backend.ReviewStartAsync(paths, ViewModel.Mode, ViewModel.AiJudge);
+        await backend.ReviewStartAsync(paths, ViewModel.Mode, ViewModel.AiJudge,
+            ViewModel.NormEquiv, ViewModel.NormDigits);
         // 受理 ack (cmd="task") → 进程页入行; 这里直接跳过去看进度。
         ViewModel.Status = "校验进程已创建";
         (App.Window as MainWindow)?.NavigateToTag("processes");
@@ -282,46 +283,33 @@ public sealed partial class ReviewPage : Page
             return;
         }
 
-        var fixes = new List<Dictionary<string, object?>>();
-        foreach (var g in ViewModel.ReportGroups)
+        // v1.45.0: fixes 必须是**决策表条目**(带 offset/offset_end/versions)。
+        // 此前只发 kind/ch/action/pair/ctx, 后端拿不到 offset 就逐条 warning 跳过,
+        // 产出的"修复版"= 骨架原样复制 —— 修复功能实际上从未生效。
+        var fixes = ViewModel.BuildFixes();
+        var (refetch, unmapped) = ViewModel.BuildRefetch();
+        if (fixes.Count == 0 && refetch.Count == 0)
         {
-            foreach (var row in g.Issues.Where(r => r.Selected && !r.IsDone))
-            {
-                fixes.Add(new Dictionary<string, object?>
-                {
-                    ["kind"] = g.KindWire,
-                    ["ch"] = row.Chapter,
-                    ["action"] = row.Action,
-                    // v1.44.1: typo 必须带目标词, 后端缺 pair 会拒绝执行
-                    ["pair"] = row.Pair,
-                    // v1.44.4: 上下文 + 所属版本文件, 后端靠它们改对位置、分发到对的文件
-                    ["ctx"] = row.Ctx,
-                    ["file"] = row.File,
-                });
-            }
-        }
-
-        if (fixes.Count == 0)
-        {
-            ViewModel.Status = "请先勾选要修复的问题 (人工定夺项不自动修改)。";
+            ViewModel.Status = unmapped > 0
+                ? $"勾选的 {unmapped} 项补章找不到来源版本路径, 请重新校验一次。"
+                : "请先勾选要修复的问题 (人工定夺项不自动修改)。";
             return;
         }
 
-        // v1.44.2 修复: 此前把报告文件名(.json)当 path 传给后端, 后端
-        // read_book 对 .json 直接抛「不支持的文件类型」, 修复永远失败。
-        // 现在用报告里携带的版本绝对路径: 目标 = 第一版(主版本),
-        // 其余作 group_paths(补章来源)。
         var paths = ViewModel.ReportPaths;
         if (paths.Count == 0)
         {
             ViewModel.Status = "[失败] 该报告是旧格式(没有版本路径), 请重新校验一次。";
             return;
         }
-        // v1.45.0: 修复只产出新文件(downloads/repaired/), 原文件不动。
-        // 发 paths[] —— 后端按"每处决策表"组装修复版, 旁注写同名 .notes.json。
-        await backend.RepairApplyAsync(paths, fixes);
-        ViewModel.Status = $"已提交 {fixes.Count} 项修复({paths.Count} 个版本), "
-                           + "修复版将生成在 downloads/repaired/, 结果见日志页。";
+
+        // 归一化口径优先用报告里记录的那份 —— offset 是按它算出来的,
+        // 校验与修复口径不一致就是错位事故 (core.review 明文要求复用)。
+        await backend.RepairApplyAsync(paths, fixes, refetch,
+            ViewModel.RepairNormPayload());
+        ViewModel.Status = $"已提交 {fixes.Count} 项修复 + {refetch.Count} 项补章"
+                           + $"({paths.Count} 个版本), 修复版将生成在 downloads/repaired/, "
+                           + "结果见进程页与日志页。";
     }
 
     private void ApplyReportRowLayout()

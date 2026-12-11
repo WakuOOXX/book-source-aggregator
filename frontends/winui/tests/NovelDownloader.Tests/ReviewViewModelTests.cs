@@ -245,6 +245,200 @@ public class ReviewViewModelTests
         Assert.Equal("replace", row.Action);
     }
 
+    // ------------------------------------------------- v1.45.0 决策表贯通 --
+
+    private static ReviewDecisionDto Decision(
+        string id = "l0-t1", string ch = "第1章", int off = 5, int end = 7,
+        string action = "replace", string source = "本地", string text = "其他",
+        string note = "错字替换", int? occ = 0, string skelText = "其它",
+        string skelFile = "书_源A.txt")
+        => new(
+            Id: id, Ch: ch, Scope: "处", Action: action, Source: source,
+            Text: text, Offset: off, OffsetEnd: end, ChOcc: occ,
+            Context: new ReviewDecisionContextDto("他做了", "安排。"),
+            Versions: new[]
+            {
+                new ReviewDecisionVersionDto("A", skelFile, skelText, IsSkeleton: true),
+            },
+            Note: note);
+
+    private static ReportDto ReportWith(params ReviewIssueDto[] issues)
+        => new("书", "cross", "t",
+            new[] { "书_源A.txt", "书_源B.txt" },
+            new Dictionary<string, int> { ["local"] = issues.Length },
+            issues,
+            new[] { @"D:\d\书_源A.txt", @"D:\d\书_源B.txt" });
+
+    [Fact]
+    public void ApplyReport_CarriesDecisionToTheRow()
+    {
+        // 生死线: offset/offset_end 只存在 decision 里, 前端不解析则后端逐条跳过,
+        // 产出的"修复版"= 骨架原样复制。
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "local", "typo", "第1章", "「其它」应为「其他」", null, null, "replace",
+            null, null, new[] { "书_源A.txt" }, Decision())));
+
+        var row = Assert.Single(vm.ReportGroups[0].Issues);
+        Assert.True(row.HasDecision);
+        Assert.Equal(5, row.Decision!.Offset);
+        Assert.Equal(7, row.Decision.OffsetEnd);
+        Assert.Equal(0, row.Decision.ChOcc);
+        Assert.True(row.CanRepair);
+    }
+
+    [Fact]
+    public void IssueWithoutDecision_CannotBeRepaired()
+    {
+        // manual 项只报不动: 没有决策表 → 勾选也没用 (后端会逐条 warning 跳过)。
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "local", "quote", "第1章", "引号不配对", null, null, "manual")));
+
+        var row = Assert.Single(vm.ReportGroups[0].Issues);
+        Assert.False(row.HasDecision);
+        Assert.False(row.CanRepair);
+    }
+
+    [Fact]
+    public void BuildFixes_SendsDecisionFieldsVerbatim()
+    {
+        // fixes 必须是决策表条目原样回传 —— 不能重组字段 (旧实现只发 kind/ch/action/
+        // pair/ctx, 缺 offset 后端一条都应用不了)。
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "local", "typo", "第1章", "「其它」应为「其他」", null, null, "replace",
+            null, null, new[] { "书_源A.txt" }, Decision())));
+        vm.ReportGroups[0].Issues[0].Selected = true;
+
+        var fix = Assert.Single(vm.BuildFixes());
+        Assert.Equal("l0-t1", fix["id"]);
+        Assert.Equal("第1章", fix["ch"]);
+        Assert.Equal(0, fix["ch_occ"]);
+        Assert.Equal(5, fix["offset"]);
+        Assert.Equal(7, fix["offset_end"]);
+        Assert.Equal("其他", fix["text"]);
+        Assert.NotNull(fix["versions"]);
+
+        // versions 里必须带 is_skeleton 的原文切片 —— 后端切片守卫只认它。
+        var versions = Assert.IsAssignableFrom<IEnumerable<Dictionary<string, object?>>>(fix["versions"]);
+        var skel = Assert.Single(versions);
+        Assert.Equal("其它", skel["text"]);
+        Assert.Equal(true, skel["is_skeleton"]);
+    }
+
+    [Fact]
+    public void BuildFixes_SkipsRowsWithoutDecision()
+    {
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "local", "quote", "第1章", "引号不配对", null, null, "manual")));
+        vm.ReportGroups[0].Issues[0].Selected = true;
+
+        Assert.Empty(vm.BuildFixes());
+    }
+
+    [Fact]
+    public void BuildRefetch_UsesAbsolutePathFromVersionMap()
+    {
+        // from_file 必须是 paths 里的绝对路径 (后端用绝对路径当键, 传文件名直接跳过)。
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "cross", "gap", "第3章", "缺章", null, null, "refetch",
+            null, null, new[] { "书_源B.txt" }, Decision(action: "refetch"))));
+        vm.ReportGroups[0].Issues[0].Selected = true;
+
+        var (refetch, unmapped) = vm.BuildRefetch();
+        var rf = Assert.Single(refetch);
+        Assert.Equal(0, unmapped);
+        Assert.Equal("第3章", rf["ch"]);
+        Assert.Equal(@"D:\d\书_源B.txt", rf["from_file"]);
+    }
+
+    [Fact]
+    public void BuildRefetch_CountsUnmappedRows()
+    {
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "cross", "gap", "第3章", "缺章", null, null, "refetch",
+            null, null, new[] { "不存在的版本.txt" }, Decision(action: "refetch"))));
+        vm.ReportGroups[0].Issues[0].Selected = true;
+
+        var (refetch, unmapped) = vm.BuildRefetch();
+        Assert.Empty(refetch);
+        Assert.Equal(1, unmapped);
+    }
+
+    [Fact]
+    public void DecisionState_DistinguishesAcceptedRejectedLocal()
+    {
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(
+            new ReviewIssueDto("cross", "typo", "第1章", "a", null, null, "replace",
+                null, null, null, Decision(source: "AI", note: "AI 选 B")),
+            new ReviewIssueDto("cross", "typo", "第1章", "b", null, null, "replace",
+                null, null, null, Decision(source: "AI", note: "未采纳 AI(长度超过原文 3 倍)")),
+            new ReviewIssueDto("local", "typo", "第1章", "c", null, null, "replace",
+                null, null, null, Decision())));
+
+        var states = vm.ReportGroups[0].Issues.Select(r => r.DecisionState).ToArray();
+        Assert.Equal(new[] { "accepted", "rejected", "local" }, states);
+    }
+
+    [Fact]
+    public void Norm_TogglesPersistToSettings()
+    {
+        var dir = TempDir();
+        try
+        {
+            var store = new SettingsStore(dir);
+            var vm = new ReviewViewModel(store);
+
+            Assert.True(vm.NormEquiv);      // 默认开
+            Assert.False(vm.NormDigits);    // 默认关
+            Assert.True(vm.IsNormDigitsEnabled);
+
+            vm.NormEquiv = false;
+            vm.NormDigits = true;
+
+            Assert.False(vm.IsNormDigitsEnabled);
+            var reread = new SettingsStore(dir);
+            Assert.False(reread.GetOption(SettingsStore.OptNormEquiv, true));
+            Assert.True(reread.GetOption(SettingsStore.OptNormDigits, false));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void RepairNormPayload_PrefersReportNorm()
+    {
+        // offset 是按报告记录的口径算出来的 —— 修复时必须复用它, 否则坐标错位。
+        var vm = new ReviewViewModel();
+        vm.NormEquiv = false;
+        var report = ReportWith();
+        vm.ApplyReport(report with { Norm = new ReviewNormDto(true, true) });
+
+        var norm = vm.RepairNormPayload();
+        Assert.Equal(true, norm["enabled"]);
+        Assert.Equal(true, norm["digits"]);
+    }
+
+    [Fact]
+    public void RepairNormPayload_FallsBackToSettingsWithoutReportNorm()
+    {
+        var vm = new ReviewViewModel();
+        vm.NormEquiv = true;
+        vm.NormDigits = true;
+        vm.ApplyReport(ReportWith());
+
+        var norm = vm.RepairNormPayload();
+        Assert.Equal(true, norm["enabled"]);
+        Assert.Equal(true, norm["digits"]);
+    }
+
     [Fact]
     public void AiJudge_IsOnlyEnabledInCrossMode()
     {

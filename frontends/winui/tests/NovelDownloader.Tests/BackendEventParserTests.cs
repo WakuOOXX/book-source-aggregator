@@ -430,7 +430,22 @@ public class BackendEventParserTests
         var task = BackendEventParser.ParseTaskAck(env!);
 
         Assert.NotNull(task);
-        Assert.Equal((3, "download", "诡秘之主 等 2 本"), task!.Value);
+        Assert.Equal((3, "download", "诡秘之主 等 2 本", (int?)null), task!.Value);
+    }
+
+    [Fact]
+    public void ParseTaskAck_ReadsBatchId()
+    {
+        // v1.45.0: 一次 download 拆出的 N 个任务共用 batch_id (前端据此归组/整批停)。
+        const string line = """{"type":"ack","cmd":"task","id":7,"kind":"download","title":"《甲》· 源A","batch_id":2}""";
+
+        var env = BackendEventParser.ParseEnvelope(line, out var error);
+        Assert.Null(error);
+        var task = BackendEventParser.ParseTaskAck(env!);
+
+        Assert.NotNull(task);
+        Assert.Equal(7, task!.Value.Id);
+        Assert.Equal(2, task.Value.BatchId);
     }
 
     [Fact]
