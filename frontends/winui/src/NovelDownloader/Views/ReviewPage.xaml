@@ -268,7 +268,12 @@
                                Foreground="{ThemeResource TextSecondaryBrush}" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
                                 VerticalAlignment="Center">
-                        <Button Content="修复" Click="ApplyRepair_Click"
+                        <!-- v1.45.0: 提交后置灰 + 行内 ProgressRing —— 此前提交后
+                             只改状态行文字, 按钮毫无反馈, 大报告提交时像没点上。 -->
+                        <ProgressRing x:Name="RepairRing" Width="16" Height="16"
+                                      IsActive="False" Visibility="Collapsed"
+                                      VerticalAlignment="Center" />
+                        <Button x:Name="RepairButton" Content="修复" Click="ApplyRepair_Click"
                                 ToolTipService.ToolTip="按决策表生成修复版新文件(原文件不动), 旁注写入同名 .notes.json" />
                     </StackPanel>
                 </Grid>

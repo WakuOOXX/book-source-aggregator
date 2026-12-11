@@ -77,22 +77,16 @@
                     <Button Grid.Column="0" Style="{StaticResource SortHeaderButtonStyle}"
                             AutomationProperties.Name="按书名排序" Click="SortName_Click">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <TextBlock Text="书名" FontWeight="SemiBold"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                            <TextBlock Text="书名" Style="{StaticResource TableHeaderTextStyle}" />
                             <FontIcon Glyph="{Binding NameSortGlyph}" FontSize="10"
                                       Foreground="{ThemeResource AccentBrush}" />
                         </StackPanel>
                     </Button>
-                    <TextBlock Grid.Column="1" Text="格式" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="1" Text="格式" Style="{StaticResource TableHeaderTextStyle}" />
                     <Button Grid.Column="2" Style="{StaticResource SortHeaderButtonStyle}"
                             AutomationProperties.Name="按大小排序" Click="SortSize_Click">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <TextBlock Text="大小" FontWeight="SemiBold"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                            <TextBlock Text="大小" Style="{StaticResource TableHeaderTextStyle}" />
                             <FontIcon Glyph="{Binding SizeSortGlyph}" FontSize="10"
                                       Foreground="{ThemeResource AccentBrush}" />
                         </StackPanel>
@@ -100,9 +94,7 @@
                     <Button Grid.Column="3" Style="{StaticResource SortHeaderButtonStyle}"
                             AutomationProperties.Name="按下载时间排序" Click="SortTime_Click">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <TextBlock Text="下载时间" FontWeight="SemiBold"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                            <TextBlock Text="下载时间" Style="{StaticResource TableHeaderTextStyle}" />
                             <FontIcon Glyph="{Binding TimeSortGlyph}" FontSize="10"
                                       Foreground="{ThemeResource AccentBrush}" />
                         </StackPanel>
