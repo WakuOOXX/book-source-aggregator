@@ -18,12 +18,13 @@
         </Grid.ColumnDefinitions>
 
         <!-- ============ 左列: 常驻导航窗格 (通高, 平铺占真实布局宽度) ============
-             背景 ChromeBackgroundBrush 与「运行日志」Expander 头部视觉同色 (任务管理器式, 只靠右侧 1px 分界线)。 -->
+             v1.45.0: 底色由不透明 ChromeBackgroundBrush 换成 PaneAcrylicBrush ——
+             原来不透明底把窗口的 Mica 材质挡掉了, 换成亚克力后 Mica 才能透出来。 -->
         <Border x:Name="NavPane"
                 Grid.Column="0"
                 Width="48"
                 HorizontalAlignment="Stretch"
-                Background="{ThemeResource ChromeBackgroundBrush}"
+                Background="{ThemeResource PaneAcrylicBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="0,0,1,0">
             <Grid>
@@ -171,10 +172,10 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 品牌标题栏: 汉堡已移入窗格顶栏, 这里只剩品牌 + 拖拽区; 背景与窗格/日志栏同色 -->
+            <!-- 品牌标题栏: 汉堡已移入窗格顶栏, 这里只剩品牌 + 拖拽区; 亚克力与窗格同材质 -->
             <Grid Grid.Row="0"
                   Height="{ThemeResource TitleBarHeight}"
-                  Background="{ThemeResource ChromeBackgroundBrush}">
+                  Background="{ThemeResource PaneAcrylicBrush}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />

@@ -82,16 +82,25 @@ public sealed partial class LogSettingsPage : Page
         {
             NormEquivToggle.IsOn = st.GetOption(SettingsStore.OptNormEquiv, true);
             NormDigitsToggle.IsOn = st.GetOption(SettingsStore.OptNormDigits, false);
+            ZebraToggle.IsOn = st.GetOption(SettingsStore.OptZebra, true);
         }
     }
 
     // --------------------------------------------------------- 文本归一化 --
 
     private void NormEquiv_Toggled(object sender, RoutedEventArgs e)
-        => App.Settings?.SetOption(SettingsStore.OptNormEquiv, NormEquivToggle.IsOn);
+    {
+        App.Settings?.SetOption(SettingsStore.OptNormEquiv, NormEquivToggle.IsOn);
+        // 子开关随总开关联动: 总关时数字等价无意义。
+        NormDigitsToggle.IsEnabled = NormEquivToggle.IsOn;
+    }
 
     private void NormDigits_Toggled(object sender, RoutedEventArgs e)
         => App.Settings?.SetOption(SettingsStore.OptNormDigits, NormDigitsToggle.IsOn);
+
+    /// <summary>v1.45.0 列表隔行变色开关 (各列表的 ContainerContentChanging 实时读取)。</summary>
+    private void Zebra_Toggled(object sender, RoutedEventArgs e)
+        => App.Settings?.SetOption(SettingsStore.OptZebra, ZebraToggle.IsOn);
 
     // ------------------------------------------------------------- 主题 --
 

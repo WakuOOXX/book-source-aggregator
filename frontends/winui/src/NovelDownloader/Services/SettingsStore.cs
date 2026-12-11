@@ -128,10 +128,11 @@ public sealed class SettingsStore
     public const string OptBridgeEnabled = "bridge_enabled";    // AI 联动桥开关记忆(v1.44, 启动自动恢复)
     public const string OptNormEquiv = "norm_equiv";      // 文本归一化等价层(v1.45.0, 默认开)
     public const string OptNormDigits = "norm_digits";    // 数字写法等价(默认关)
+    public const string OptZebra = "zebra";               // 列表隔行变色(v1.45.0, 默认开)
 
     private static readonly string[] KnownBoolKeys =
         { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify, OptBridgeEnabled,
-          OptNormEquiv, OptNormDigits };
+          OptNormEquiv, OptNormDigits, OptZebra };
     private static readonly string[] KnownStringKeys =
         { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel };
     private static readonly string[] KnownIntKeys =

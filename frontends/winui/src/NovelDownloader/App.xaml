@@ -17,6 +17,36 @@
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
             <converters:BlockedToForegroundConverter x:Key="BlockedToForegroundConverter" />
             <converters:TaskStatusToBrushConverter x:Key="TaskStatusToBrushConverter" />
+            <!-- v1.45.0 药丸: 状态/裁决 → 底色 + 前景 (parameter="bg" 取底色) -->
+            <converters:TaskStatusToPillBrushConverter x:Key="TaskStatusToPillBrushConverter" />
+            <converters:DecisionStateToPillBrushConverter x:Key="DecisionStateToPillBrushConverter" />
+            <converters:DecisionStateToTextConverter x:Key="DecisionStateToTextConverter" />
+
+            <!-- 状态药丸 (v1.45.0): 全圆角 + 浅底深字, 取代原来的 1px 描边纯文字徽标。 -->
+            <Style x:Key="PillStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="{ThemeResource PillCornerRadius}" />
+                <Setter Property="Padding" Value="10,3" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+            </Style>
+
+            <!-- 表头文字 (v1.45.0): 统一加粗 + 辅助色, 与数据行拉开层次。 -->
+            <Style x:Key="TableHeaderTextStyle" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontSize" Value="{ThemeResource FontSizeCaption}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextTertiaryBrush}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <!-- 卡片容器 (v1.45.0): 圆角 8 + 去直角描边, 层级靠 ThemeShadow
+                 (代码后置 Services.CardElevation.Attach, WinUI 3 无 XAML Shadow 属性)。 -->
+            <Style x:Key="CardStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{ThemeResource CardCornerRadius}" />
+            </Style>
 
             <!-- 破坏性操作按钮: 只改文字色, 保留系统按钮外观 (删掉数据/删除选中一类)。
                  DangerBrush 来自 Themes/Colors.xaml 的 ThemeResource, 深浅主题自动适配。 -->

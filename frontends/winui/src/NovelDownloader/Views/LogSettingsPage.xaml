@@ -80,6 +80,11 @@
                             <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
                                 <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
                             </StackPanel>
+                            <!-- v1.45.0: 列表质感开关 (隔行变色默认开; 命中列表不受影响) -->
+                            <ToggleSwitch x:Name="ZebraToggle"
+                                          Header="列表隔行变色"
+                                          OnContent="开" OffContent="关"
+                                          Toggled="Zebra_Toggled" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

@@ -57,11 +57,7 @@
 
         <!-- 文件列表 -->
         <!-- ListCard: 入场淡入+上滑的动画对象 (代码后置, 一次性动画, 行数再多也只有一次) -->
-        <Border x:Name="ListCard" Grid.Row="2"
-                Background="{ThemeResource CardBrush}"
-                BorderBrush="{ThemeResource BorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{ThemeResource CardCornerRadius}">
+        <Border x:Name="ListCard" Grid.Row="2" Style="{StaticResource CardStyle}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -139,6 +135,8 @@
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="打开" Click="RowOpen_Click" />
                                         <MenuFlyoutItem Text="打开所在文件夹" Click="RowReveal_Click" />
+                                        <MenuFlyoutItem Text="查看修复旁注" Click="RowNotes_Click"
+                                                        Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibilityConverter}}" />
                                         <MenuFlyoutSeparator />
                                         <MenuFlyoutItem Text="删除"
                                                         Foreground="{ThemeResource DangerBrush}"
@@ -166,9 +164,22 @@
                                 <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center"
                                            FontSize="{ThemeResource FontSizeBody}"
                                            Foreground="{ThemeResource TextSecondaryBrush}" />
-                                <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" VerticalAlignment="Center"
-                                           FontSize="{ThemeResource FontSizeBody}"
-                                           Foreground="{ThemeResource TextSecondaryBrush}" />
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ModifiedText}" VerticalAlignment="Center"
+                                               FontSize="{ThemeResource FontSizeBody}"
+                                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                                    <!-- v1.45.0: 有旁注的修复版给一枚图标钮 (AI 裁决依据只在旁注里) -->
+                                    <Button Click="RowNotes_Click"
+                                            MinWidth="0" MinHeight="0" Padding="4"
+                                            Background="Transparent" BorderThickness="0"
+                                            AutomationProperties.Name="查看修复旁注"
+                                            ToolTipService.ToolTip="查看修复旁注（AI 裁决依据）"
+                                            Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <FontIcon Glyph="&#xE946;" FontSize="14"
+                                                  Foreground="{ThemeResource AccentBrush}" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>

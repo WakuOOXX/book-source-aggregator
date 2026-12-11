@@ -63,6 +63,64 @@ public class DesignTokenGuardTests
         Assert.Equal(Signature(themes["Light"]), Signature(themes["Default"]));
     }
 
+    // ------------------------------------------------- v1.45.0 视觉守卫 --
+
+    [Theory]
+    [InlineData("Run")]
+    [InlineData("Done")]
+    [InlineData("Fail")]
+    [InlineData("Pause")]
+    [InlineData("Idle")]
+    public void ColorsXaml_PillTokens_ExistInAllThreeDictionaries(string state)
+    {
+        // 药丸靠"底色 + 前景"成对区分状态; 缺任何一套主题都会让某个主题下
+        // 药丸回落成灰块 (转换器有兜底, 但视觉语义就丢了)。
+        var themes = ThemeDictionaries();
+        foreach (var theme in new[] { "Light", "Dark", "Default" })
+        {
+            var map = EntryMap(themes[theme]);
+            Assert.True(map.ContainsKey($"Color:Pill{state}BgColor"), $"{theme} 缺 Pill{state}BgColor");
+            Assert.True(map.ContainsKey($"Color:Pill{state}FgColor"), $"{theme} 缺 Pill{state}FgColor");
+        }
+    }
+
+    [Fact]
+    public void ColorsXaml_DialogAcrylic_ExistsInAllThreeDictionaries()
+    {
+        var themes = ThemeDictionaries();
+        foreach (var theme in new[] { "Light", "Dark", "Default" })
+        {
+            Assert.True(EntryMap(themes[theme]).ContainsKey("AcrylicBrush:DialogAcrylicBrush"),
+                $"{theme} 缺 DialogAcrylicBrush");
+        }
+    }
+
+    [Fact]
+    public void MainWindowXaml_NavPaneAndTitleBarUseAcrylicNotOpaque()
+    {
+        // v1.45.0: 导航窗格/标题栏原用不透明 ChromeBackgroundBrush, 把窗口的
+        // Mica 材质挡掉了。这条守卫防有人为了"性能"把它改回纯色。
+        var xaml = File.ReadAllText(LocateXaml("MainWindow.xaml"));
+
+        Assert.Contains("PaneAcrylicBrush", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Background=\"{ThemeResource ChromeBackgroundBrush}\"",
+            xaml, StringComparison.Ordinal);
+    }
+
+    private static string LocateXaml(string fileName)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "NovelDownloader", fileName);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException($"未能从 {AppContext.BaseDirectory} 向上找到 src/NovelDownloader/{fileName}");
+    }
+
     private static Dictionary<string, XElement> ThemeDictionaries()
     {
         var block = ColorsDoc.Value.Root!.Element(P + "ResourceDictionary.ThemeDictionaries")

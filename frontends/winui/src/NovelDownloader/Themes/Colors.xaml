@@ -61,8 +61,21 @@
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
             <Color x:Key="ScrollThumbHoverColor">#7b828d</Color>
             <Color x:Key="SelectionTextColor">#cfe3f5</Color>
+            <!-- 状态药丸底色 (v1.45.0): 浅底 + 深字, 不用纯色块压过内容 -->
+            <Color x:Key="PillRunBgColor">#e6f1fa</Color>
+            <Color x:Key="PillRunFgColor">#0b4d8c</Color>
+            <Color x:Key="PillDoneBgColor">#e6f4ea</Color>
+            <Color x:Key="PillDoneFgColor">#0f7b3d</Color>
+            <Color x:Key="PillFailBgColor">#fdf3f2</Color>
+            <Color x:Key="PillFailFgColor">#c42b1c</Color>
+            <Color x:Key="PillPauseBgColor">#fdf4e6</Color>
+            <Color x:Key="PillPauseFgColor">#9d5d00</Color>
+            <Color x:Key="PillIdleBgColor">#f1f3f6</Color>
+            <Color x:Key="PillIdleFgColor">#616161</Color>
             <!-- 导航面板毛玻璃 (Win11 采桌面背景, 不支持时落 FallbackColor) -->
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#f9fbfd" TintOpacity="0.75" FallbackColor="#f9fbfd" />
+            <!-- 弹窗亚克力 (v1.45.0): 略高不透明度保证正文可读 -->
+            <AcrylicBrush x:Key="DialogAcrylicBrush" TintColor="#ffffff" TintOpacity="0.85" FallbackColor="#ffffff" />
         </ResourceDictionary>
 
         <!-- ============================ Dark ============================= -->
@@ -101,8 +114,21 @@
             <Color x:Key="ScrollThumbColor">#5a5a5a</Color>
             <Color x:Key="ScrollThumbHoverColor">#7a7a7a</Color>
             <Color x:Key="SelectionTextColor">#2b5270</Color>
+            <!-- 状态药丸底色 (v1.45.0): 深底 + 亮字 -->
+            <Color x:Key="PillRunBgColor">#1a3a52</Color>
+            <Color x:Key="PillRunFgColor">#a8d4f5</Color>
+            <Color x:Key="PillDoneBgColor">#1d3a26</Color>
+            <Color x:Key="PillDoneFgColor">#6ccb5f</Color>
+            <Color x:Key="PillFailBgColor">#3a2224</Color>
+            <Color x:Key="PillFailFgColor">#f1707b</Color>
+            <Color x:Key="PillPauseBgColor">#3a2f1a</Color>
+            <Color x:Key="PillPauseFgColor">#e0a94a</Color>
+            <Color x:Key="PillIdleBgColor">#2f3134</Color>
+            <Color x:Key="PillIdleFgColor">#c5c5c5</Color>
             <!-- 导航面板毛玻璃 (Win11 采桌面背景, 不支持时落 FallbackColor) -->
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#323232" TintOpacity="0.8" FallbackColor="#323232" />
+            <!-- 弹窗亚克力 (v1.45.0) -->
+            <AcrylicBrush x:Key="DialogAcrylicBrush" TintColor="#2b2b2b" TintOpacity="0.88" FallbackColor="#2b2b2b" />
         </ResourceDictionary>
 
         <!-- Default 指向 Light (⚠ 改 Light 必须同步这里, DesignTokenGuardTests 会校验两侧逐键一致) -->
@@ -141,8 +167,21 @@
             <Color x:Key="ScrollThumbColor">#a9b0ba</Color>
             <Color x:Key="ScrollThumbHoverColor">#7b828d</Color>
             <Color x:Key="SelectionTextColor">#cfe3f5</Color>
+            <!-- 状态药丸底色 (v1.45.0): 浅底 + 深字, 不用纯色块压过内容 -->
+            <Color x:Key="PillRunBgColor">#e6f1fa</Color>
+            <Color x:Key="PillRunFgColor">#0b4d8c</Color>
+            <Color x:Key="PillDoneBgColor">#e6f4ea</Color>
+            <Color x:Key="PillDoneFgColor">#0f7b3d</Color>
+            <Color x:Key="PillFailBgColor">#fdf3f2</Color>
+            <Color x:Key="PillFailFgColor">#c42b1c</Color>
+            <Color x:Key="PillPauseBgColor">#fdf4e6</Color>
+            <Color x:Key="PillPauseFgColor">#9d5d00</Color>
+            <Color x:Key="PillIdleBgColor">#f1f3f6</Color>
+            <Color x:Key="PillIdleFgColor">#616161</Color>
             <!-- 导航面板毛玻璃 (Win11 采桌面背景, 不支持时落 FallbackColor) -->
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#f9fbfd" TintOpacity="0.75" FallbackColor="#f9fbfd" />
+            <!-- 弹窗亚克力 (v1.45.0): 略高不透明度保证正文可读 -->
+            <AcrylicBrush x:Key="DialogAcrylicBrush" TintColor="#ffffff" TintOpacity="0.85" FallbackColor="#ffffff" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -180,6 +219,18 @@
 
     <SolidColorBrush x:Key="AltRowBrush" Color="{ThemeResource AltRowColor}" />
     <SolidColorBrush x:Key="SelectedRowBrush" Color="{ThemeResource SelectedRowColor}" />
+
+    <!-- 状态药丸画刷 (v1.45.0): 底色 + 前景成对, 由 TaskStatusToPill*Converter 选用 -->
+    <SolidColorBrush x:Key="PillRunBgBrush" Color="{ThemeResource PillRunBgColor}" />
+    <SolidColorBrush x:Key="PillRunFgBrush" Color="{ThemeResource PillRunFgColor}" />
+    <SolidColorBrush x:Key="PillDoneBgBrush" Color="{ThemeResource PillDoneBgColor}" />
+    <SolidColorBrush x:Key="PillDoneFgBrush" Color="{ThemeResource PillDoneFgColor}" />
+    <SolidColorBrush x:Key="PillFailBgBrush" Color="{ThemeResource PillFailBgColor}" />
+    <SolidColorBrush x:Key="PillFailFgBrush" Color="{ThemeResource PillFailFgColor}" />
+    <SolidColorBrush x:Key="PillPauseBgBrush" Color="{ThemeResource PillPauseBgColor}" />
+    <SolidColorBrush x:Key="PillPauseFgBrush" Color="{ThemeResource PillPauseFgColor}" />
+    <SolidColorBrush x:Key="PillIdleBgBrush" Color="{ThemeResource PillIdleBgColor}" />
+    <SolidColorBrush x:Key="PillIdleFgBrush" Color="{ThemeResource PillIdleFgColor}" />
     <SolidColorBrush x:Key="RubberBandBrush" Color="{ThemeResource RubberBandColor}" />
     <SolidColorBrush x:Key="RubberBandFillBrush" Color="{ThemeResource RubberBandFillColor}" />
     <SolidColorBrush x:Key="SelectionTextBrush" Color="{ThemeResource SelectionTextColor}" />
@@ -213,6 +264,10 @@
     <!-- 卡片/弹层 8px, 按钮/输入框 4px —— 用系统默认令牌, 不另造轮子 -->
     <CornerRadius x:Key="CardCornerRadius">8</CornerRadius>
     <CornerRadius x:Key="ControlCornerRadiusSmall">4</CornerRadius>
+    <!-- 状态药丸全圆角 (v1.45.0) -->
+    <CornerRadius x:Key="PillCornerRadius">10</CornerRadius>
+    <!-- 卡片阴影高度 (v1.45.0, ThemeShadow 的 Translation Z) -->
+    <x:Double x:Key="CardElevation">8</x:Double>
 
     <!-- 常用尺寸 -->
     <x:Double x:Key="SearchBoxHeight">32</x:Double>
