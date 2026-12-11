@@ -57,14 +57,16 @@
                 <Button Content="导出" Click="Export_Click" />
                 <Button Content="清空" Click="Clear_Click" />
             </StackPanel>
+            <!-- 容量提示: AI 裁决洪峰下旧日志会被冲掉, 提前告知用户 -->
+            <TextBlock Text="仅保留最近 5000 条"
+                       VerticalAlignment="Center"
+                       Margin="12,0,0,0"
+                       FontSize="{ThemeResource FontSizeCaption}"
+                       Foreground="{ThemeResource TextTertiaryBrush}" />
         </StackPanel>
 
         <!-- 日志列表 -->
-        <Border Grid.Row="2"
-                Background="{ThemeResource BackgroundDeepBrush}"
-                BorderBrush="{ThemeResource BorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{ThemeResource CardCornerRadius}">
+        <Border x:Name="LogCard" Grid.Row="2" Style="{StaticResource CardStyle}">
             <ListView x:Name="LogList"
                       Padding="8,4"
                       SelectionMode="None"

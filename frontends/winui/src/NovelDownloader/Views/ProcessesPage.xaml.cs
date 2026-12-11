@@ -4,6 +4,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
 
@@ -43,6 +44,11 @@ public sealed partial class ProcessesPage : Page
         // v1.43: 行内编辑提交 → site.set; 站点表变更 → 整表重拉。
         ViewModel.SiteEdited += OnSiteEdited;
         ViewModel.SiteChanged += OnSiteChanged;
+
+        // v1.45.0: 卡片阴影 (只给卡片, 不给行) + 隔行变色。
+        CardElevation.Attach(SitesCard);
+        CardElevation.Attach(TasksCard);
+        ZebraRowStyle.Attach(TasksView);
     }
 
     private BackendClient? Backend => App.Backend;
@@ -234,6 +240,36 @@ public sealed partial class ProcessesPage : Page
 
     private TaskRow? RowOf(object sender)
         => (sender as FrameworkElement)?.DataContext as TaskRow;
+
+    /// <summary>组头按钮所在分组 (停止整批用)。</summary>
+    private TaskGroup? GroupOf(object sender)
+        => (sender as FrameworkElement)?.DataContext as TaskGroup;
+
+    /// <summary>v1.45.0 停止整批: 发 task.stop{batch_id} (后端停掉该批全部子任务)。</summary>
+    private async void StopBatch_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("停止整批", () => StopBatch_ClickAsync(sender, e));
+
+    private async Task StopBatch_ClickAsync(object sender, RoutedEventArgs e)
+    {
+        if (GroupOf(sender) is not { BatchId: { } batchId } group
+            || Backend is not { } backend || !backend.IsRunning)
+        {
+            return;
+        }
+
+        if (!await Services.ConfirmDialog.ShowAsync(
+                $"停止这一批的 {group.Children.Count} 个任务?",
+                "整批下载会被取消, 已下载完的书不受影响。",
+                "停止整批",
+                XamlRoot))
+        {
+            return;
+        }
+
+        await backend.TaskStopBatchAsync(batchId);
+        // ack (batch_id/count) → VM.ApplyStopBatchAck; 子任务各自收尾为 cancel。
+        await backend.TasksListAsync();
+    }
 
     private async void Pause_Click(object sender, RoutedEventArgs e)
         => await Services.UiGuard.Run("暂停任务", () => Pause_ClickAsync(sender, e));

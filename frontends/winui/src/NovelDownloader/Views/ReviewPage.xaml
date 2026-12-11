@@ -299,15 +299,35 @@
                                             MinHeight="26" Padding="8,2"
                                             FontSize="{ThemeResource FontSizeCaption}" />
                                 </StackPanel>
-                                <ItemsControl ItemsSource="{Binding Issues}"
-                                              HorizontalContentAlignment="Stretch">
-                                    <ItemsControl.ItemTemplate>
+                                <!-- 组内必须虚拟化 (v1.45.0): 本地规则改"一处一条"后
+                                     一组可能有几千行, ItemsControl 默认 StackPanel 会
+                                     全部 realize → 报告页直接卡死。ListView + MaxHeight
+                                     给它有界高度, 默认 ItemsPanel(VirtualizingStackPanel)
+                                     才会回收行容器。 -->
+                                <ListView ItemsSource="{Binding Issues}"
+                                          MaxHeight="320"
+                                          SelectionMode="None"
+                                          IsItemClickEnabled="False"
+                                          HorizontalContentAlignment="Stretch"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListView.ItemContainerTransitions>
+                                        <TransitionCollection />
+                                    </ListView.ItemContainerTransitions>
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="MinHeight" Value="0" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
+                                    <ListView.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ReportIssueRow">
                                             <Grid Padding="0,2" ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="160" />
                                                     <ColumnDefinition Width="48" />
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
@@ -327,15 +347,24 @@
                                                                FontSize="{ThemeResource FontSizeCaption}"
                                                                Foreground="{ThemeResource TextSecondaryBrush}" />
                                                 </Border>
-                                                <TextBlock Grid.Column="3" Text="{Binding Text}"
+                                                <!-- 裁决药丸 (v1.45.0): AI 采纳/未采纳/本地规则 一眼可辨;
+                                                     无决策的行不显示 (Visibility 绑 HasDecision)。 -->
+                                                <Border Grid.Column="3" Style="{StaticResource PillStyle}"
+                                                        Background="{Binding DecisionState, Converter={StaticResource DecisionStateToPillBrushConverter}, ConverterParameter=bg}"
+                                                        Visibility="{Binding HasDecision, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <TextBlock Text="{Binding DecisionState, Converter={StaticResource DecisionStateToTextConverter}}"
+                                                               FontSize="{ThemeResource FontSizeCaption}"
+                                                               Foreground="{Binding DecisionState, Converter={StaticResource DecisionStateToPillBrushConverter}}" />
+                                                </Border>
+                                                <TextBlock Grid.Column="4" Text="{Binding Text}"
                                                            VerticalAlignment="Center"
                                                            FontSize="{ThemeResource FontSizeCaption}"
                                                            Foreground="{ThemeResource TextPrimaryBrush}"
                                                            TextWrapping="Wrap" />
                                             </Grid>
                                         </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                    </ListView.ItemTemplate>
+                                </ListView>
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>

@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using NovelDownloader.Services;
 using NovelDownloader.ViewModels;
 
 namespace NovelDownloader.Views;
@@ -18,11 +19,22 @@ public sealed partial class LogPage : Page
 {
     public LogViewModel ViewModel { get; }
 
+    /// <summary>自动滚动节流 (100ms): 批量入集一次通知只滚一次, 不逐行滚。</summary>
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _scrollTimer;
+
     public LogPage()
     {
         ViewModel = App.LogVM ?? new LogViewModel();
         DataContext = ViewModel;
         InitializeComponent();
+
+        // v1.45.0: 「自动滚动」此前只在进页/切 chip 时手动滚一次, 从未订阅
+        // Lines.CollectionChanged —— 勾了自动滚动也不跟随新日志(功能实际失效)。
+        ViewModel.Lines.CollectionChanged += OnLinesChanged;
+
+        // v1.45.0: 卡片阴影 (只给卡片, 不给行) + 隔行变色。
+        CardElevation.Attach(LogCard);
+        ZebraRowStyle.Attach(LogList);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -30,6 +42,35 @@ public sealed partial class LogPage : Page
         base.OnNavigatedTo(e);
         ViewModel.Rebuild();
         ScrollToBottom();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        // VM 是单例 (App.LogVM), 不退订会把页面实例滞留。
+        ViewModel.Lines.CollectionChanged -= OnLinesChanged;
+        _scrollTimer?.Stop();
+        _scrollTimer = null;
+    }
+
+    /// <summary>新日志到达: 节流后滚到底 (批量入集只触发一次, 不逐行滚)。</summary>
+    private void OnLinesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (AutoScrollCheck?.IsChecked != true)
+        {
+            return;
+        }
+
+        if (_scrollTimer is null)
+        {
+            _scrollTimer = DispatcherQueue.CreateTimer();
+            _scrollTimer.Interval = TimeSpan.FromMilliseconds(100);
+            _scrollTimer.IsRepeating = false;
+            _scrollTimer.Tick += (_, _) => ScrollToBottom();
+        }
+
+        _scrollTimer.Stop();
+        _scrollTimer.Start();
     }
 
     // ------------------------------------------------------------ 筛选/操作 --

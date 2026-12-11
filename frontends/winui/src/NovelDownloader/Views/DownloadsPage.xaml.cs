@@ -33,9 +33,15 @@ public sealed partial class DownloadsPage : Page
         // 列表落定 → 整卡淡入; 删除 ack → 单行滑出后再移除。页面销毁时退订 (VM 是单例)。
         ViewModel.ListApplied += OnListApplied;
         ViewModel.RowRemoving += OnRowRemoving;
+        // v1.45.0: 旁注 ack 到达 → 弹窗展示 (AI 裁决依据只在旁注里)。
+        ViewModel.NotesReady += OnNotesReady;
 
         // 桌面式框选 (与搜索页同一套行为): 卡片内按住拖动多选, 删除选中可批量。
         _marquee = new MarqueeSelection(FilesView, ListCard, MarqueeCanvas, MarqueeRect);
+
+        // v1.45.0: 卡片阴影 (只给卡片, 不给行) + 隔行变色。
+        CardElevation.Attach(ListCard);
+        ZebraRowStyle.Attach(FilesView);
     }
 
     private MarqueeSelection? _marquee;
@@ -46,6 +52,7 @@ public sealed partial class DownloadsPage : Page
         _marquee?.Dispose();
         ViewModel.ListApplied -= OnListApplied;
         ViewModel.RowRemoving -= OnRowRemoving;
+        ViewModel.NotesReady -= OnNotesReady;
     }
 
     private BackendClient? Backend => App.Backend;
@@ -146,6 +153,34 @@ public sealed partial class DownloadsPage : Page
     }
 
     private async void RowDelete_Click(object sender, RoutedEventArgs e) => await UiGuard.Run("删除已下载的书", async () => await DeleteRowAsync(RowOf(sender)));
+
+    /// <summary>
+    /// v1.45.0 查看旁注: 发 downloads.notes (门禁只放行 repaired/), ack → 弹窗。
+    /// 页面不在位时 ack 会静默丢 (弹窗无从展示), 所以点击才发, 不预取。
+    /// </summary>
+    private async void RowNotes_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("查看修复旁注", () => RowNotes_ClickAsync(sender, e));
+
+    private async Task RowNotes_ClickAsync(object sender, RoutedEventArgs e)
+    {
+        var backend = Backend;
+        if (RowOf(sender) is not { } row || backend is null || !backend.IsRunning)
+        {
+            return;
+        }
+
+        ViewModel.Status = $"正在读取「{row.Name}」的旁注…";
+        await backend.DownloadsNotesAsync(row.Path);
+    }
+
+    /// <summary>旁注 ack 到达: 弹窗展示 (核心.repair 写的 payload)。</summary>
+    private async void OnNotesReady(string path, System.Text.Json.JsonElement notes)
+        => await UiGuard.Run("展示修复旁注", async () =>
+        {
+            var name = ViewModel.Files.FirstOrDefault(f =>
+                string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))?.Name ?? "修复版";
+            await NotesDialog.ShowAsync(name, notes, XamlRoot);
+        });
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
         => await UiGuard.Run("删除选中的书", () => Delete_ClickAsync(sender, e));
