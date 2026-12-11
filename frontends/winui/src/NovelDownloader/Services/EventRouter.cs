@@ -476,12 +476,26 @@ public sealed class EventRouter : IDisposable
             });
         }
 
+        if (env.Cmd == "downloads.notes")
+        {
+            // v1.45.0: 修复版旁注 (AI 裁决依据/被拒原因只在里面)。
+            var notes = BackendEventParser.ParseDownloadsNotesAck(env);
+            return new ActionOp(() =>
+            {
+                if (notes is { } n)
+                {
+                    DownloadsVm()?.OnNotesAck(n.Path, n.Notes);
+                }
+            });
+        }
+
         // ---------------- 任务化 / 校验审查 ack (v1.42) ----------------
 
         if (env.Cmd == "task")
         {
             // 受理 ack: {"cmd":"task","id":N,"kind":...,"title":...}
             // v1.43: kind=search/download 额外通知主 VM (会话绑定/下载停止要用)。
+            // v1.45.0: 带 batch_id (下载批次归组用)。
             var task = BackendEventParser.ParseTaskAck(env);
             return new ActionOp(() =>
             {
@@ -490,7 +504,7 @@ public sealed class EventRouter : IDisposable
                     return;
                 }
 
-                ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title);
+                ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title, t.BatchId);
                 if (t.Kind == "search")
                 {
                     Vm()?.OnSearchTaskAccepted(t.Id, t.Title);
@@ -500,6 +514,20 @@ public sealed class EventRouter : IDisposable
                     Vm()?.OnDownloadTaskAccepted(t.Id);
                 }
             });
+        }
+
+        if (env.Cmd == "task.stop")
+        {
+            // v1.45.0: 整批停止的 ack {"batch_id":N,"stopping":true,"count":M};
+            // 单本停止 {"id":N,"stopping":true} 无需额外处理 (状态由事件流/tasks.list 兜底)。
+            var batchId = ExtraInt(env, "batch_id");
+            var count = ExtraInt(env, "count") ?? 0;
+            if (batchId is { } b)
+            {
+                return new ActionOp(() => ProcessesVm()?.ApplyStopBatchAck(b, count));
+            }
+
+            return NullOp;
         }
 
         if (env.Cmd == "tasks.list")
@@ -927,21 +955,25 @@ public sealed class EventRouter : IDisposable
                 {
                     // v1.43: 全量日志入日志页(按 scope 分组), bridge 来源同时
                     // 供联动页"最近调用"显示。
+                    // v1.45.0: 先收集再一次性入集 —— 逐条 Append 会每条发一次
+                    // CollectionChanged, 4000 条日志能把 UI 线程占满(实测假死)。
                     var now = DateTime.Now;
+                    var stamp = now.ToString("yyyy-MM-dd HH:mm:ss");
+                    var ms = now.ToString("fff");
+                    var batch = new List<LogViewModel.LogLine>();
                     var j = idx;
                     while (j < ops.Count && ops[j] is EventOp { Event: LogEvent l })
                     {
                         var scope = l.Scope ?? "";
-                        LogVm()?.Append(scope, l.Message,
-                            now.ToString("yyyy-MM-dd HH:mm:ss"),
-                            now.ToString("fff"));
+                        batch.Add(LogViewModel.MakeLine(scope, l.Message, stamp, ms));
                         if (scope == "bridge")
                         {
-                            BridgeVm()?.ApplyCall(l.Message, now.ToString("yyyy-MM-dd HH:mm:ss"));
+                            BridgeVm()?.ApplyCall(l.Message, stamp);
                         }
                         j++;
                     }
 
+                    LogVm()?.AppendRange(batch);
                     idx = j;
                     continue;
                 }
@@ -1002,6 +1034,29 @@ public sealed class EventRouter : IDisposable
                 {
                     avm?.ApplyAutoDone(done);
                     idx++;
+                    continue;
+                }
+
+                case EventOp { Event: ReviewHitEvent }:
+                {
+                    // v1.45.0: arhit 逐条上屏且每条携带各版本全文片段 —— 本地规则
+                    // 改"一处一条"后一次校验能发几千条, 每条还要过 ProcessesViewModel
+                    // 的线性 Find + 4 次属性通知。前端对它**没有任何消费者**(校验页
+                    // 只认报告, 进程页只拿它猜 kind 建占位行), 所以整段合流丢弃:
+                    // 保留每 task 最后一条即可满足 GuessKind 的占位需求。
+                    var j = idx;
+                    while (j < ops.Count && ops[j] is EventOp { Event: ReviewHitEvent })
+                    {
+                        j++;
+                    }
+
+                    var last = (ReviewHitEvent)((EventOp)ops[j - 1]).Event;
+                    if (last.TaskId is not null)
+                    {
+                        ProcessesVm()?.ApplyTaskEvent(last);
+                    }
+
+                    idx = j;
                     continue;
                 }
 

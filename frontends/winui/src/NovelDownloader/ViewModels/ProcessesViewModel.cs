@@ -77,6 +77,55 @@ public sealed class ProcessesViewModel : ObservableObject
         };
     }
 
+    // ---------------------------------------------------------- 分组视图 (v1.45.0) --
+
+    /// <summary>
+    /// 分组视图: 同 batch_id 的任务归一组 (一次「全部下载」8 本 = 8 个子任务),
+    /// 无 batch_id 的任务自成一组。
+    ///
+    /// ★ <see cref="Tasks"/> 平铺集合**保持不变** —— 现有 41 处 Tasks[...] 断言
+    ///   与事件流的增量归行都依赖它; Groups 只是派生视图, 只在**结构变化**时重建
+    ///   (受理/整表刷新/移除/清空), 事件流只就地改 TaskRow 属性。
+    /// </summary>
+    public ObservableCollection<TaskGroup> Groups { get; } = new();
+
+    /// <summary>按 batch_id 重建分组视图 (保持 Tasks 的原顺序)。</summary>
+    public void RebuildGroups()
+    {
+        var ordered = new List<TaskGroup>();
+        var byBatch = new Dictionary<int, TaskGroup>();
+        foreach (var row in Tasks)
+        {
+            if (row.BatchId is { } b)
+            {
+                if (!byBatch.TryGetValue(b, out var g))
+                {
+                    g = new TaskGroup(b);
+                    byBatch[b] = g;
+                    ordered.Add(g);
+                }
+
+                g.Children.Add(row);
+            }
+            else
+            {
+                var single = new TaskGroup(null);
+                single.Children.Add(row);
+                ordered.Add(single);
+            }
+        }
+
+        Groups.Clear();
+        foreach (var g in ordered)
+        {
+            g.Refresh();
+            Groups.Add(g);
+        }
+
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(HeaderText));
+    }
+
     // ------------------------------------------------------------- 可绑定态 --
 
     /// <summary>空态提示 (列表为空时居中显示)。</summary>
@@ -118,11 +167,17 @@ public sealed class ProcessesViewModel : ObservableObject
     // ------------------------------------------------------------ ack 入口 --
 
     /// <summary>download/review 受理 ack (cmd="task"): 新任务入表 (排队中)。</summary>
-    public void ApplyTaskAck(int id, string kind, string title)
+    public void ApplyTaskAck(int id, string kind, string title, int? batchId = null)
     {
         var row = EnsureRow(id, kind, title);
         row.UpdateStatus("queued");
+        if (batchId is { } b)
+        {
+            row.BatchId = b;
+        }
+
         Status = $"已受理任务 #{id}: {title}";
+        RebuildGroups();
         RefreshCounts();
     }
 
@@ -138,10 +193,14 @@ public sealed class ProcessesViewModel : ObservableObject
                 Done = dto.Done,
                 Total = dto.Total,
                 Note = dto.Note,
+                BatchId = dto.BatchId,
+                BatchIndex = dto.MetaBookIndex,
+                BatchCount = dto.MetaBookCount,
             });
         }
 
         Status = Tasks.Count == 0 ? "还没有进程" : $"已加载 {Tasks.Count} 个进程";
+        RebuildGroups();
         RefreshCounts();
     }
 
@@ -163,6 +222,7 @@ public sealed class ProcessesViewModel : ObservableObject
         if (removed)
         {
             RemoveRow(id);
+            RebuildGroups();
             Status = $"已移除任务 #{id}";
             return;
         }
@@ -183,7 +243,17 @@ public sealed class ProcessesViewModel : ObservableObject
             RemoveRow(id);
         }
 
+        RebuildGroups();
         Status = $"已清空 {removedIds.Count} 个已完结进程";
+    }
+
+    /// <summary>
+    /// task.stop{batch_id} ack: 整批已请求停止 (v1.45.0)。
+    /// 子任务各自收尾为 cancel, 这里只更新状态行; 分组视图随事件流就地刷新。
+    /// </summary>
+    public void ApplyStopBatchAck(int batchId, int count)
+    {
+        Status = $"已请求停止批次 #{batchId} 的 {count} 个任务";
     }
 
     /// <summary>policy.set ack / config.get 的 download_policy 回填。未知值忽略。</summary>
@@ -399,6 +469,12 @@ public sealed class ProcessesViewModel : ObservableObject
             }
         }
 
+        // 组头派生文案随子任务状态变化 (事件流只改 TaskRow, 组头要跟着刷)。
+        foreach (var g in Groups)
+        {
+            g.Refresh();
+        }
+
         return cooling;
     }
 
@@ -426,6 +502,7 @@ public sealed class ProcessesViewModel : ObservableObject
 
         var row = new TaskRow(id, kind, title, "");
         Tasks.Add(row);
+        RebuildGroups();
         return row;
     }
 
@@ -504,6 +581,21 @@ public sealed class TaskRow : ObservableObject
     private DateTimeOffset _coolUntil = DateTimeOffset.MinValue;
     private int _coolSeconds;
     private int _coolRetry;
+
+    /// <summary>v1.45.0 下载批次号 (同一次 download 拆出的 N 个任务共用; 无 = 独立任务)。</summary>
+    public int? BatchId { get; set; }
+
+    /// <summary>本批第几本 (0-based; meta.book_index)。</summary>
+    public int? BatchIndex { get; set; }
+
+    /// <summary>本批共几本 (meta.book_count)。</summary>
+    public int? BatchCount { get; set; }
+
+    /// <summary>批内位置文案 (如 "3/8"; 非批次任务为空串)。</summary>
+    public string BatchIndexText
+        => BatchIndex is { } i && BatchCount is { } n && n > 1
+            ? $"{i + 1}/{n}"
+            : "";
 
     /// <summary>任务类型原值 (download/review)。</summary>
     public string KindRaw
@@ -743,6 +835,77 @@ public sealed class TaskRow : ObservableObject
         OnPropertyChanged(nameof(ShowOpenBook));
         OnPropertyChanged(nameof(ShowOpenReview));
         OnPropertyChanged(nameof(IsFinished));
+    }
+}
+
+/// <summary>
+/// 任务分组 (v1.45.0): 同 batch_id 的下载任务归一组。
+/// 一次「全部下载」8 本 = 8 个子任务, 平铺时用户看不出它们属于同一次点击;
+/// 分组后组头可整批停止。
+/// </summary>
+public sealed class TaskGroup : ObservableObject
+{
+    public TaskGroup(int? batchId)
+    {
+        BatchId = batchId;
+    }
+
+    /// <summary>批次号 (null = 独立任务自成一组)。</summary>
+    public int? BatchId { get; }
+
+    /// <summary>组内子任务 (保持 Tasks 的原顺序)。</summary>
+    public List<TaskRow> Children { get; } = new();
+
+    /// <summary>是否为真正的批次组 (≥2 个子任务才显示组头)。</summary>
+    public bool IsBatch => BatchId is not null && Children.Count > 1;
+
+    /// <summary>组标题: 批次用「下载 N 本」, 独立任务用首行标题。</summary>
+    public string Title
+    {
+        get
+        {
+            if (!IsBatch)
+            {
+                return Children.Count > 0 ? Children[0].TitleDisplay : "";
+            }
+
+            return $"下载 {Children.Count} 本";
+        }
+    }
+
+    /// <summary>组内未完结数 (决定「停止整批」是否可用)。</summary>
+    public int RunningCount => Children.Count(c => !c.IsFinished);
+
+    /// <summary>组内全部完结。</summary>
+    public bool IsFinished => RunningCount == 0;
+
+    /// <summary>有未完结子任务时才给「停止整批」。</summary>
+    public bool ShowStopBatch => IsBatch && !IsFinished;
+
+    /// <summary>组内进度文案 (如 "5/8 本完成")。</summary>
+    public string ProgressText
+    {
+        get
+        {
+            if (!IsBatch)
+            {
+                return Children.Count > 0 ? Children[0].ProgressText : "";
+            }
+
+            var done = Children.Count(c => c.IsFinished);
+            return $"{done}/{Children.Count} 本完成";
+        }
+    }
+
+    /// <summary>结构变化后重算派生文案 (事件流就地改 TaskRow 时由页面/Tick 触发)。</summary>
+    public void Refresh()
+    {
+        OnPropertyChanged(nameof(IsBatch));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(RunningCount));
+        OnPropertyChanged(nameof(IsFinished));
+        OnPropertyChanged(nameof(ShowStopBatch));
+        OnPropertyChanged(nameof(ProgressText));
     }
 }
 

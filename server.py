@@ -1173,6 +1173,28 @@ class Server:
         except Exception as e:
             self.error("downloads.delete 失败: %s" % e, cmd="downloads.delete")
 
+    def _cmd_downloads_notes(self, msg):
+        """读取修复版的同名旁注(.notes.json) —— AI 裁决依据与被拒原因只在里面。
+
+        门禁与 downloads.open/delete 同口径: 只放行 downloads/repaired 下
+        (旁注只对修复版有意义, 原文件没有)。
+        """
+        p = self._safe_download_path(msg.get("path"), repaired=True)
+        if p is None or not p.is_file():
+            self.error("downloads.notes 路径无效或不在修复版目录内",
+                       cmd="downloads.notes")
+            return
+        notes = p.with_suffix(".notes.json")
+        if not notes.is_file():
+            self.error("该修复版没有旁注文件", cmd="downloads.notes")
+            return
+        try:
+            data = json.loads(notes.read_text(encoding="utf-8"))
+        except Exception as e:
+            self.error("旁注读取失败: %s" % e, cmd="downloads.notes")
+            return
+        self.ack("downloads.notes", path=str(p), notes=data)
+
     def _cmd_search(self, msg):
         key = (msg.get("keyword") or "").strip()
         if not key:

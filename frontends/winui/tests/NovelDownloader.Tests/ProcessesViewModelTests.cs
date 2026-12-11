@@ -372,4 +372,135 @@ public class ProcessesViewModelTests
             router.Dispose();
         }
     }
+
+    // ------------------------------------------------- v1.45.0 批次分组 --
+
+    private static TasksListResult BatchList(
+        params (int Id, int? Batch, int? Index, int? Count, string Status)[] rows)
+        => new()
+        {
+            Items = rows.Select(r => new TaskItemDto(r.Id, "download", $"《书{r.Id}》",
+                System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    mode = "batch",
+                    book_index = r.Index,
+                    book_count = r.Count,
+                }),
+                r.Status, 0, 10, "", r.Batch)).ToList(),
+        };
+
+    [Fact]
+    public void ApplyTasksList_GroupsTasksByBatchId()
+    {
+        // 一次「全部下载」8 本 = 8 个子任务, 平铺时看不出归属; 分组后归一组。
+        var vm = new ProcessesViewModel();
+        vm.ApplyTasksList(BatchList(
+            (1, 7, 0, 2, "run"), (2, 7, 1, 2, "queued")));
+
+        var g = Assert.Single(vm.Groups);
+        Assert.True(g.IsBatch);
+        Assert.Equal(7, g.BatchId);
+        Assert.Equal(2, g.Children.Count);
+        Assert.Equal("下载 2 本", g.Title);
+    }
+
+    [Fact]
+    public void ApplyTasksList_TasksFlatCollectionStaysIntact()
+    {
+        // 派生视图不得破坏平铺集合 —— 现有 41 处 Tasks[...] 断言与事件流都依赖它。
+        var vm = new ProcessesViewModel();
+        vm.ApplyTasksList(BatchList(
+            (1, 7, 0, 2, "run"), (2, 7, 1, 2, "queued")));
+
+        Assert.Equal(2, vm.Tasks.Count);
+        Assert.Equal(1, vm.Tasks[0].Id);
+        Assert.Equal(2, vm.Tasks[1].Id);
+    }
+
+    [Fact]
+    public void ApplyTasksList_TasksWithoutBatchBecomeOwnGroups()
+    {
+        var vm = new ProcessesViewModel();
+        vm.ApplyTasksList(BatchList(
+            (1, null, null, null, "run"), (2, null, null, null, "run")));
+
+        Assert.Equal(2, vm.Groups.Count);
+        Assert.All(vm.Groups, g => Assert.False(g.IsBatch));
+    }
+
+    [Fact]
+    public void TaskRow_BatchIndexTextShowsPosition()
+    {
+        var vm = new ProcessesViewModel();
+        vm.ApplyTasksList(BatchList(
+            (1, 7, 0, 3, "run"), (2, 7, 2, 3, "run")));
+
+        Assert.Equal("1/3", vm.Tasks[0].BatchIndexText);
+        Assert.Equal("3/3", vm.Tasks[1].BatchIndexText);
+    }
+
+    [Fact]
+    public void TaskGroup_StopBatchVisibleOnlyWhileRunning()
+    {
+        var vm = new ProcessesViewModel();
+        vm.ApplyTasksList(BatchList(
+            (1, 7, 0, 2, "run"), (2, 7, 1, 2, "queued")));
+        var g = vm.Groups[0];
+
+        Assert.True(g.ShowStopBatch);
+        Assert.Equal(2, g.RunningCount);
+
+        vm.ApplyTasksList(BatchList(
+            (1, 7, 0, 2, "done"), (2, 7, 1, 2, "cancel")));
+
+        Assert.False(vm.Groups[0].ShowStopBatch);
+        Assert.True(vm.Groups[0].IsFinished);
+    }
+
+    [Fact]
+    public void ApplyRemoveAck_DropsEmptyGroup()
+    {
+        var vm = new ProcessesViewModel();
+        vm.ApplyTasksList(BatchList((1, 7, 0, 1, "done")));
+
+        vm.ApplyRemoveAck(1, removed: true);
+
+        Assert.Empty(vm.Groups);
+        Assert.Empty(vm.Tasks);
+    }
+
+    [Fact]
+    public void ApplyStopBatchAck_ReportsCount()
+    {
+        var vm = new ProcessesViewModel();
+
+        vm.ApplyStopBatchAck(7, 3);
+
+        Assert.Contains("批次 #7", vm.Status);
+        Assert.Contains("3", vm.Status);
+    }
+
+    [Fact]
+    public void ApplyTaskAck_CarriesBatchIdToRow()
+    {
+        var vm = new ProcessesViewModel();
+
+        vm.ApplyTaskAck(5, "download", "《书》· 源A", batchId: 9);
+
+        Assert.Equal(9, vm.Tasks[0].BatchId);
+        Assert.True(vm.Groups[0].IsBatch is false);   // 单本不成组
+    }
+
+    [Fact]
+    public void Router_TaskStopBatchAckUpdatesStatus()
+    {
+        using var router = new EventRouter(new BackendClient(), dispatcher: null);
+        var pvm = new ProcessesViewModel();
+        router.Attach(pvm);
+
+        router.RouteRawLine(
+            """{"type":"ack","cmd":"task.stop","batch_id":7,"stopping":true,"count":3}""");
+
+        Assert.Contains("批次 #7", pvm.Status);
+    }
 }

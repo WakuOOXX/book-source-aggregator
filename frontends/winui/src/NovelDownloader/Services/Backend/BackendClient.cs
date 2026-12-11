@@ -334,6 +334,18 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             ["repaired"] = repaired,
         }), ct);
 
+    /// <summary>
+    /// downloads.notes: 读取修复版的同名旁注 (.notes.json)。
+    /// AI 裁决依据与被拒原因只在旁注里, 报告 issues 中没有 —— 前端要展示
+    /// "AI 选了什么/哪几处未采纳"必须读它。门禁只放行 downloads/repaired 下。
+    /// </summary>
+    public Task DownloadsNotesAsync(string path, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "downloads.notes",
+            ["path"] = path,
+        }), ct);
+
     // ------------------------------------- 任务化 / 校验审查命令族 (v1.42) ----
 
     /// <summary>tasks.list: 后端任务注册表清单 (ack items=[{id,kind,title,meta,status,done,total,note}])。</summary>
@@ -343,6 +355,14 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// <summary>task.stop: 中断任务 (后端置 stop Event, 任务优雅收尾为 cancel)。</summary>
     public Task TaskStopAsync(int id, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "task.stop", ["id"] = id }), ct);
+
+    /// <summary>task.stop{batch_id}: 整批取消 (v1.45.0, 一次下载拆出的 N 本一起停)。</summary>
+    public Task TaskStopBatchAsync(int batchId, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "task.stop",
+            ["batch_id"] = batchId,
+        }), ct);
 
     /// <summary>task.pause: 暂停/继续任务 (value=true 暂停, false 继续)。</summary>
     public Task TaskPauseAsync(int id, bool value = true, CancellationToken ct = default)
@@ -377,29 +397,27 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
             },
         }), ct);
 
-    /// <summary>repair.apply: 按决策表生成修复版(原文件不动)。</summary>
+    /// <summary>
+    /// repair.apply: 按决策表生成修复版(原文件不动)。
+    ///
+    /// fixes 是**决策表条目原样回传**(id/ch/ch_occ/action/text/offset/offset_end/
+    /// versions/...) —— 后端 build_repair_variant 只认决策表口径; 缺 offset 的
+    /// 条目会被逐条 warning 跳过(这正是此前"修复版=骨架原样复制"的根因)。
+    /// refetch 是独立通道 [{ch, from_file}], from_file 必须是 paths 里的绝对路径。
+    /// norm 传报告里记录的归一化口径(offset 坐标依赖它, 口径不一致即错位)。
+    /// </summary>
     public Task RepairApplyAsync(IReadOnlyList<string> paths,
         IReadOnlyList<Dictionary<string, object?>> fixes,
+        IReadOnlyList<Dictionary<string, object?>>? refetch = null,
+        Dictionary<string, object?>? norm = null,
         CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "repair.apply",
             ["paths"] = paths,
             ["fixes"] = fixes,
-        }), ct);
-
-    /// <summary>repair.apply 旧签名(单 path + group_paths), 保留给内部兼容路径。</summary>
-    public Task RepairApplyAsync(string path,
-        IReadOnlyList<Dictionary<string, object?>> fixes,
-        IReadOnlyList<string>? groupPaths = null,
-        CancellationToken ct = default)
-        => SendAsync(Json(new Dictionary<string, object?>
-        {
-            ["cmd"] = "repair.apply",
-            ["path"] = path,
-            ["fixes"] = fixes,
-            // v1.44.2: 补章需要同组其它版本作为来源, 之前一直没传 → refetch 永远失败
-            ["group_paths"] = groupPaths ?? new List<string>(),
+            ["refetch"] = refetch ?? new List<Dictionary<string, object?>>(),
+            ["norm"] = norm,
         }), ct);
 
     /// <summary>site.list: 站点速度表 + 全局默认速度档。</summary>

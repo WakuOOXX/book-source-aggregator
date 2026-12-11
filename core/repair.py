@@ -411,18 +411,82 @@ def pick_output_format(paths):
     return "epub" if epub > txt else "txt"
 
 
+def _skeleton_of(d):
+    """决策条目里标 is_skeleton 的版本项 → (文件名, 原文切片); 没有回 (None, "")。
+
+    切片守卫只认这里的原文 —— decision["text"] 会被 AI 裁决覆盖成**替换后**
+    的文本(review.ai_decide), 拿它比对会把所有已裁决项误拒。
+    """
+    for v in d.get("versions") or []:
+        if v.get("is_skeleton"):
+            return v.get("file"), v.get("text") or ""
+    return None, ""
+
+
+def _locate_chapter(chapters, by_name, d):
+    """决策 → 全局骨架里的章下标。
+
+    by_name.setdefault 恒取第一个同名章, 而决策表的 ch 只留了章名字符串 ——
+    只按名定位会落到错的章上。ch_occ(同名第几次出现)才是跨文件可移植的键,
+    取不到才回退按名定位。
+    """
+    ch = d.get("ch") or ""
+    occ = d.get("ch_occ")
+    if isinstance(occ, int) and occ >= 0:
+        seen = 0
+        for i, (n, _t) in enumerate(chapters):
+            if n != ch:
+                continue
+            if seen == occ:
+                return i
+            seen += 1
+    return by_name.get(ch)
+
+
+def _resolve_base_text(d, skeleton_text, books, by_basename):
+    """该章决策的基准文本: 服从报告标出的 is_skeleton 版本, 取不到回全局骨架。
+
+    cross_scan 是**逐章**选骨架(该章归一字数最多的可信版本), 而这里原先按
+    全书长度选一个骨架 —— 同一份决策表里 offset 可分属多个文件, 就会切到
+    别的文件的同名章上。返回 (基准文本, 降级原因或 None)。
+    """
+    skel_file, _ = _skeleton_of(d)
+    if not skel_file:
+        return skeleton_text, None
+    p = by_basename.get(skel_file)
+    if p is None:
+        return skeleton_text, "骨架文件 %s 不在修复组里" % skel_file
+    chs = books[p]["chapters"]
+    ch = d.get("ch") or ""
+    occ = d.get("ch_occ")
+    if isinstance(occ, int) and occ >= 0:
+        seen = 0
+        for n, t in chs:
+            if n != ch:
+                continue
+            if seen == occ:
+                return t, None
+            seen += 1
+    for n, t in chs:
+        if n == ch:
+            return t, None
+    return skeleton_text, "骨架文件 %s 里找不到章 %s" % (skel_file, ch)
+
+
 def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
                          emit=None, norm=None):
     """按决策表组装修复版。原文件只读, 产物落 downloads/repaired/。
 
     paths:    参与修复的版本文件路径(至少 1 个)。
-    decisions:决策表条目 [{id,ch,scope,action,source,text,offset,offset_end,
-              context,versions,note}...]。
+    decisions:决策表条目 [{id,ch,ch_occ,scope,action,source,text,offset,
+              offset_end,context,versions,note}...]。
     refetch:  [{ch, from_file}] 补章指令(单独路径, 不进决策表)。
     norm:     生成决策表时的归一化口径(enabled/digits), 写入旁注以便复现。
 
     offset 语义: **原始骨架文本坐标**。S6 已把清洗/归一下标映射回原文,
-    这里直接切片, 不再做任何归一。
+    这里直接切片, 不再做任何归一。基准文本按决策里 versions[is_skeleton]
+    指定的版本**逐章**取(与 cross_scan 的逐章骨架一致); 应用前用该版本
+    记录的原文切片校验一次, 对不上就拒绝该条 —— 宁可不改, 不改错位置。
 
     返回 {"book","notes","format","title","applied","rejected","warnings"}。
     """
@@ -439,6 +503,7 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
                              % Path(p).name)
 
     books = {p: read_book(p) for p in paths}
+    by_basename = {Path(p).name: p for p in paths}
 
     def book_len(p):
         return sum(len(norm_text(t)) for _n, t in books[p]["chapters"])
@@ -454,6 +519,7 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
     applied, rejected = 0, 0
 
     # refetch: 从其它版本补章(组装前并入章节序, 不进决策表)
+    refetched = set()
     for rf in (refetch or []):
         ch = rf.get("ch") or ""
         src = rf.get("from_file")
@@ -465,12 +531,21 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
             warnings.append("补章 %s: 来源版本没有这一章" % ch)
             continue
         if ch in by_name:
+            cur = chapters[by_name[ch]][1]
+            # 骨架该章已有正文且不比来源短 → 不覆盖。覆盖会用更短的来源章顶掉
+            # 更完整的骨架章, 且该章决策的 offset 全部失效。
+            if len(norm_text(cur)) >= len(norm_text(got)):
+                warnings.append("补章 %s: 骨架该章已有正文且不比来源短, 不覆盖" % ch)
+                continue
             chapters[by_name[ch]] = (ch, got)
+            refetched.add(ch)
         else:
             _insert_chapter_keep_order(chapters, ch, got)
-            by_name[ch] = next(i for i, (n, _t) in enumerate(chapters)
-                               if n == ch)
         applied += 1
+    # 插入会移动下标, 补章后整体重建一次章名索引
+    by_name = {}
+    for i, (n, _t) in enumerate(chapters):
+        by_name.setdefault(n, i)
 
     # 按决策表逐处应用(offset = 原始骨架文本坐标, 直接切片)
     notes_rows = []
@@ -478,12 +553,20 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
     for d in decisions or []:
         by_ch.setdefault(d.get("ch") or "", []).append(d)
     for ch, items in by_ch.items():
-        if ch not in by_name:
+        if ch in refetched:
+            warnings.append("%s: 该章已由补章整章替换, 跳过 %d 条决策"
+                            "(offset 已失效)" % (ch, len(items)))
+            continue
+        idx = _locate_chapter(chapters, by_name, items[0])
+        if idx is None:
             warnings.append("决策表引用了骨架里没有的章: %s" % ch)
             continue
-        idx = by_name[ch]
-        name, text = chapters[idx]
-        orig = text
+        name, skel_text = chapters[idx]
+        base, why = _resolve_base_text(items[0], skel_text, books, by_basename)
+        if why:
+            warnings.append("%s: %s, 回落全局骨架" % (ch, why))
+        text = base
+        orig = base
         # 同一章按 offset 从后往前应用, 避免前面的替换位移影响后面的坐标
         for d in sorted(items, key=lambda x: x.get("offset") or 0,
                         reverse=True):
@@ -495,9 +578,17 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
                 warnings.append("%s: 决策 %s 的 offset 越界或缺失, 跳过"
                                 % (ch, d.get("id") or "?"))
                 continue
+            _f, expect = _skeleton_of(d)
             end = d.get("offset_end")
             if end is None or end < off:
-                end = min(len(text), off + len(d.get("text") or ""))
+                # 缺 offset_end 时按**原文**长度推算(decision["text"] 是替换后
+                # 的文本, 拿它算原区间长度是错的)。
+                end = min(len(text), off + (len(expect) if expect
+                                            else len(d.get("text") or "")))
+            if expect and text[off:end] != expect:
+                warnings.append("%s: 决策 %s 的切片与决策表原文不符, 拒绝"
+                                % (ch, d.get("id") or "?"))
+                continue
             if act == "keep":
                 if note.startswith("未采纳"):
                     rejected += 1

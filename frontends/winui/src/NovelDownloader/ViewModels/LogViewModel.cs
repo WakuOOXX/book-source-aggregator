@@ -14,7 +14,8 @@ namespace NovelDownloader.ViewModels;
 /// </summary>
 public sealed class LogViewModel : ObservableObject
 {
-    public const int Capacity = 2000;
+    /// <summary>日志容量上限 (v1.45.0: 2000 → 5000, 抗 AI rejected 洪峰冲掉关键日志)。</summary>
+    public const int Capacity = 5000;
 
     /// <summary>来源筛选候选 (Value = scope 线协议值, Label = chips 文案)。</summary>
     public static readonly IReadOnlyList<OptionItem> Sources = new[]
@@ -48,8 +49,8 @@ public sealed class LogViewModel : ObservableObject
         };
     }
 
-    /// <summary>当前筛选视图 (已按来源/级别过滤)。</summary>
-    public ObservableCollection<LogLine> Lines { get; } = new();
+    /// <summary>当前筛选视图 (已按来源/级别过滤)。批量入集, 一次通知。</summary>
+    public RangeObservableCollection<LogLine> Lines { get; } = new();
 
     /// <summary>来源筛选 ("" = 全部)。</summary>
     public string Filter
@@ -81,41 +82,79 @@ public sealed class LogViewModel : ObservableObject
 
     public bool IsEmpty => Lines.Count == 0;
 
+    /// <summary>容量说明文案 (日志页标注"仅保留最近 N 条")。</summary>
+    public static string CapacityHint => $"仅保留最近 {Capacity} 条";
+
     /// <summary>当前筛选下的行快照 (导出用)。</summary>
     public IReadOnlyList<LogLine> ExportRows() => Lines.ToList();
 
+    /// <summary>构造一行 (EventRouter 批量路径用, 与 Append 同口径)。</summary>
+    public static LogLine MakeLine(string? scope, string message, string time, string ms)
+        => new(time, ms, scope ?? "", ScopeLabel(scope), message,
+               message.StartsWith("[失败]", StringComparison.Ordinal));
+
     /// <summary>EventRouter 投递入口 (UI 线程)。time/ms 由路由层取时刻。</summary>
     public void Append(string? scope, string message, string time, string ms)
+        => AppendRange(new[] { MakeLine(scope, message, time, ms) });
+
+    /// <summary>
+    /// 批量入账 (v1.45.0): 整批**一次**集合通知 + 一次容量裁剪。
+    /// 逐条 Add 在日志洪峰下每条都发 CollectionChanged, 4000 条能占满 UI 线程。
+    /// </summary>
+    public void AppendRange(IReadOnlyList<LogLine> batch)
     {
-        var line = new LogLine(time, ms, scope ?? "",
-            ScopeLabel(scope), message,
-            message.StartsWith("[失败]", StringComparison.Ordinal));
-        _all.Add(line);
+        if (batch is null || batch.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var line in batch)
+        {
+            _all.Add(line);
+        }
+
         if (_all.Count > Capacity)
         {
             _all.RemoveRange(0, _all.Count - Capacity);
         }
-        if (Passes(line))
+
+        var shown = new List<LogLine>(batch.Count);
+        foreach (var line in batch)
         {
-            Lines.Add(line);
-            if (Lines.Count > Capacity)
+            if (Passes(line))
             {
-                Lines.RemoveAt(0);
+                shown.Add(line);
             }
+        }
+
+        if (shown.Count == 0)
+        {
+            return;
+        }
+
+        Lines.AddRange(shown);
+
+        // 视图侧同样按容量裁剪 (裁最旧的一段, 一次通知)。
+        var over = Lines.Count - Capacity;
+        if (over > 0)
+        {
+            Lines.RemoveRange(0, over);
         }
     }
 
-    /// <summary>筛选变化 / 详细程度变化时整表重建。</summary>
+    /// <summary>筛选变化 / 详细程度变化时整表重建 (本来就该 Reset, 非流式路径)。</summary>
     public void Rebuild()
     {
-        Lines.Clear();
+        var shown = new List<LogLine>(_all.Count);
         foreach (var line in _all)
         {
             if (Passes(line))
             {
-                Lines.Add(line);
+                shown.Add(line);
             }
         }
+
+        Lines.ResetRange(shown);
     }
 
     public void Clear()

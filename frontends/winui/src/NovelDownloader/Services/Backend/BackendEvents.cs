@@ -403,7 +403,10 @@ public sealed record DownloadItemDto(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("ext")] string Ext,
     [property: JsonPropertyName("size")] long Size,
-    [property: JsonPropertyName("mtime")] double Mtime)
+    [property: JsonPropertyName("mtime")] double Mtime,
+    // v1.45.0: 同名 .notes.json 是否存在 (server._cmd_downloads_list 已下发,
+    // 此前被前端丢弃 → 修复版页签无法知道哪本有旁注可看)。
+    [property: JsonPropertyName("has_notes")] bool HasNotes = false)
 {
     /// <summary>Unix 秒 → 本地时间 (无效值回 DateTime.MinValue)。</summary>
     public DateTimeOffset Modified
@@ -426,7 +429,9 @@ public sealed class DownloadsListResult
 /// v1.44.1 加 pair (typo 的目标词 [错, 对]): repair.apply 靠它精确替换,
 /// 缺 pair 时后端拒绝执行, 避免整表替换误伤正确用法。
 /// v1.44.4 加 ctx (pair 在出错版正文里的上下文 [前文, 后文], 后端靠它只改对的那一处)
-/// 与 file (问题所属的版本文件名, 后端按它把修复分发到正确的文件)。</summary>
+/// 与 file (问题所属的版本文件名, 后端按它把修复分发到正确的文件)。
+/// v1.45.0 加 decision: 修复版链路的生死线 —— offset/offset_end 只存在这里,
+/// 前端不解析则后端逐条 warning 跳过, 修复版 = 骨架原样复制。</summary>
 public sealed record ReviewIssueDto(
     [property: JsonPropertyName("engine")] string Engine,
     [property: JsonPropertyName("kind")] string Kind,
@@ -437,7 +442,52 @@ public sealed record ReviewIssueDto(
     [property: JsonPropertyName("action")] string? Action = null,
     [property: JsonPropertyName("pair")] IReadOnlyList<string>? Pair = null,
     [property: JsonPropertyName("ctx")] IReadOnlyList<string>? Ctx = null,
-    [property: JsonPropertyName("file")] IReadOnlyList<string>? File = null);
+    [property: JsonPropertyName("file")] IReadOnlyList<string>? File = null,
+    [property: JsonPropertyName("decision")] ReviewDecisionDto? Decision = null,
+    [property: JsonPropertyName("local")] bool Local = false);
+
+/// <summary>
+/// 决策表条目 (core.review 的 issue["decision"]; 本地规则与交叉校验同形)。
+///
+/// ★ Text 是**替换后**的文本 —— AI 裁决会覆盖它 (keep_x/drop_all/No 三态),
+///   原文切片只在 <see cref="Versions"/> 里 is_skeleton 的那一项。
+///   repair 的切片守卫只认后者, 拿 Text 比对会把所有已裁决项误拒。
+/// ★ ChOcc = 同名章第几次出现: cross_scan 用 (标题键, 出现序号) 区分同名章,
+///   但 ch 只留章名字符串 —— 只按名定位会恒落到第一个同名章上。跨文件
+///   定位只有"同名第几次出现"是可移植的键 (绝对下标在两套文件间不相干)。
+/// </summary>
+public sealed record ReviewDecisionDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("ch")] string Ch,
+    [property: JsonPropertyName("scope")] string Scope,
+    [property: JsonPropertyName("action")] string Action,
+    [property: JsonPropertyName("source")] string Source,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("offset")] int? Offset = null,
+    [property: JsonPropertyName("offset_end")] int? OffsetEnd = null,
+    [property: JsonPropertyName("ch_occ")] int? ChOcc = null,
+    [property: JsonPropertyName("norm_offset")] int? NormOffset = null,
+    [property: JsonPropertyName("context")] ReviewDecisionContextDto? Context = null,
+    [property: JsonPropertyName("versions")] IReadOnlyList<ReviewDecisionVersionDto>? Versions = null,
+    [property: JsonPropertyName("excluded")] IReadOnlyList<ReviewDecisionVersionDto>? Excluded = null,
+    [property: JsonPropertyName("note")] string? Note = null,
+    [property: JsonPropertyName("confidence")] double? Confidence = null);
+
+/// <summary>决策表 context: **对象** {before, after} (注意与 issue 的 ctx 数组不同名同形)。</summary>
+public sealed record ReviewDecisionContextDto(
+    [property: JsonPropertyName("before")] string Before = "",
+    [property: JsonPropertyName("after")] string After = "");
+
+/// <summary>
+/// 决策表 versions[] 单项。IsSkeleton 为真时 Text 是**该处原文切片** ——
+/// repair 靠它定位基准文本并校验 offset 没切错位置。
+/// </summary>
+public sealed record ReviewDecisionVersionDto(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("file")] string File,
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("is_skeleton")] bool IsSkeleton = false,
+    [property: JsonPropertyName("reason")] string? Reason = null);
 
 /// <summary>reports.get 的 report 本体 (downloads/reports/&lt;书名&gt;.review.json, server 原样回传)。</summary>
 public sealed record ReportDto(
@@ -447,9 +497,17 @@ public sealed record ReportDto(
     [property: JsonPropertyName("versions")] IReadOnlyList<string> Versions,
     [property: JsonPropertyName("counts")] IReadOnlyDictionary<string, int> Counts,
     [property: JsonPropertyName("issues")] IReadOnlyList<ReviewIssueDto> Issues,
-    // v1.44.2: 各版本的绝对路径(服务端写入), 供「生成校对版」「应用修复」直接用。
+    // v1.44.2: 各版本的绝对路径(服务端写入), 供「应用修复」直接用。
     // 旧报告没有该字段 → null, 前端回退按文件名拼 downloads/ 目录。
-    [property: JsonPropertyName("paths")] IReadOnlyList<string>? Paths = null);
+    [property: JsonPropertyName("paths")] IReadOnlyList<string>? Paths = null,
+    // v1.45.0: 生成本报告时的归一化口径 (core.review 明文要求"写进报告供修复
+    // 阶段复用" —— offset 坐标依赖它, 校验与修复口径不一致就是错位事故)。
+    [property: JsonPropertyName("norm")] ReviewNormDto? Norm = null);
+
+/// <summary>归一化口径 (enabled=等价层 / digits=数字写法)。</summary>
+public sealed record ReviewNormDto(
+    [property: JsonPropertyName("enabled")] bool Enabled = true,
+    [property: JsonPropertyName("digits")] bool Digits = false);
 
 /// <summary>tasks.list 的 items 单项 (server._task_payload, 字段名逐字同名)。
 /// status ∈ queued/run/pause/done/cancel/fail (限流冷却由前端按 dlcool 自行叠加, 后端无 cool)。</summary>
@@ -461,7 +519,10 @@ public sealed record TaskItemDto(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("done")] int Done,
     [property: JsonPropertyName("total")] int Total,
-    [property: JsonPropertyName("note")] string Note)
+    [property: JsonPropertyName("note")] string Note,
+    // v1.45.0: 下载批次号 —— 一次 download 拆出的 N 个任务共用, 前端据此归组
+    // 并支持"整批停止"(task.stop{batch_id})。
+    [property: JsonPropertyName("batch_id")] int? BatchId = null)
 {
     /// <summary>meta.mode (下载/校验方式) — 缺失回空串。</summary>
     public string MetaMode
@@ -470,6 +531,22 @@ public sealed record TaskItemDto(
            && v.ValueKind == JsonValueKind.String
             ? (v.GetString() ?? "")
             : "";
+
+    /// <summary>meta.book_index (本批第几本, 0-based) — 缺失回 null。</summary>
+    public int? MetaBookIndex
+        => Meta.ValueKind == JsonValueKind.Object
+           && Meta.TryGetProperty("book_index", out var v)
+           && v.ValueKind == JsonValueKind.Number
+            ? v.GetInt32()
+            : null;
+
+    /// <summary>meta.book_count (本批共几本) — 缺失回 null。</summary>
+    public int? MetaBookCount
+        => Meta.ValueKind == JsonValueKind.Object
+           && Meta.TryGetProperty("book_count", out var v)
+           && v.ValueKind == JsonValueKind.Number
+            ? v.GetInt32()
+            : null;
 }
 
 /// <summary>tasks.list 的完整应答 (按 id 倒序的任务清单)。</summary>
@@ -907,10 +984,11 @@ public static class BackendEventParser
     // -------- ack 数据读取 (任务化 / 校验审查, v1.42) --------
 
     /// <summary>
-    /// download / review 受理 ack (cmd="task", id/kind/title, id 在扩展字段) → 任务三元组。
+    /// download / review 受理 ack (cmd="task", id/kind/title, id 在扩展字段) → 任务四元组。
     /// 非该形态返回 null (不抛)。旧后端 download 的 ack 无 cmd="task", 不会误入。
+    /// v1.45.0: 带 batch_id (下载批次, 一次 download 拆出的 N 个任务共用)。
     /// </summary>
-    public static (int Id, string Kind, string Title)? ParseTaskAck(BackendEnvelope env)
+    public static (int Id, string Kind, string Title, int? BatchId)? ParseTaskAck(BackendEnvelope env)
     {
         if (env.Type != "ack" || env.Cmd != "task")
         {
@@ -928,7 +1006,24 @@ public static class BackendEventParser
             return null;
         }
 
-        return (tid, env.Kind ?? "", ExtraString(env, "title") ?? "");
+        return (tid, env.Kind ?? "", ExtraString(env, "title") ?? "",
+                ExtraInt(env, "batch_id"));
+    }
+
+    /// <summary>downloads.notes 的 ack → (path, 旁注原文 JSON)。非该形态返回 null。</summary>
+    public static (string Path, JsonElement Notes)? ParseDownloadsNotesAck(BackendEnvelope env)
+    {
+        if (env.Type != "ack" || env.Cmd != "downloads.notes")
+        {
+            return null;
+        }
+
+        if (!TryExtra(env, "notes", out var el) || el.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return (ExtraString(env, "path") ?? "", el);
     }
 
     /// <summary>tasks.list 的 ack 信封 → TasksListResult (items 数组行)。</summary>
@@ -1035,6 +1130,12 @@ public static class BackendEventParser
         => TryExtra(env, key, out var el)
             ? el.ValueKind == JsonValueKind.True
             : fallback;
+
+    /// <summary>ack 顶层扩展字段里的整数; 缺失/非数字回 null。</summary>
+    private static int? ExtraInt(BackendEnvelope env, string key)
+        => TryExtra(env, key, out var el) && el.ValueKind == JsonValueKind.Number
+            ? el.GetInt32()
+            : null;
 
     private static IReadOnlyList<string> ExtraStringList(BackendEnvelope env, string key)
     {
