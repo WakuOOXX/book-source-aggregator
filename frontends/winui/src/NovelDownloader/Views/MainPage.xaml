@@ -170,21 +170,11 @@
                         <ColumnDefinition Width="1.5*" />
                         <ColumnDefinition Width="1.2*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="书名" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="1" Text="作者" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="2" Text="分类" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="3" Text="最新章节" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="4" Text="书源" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="0" Text="书名" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="1" Text="作者" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="2" Text="分类" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="3" Text="最新章节" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="4" Text="书源" Style="{StaticResource TableHeaderTextStyle}" />
                 </Grid>
             </Border>
 

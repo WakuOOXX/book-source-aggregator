@@ -148,24 +148,12 @@
                         <ColumnDefinition Width="150" />
                         <ColumnDefinition Width="210" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="类型" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="1" Text="任务名称" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="2" Text="方式" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="3" Text="状态" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="4" Text="进度" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                    <TextBlock Grid.Column="5" Text="操作" FontWeight="SemiBold"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Grid.Column="0" Text="类型" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="1" Text="任务名称" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="2" Text="方式" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="3" Text="状态" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="4" Text="进度" Style="{StaticResource TableHeaderTextStyle}" />
+                    <TextBlock Grid.Column="5" Text="操作" Style="{StaticResource TableHeaderTextStyle}" />
                 </Grid>
 
                 <!-- v1.45.0: 绑定派生分组视图 (Tasks 平铺集合保持不变, 事件流仍走平铺)。

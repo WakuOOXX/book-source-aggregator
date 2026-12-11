@@ -305,8 +305,23 @@ public sealed partial class ReviewPage : Page
 
         // 归一化口径优先用报告里记录的那份 —— offset 是按它算出来的,
         // 校验与修复口径不一致就是错位事故 (core.review 明文要求复用)。
-        await backend.RepairApplyAsync(paths, fixes, refetch,
-            ViewModel.RepairNormPayload());
+        // 提交期间置灰按钮 + 行内 ProgressRing: repair.apply 是任务制的, 后端
+        // 受理即返回, 产物要等任务跑完 —— 没反馈的话大报告提交时像没点上。
+        RepairButton.IsEnabled = false;
+        RepairRing.IsActive = true;
+        RepairRing.Visibility = Visibility.Visible;
+        try
+        {
+            await backend.RepairApplyAsync(paths, fixes, refetch,
+                ViewModel.RepairNormPayload());
+        }
+        finally
+        {
+            RepairButton.IsEnabled = true;
+            RepairRing.IsActive = false;
+            RepairRing.Visibility = Visibility.Collapsed;
+        }
+
         ViewModel.Status = $"已提交 {fixes.Count} 项修复 + {refetch.Count} 项补章"
                            + $"({paths.Count} 个版本), 修复版将生成在 downloads/repaired/, "
                            + "结果见进程页与日志页。";
