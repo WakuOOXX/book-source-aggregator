@@ -22,6 +22,12 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, os.pardir))
 
 mr_datas, mr_binaries, mr_hidden = collect_all("py_mini_racer")
 
+# v1.46.0: 错别字词典随包分发。core/review.py 用 Path(__file__).parent/"data"
+# 定位, onedir 形态下 __file__ 在 _internal/core/review.py, 所以数据要落到
+# _internal/core/data/。缺失时 review 会退回内置 TYPO_PAIRS(不抛), 但那样
+# 词库就只剩 4 条 —— 必须打进包。
+typo_datas = [(os.path.join(ROOT, "core", "data"), os.path.join("core", "data"))]
+
 hiddenimports = [
     # 仓库内模块: server.py 静态 import 大多能被分析到, 列全是为了防 try/except 守卫式导入被漏。
     "core.artifacts",
@@ -57,7 +63,7 @@ a = Analysis(
     [os.path.join(ROOT, "server.py")],
     pathex=[ROOT],
     binaries=mr_binaries,
-    datas=mr_datas,
+    datas=mr_datas + typo_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],

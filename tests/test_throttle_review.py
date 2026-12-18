@@ -298,7 +298,7 @@ class TestReview(unittest.TestCase):
         group = [{"title": "X", "path": "A.epub", "chapters": a},
                  {"title": "X", "path": "B.epub", "chapters": b},
                  {"title": "X", "path": "C.epub", "chapters": c}]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         # 第2章的差异必须上报, 且决策表里带上三个版本的文本
         decs = [i["decision"] for i in issues if "decision" in i]
         self.assertTrue(decs, issues)
@@ -308,14 +308,19 @@ class TestReview(unittest.TestCase):
         self.assertEqual(len(texts), 3)
 
     def test_cross_scan_no_voting_any_more(self):
-        """三版全不同: 不再有"多数队/采用基准版"这类判词, 只给决策表。"""
-        a = [("第1章", "甲" * 200)]
-        b = [("第1章", "乙" * 200)]
-        c = [("第1章", "丙" * 200)]
+        """三版全不同: 不再有"多数队/采用基准版"这类判词, 只给决策表。
+
+        v1.46.0: 三版必须"大部分相同、局部不同" —— 整章毫不相干会被章节
+        错位拦截判成 manual(相似度 <30%), 那是另一条测试覆盖的行为。
+        """
+        common = "共同剧情" * 40
+        a = [("第1章", common + "甲" * 200)]
+        b = [("第1章", common + "乙" * 200)]
+        c = [("第1章", common + "丙" * 200)]
         group = [{"title": "X", "path": "A.epub", "chapters": a},
                  {"title": "X", "path": "B.epub", "chapters": b},
                  {"title": "X", "path": "C.epub", "chapters": c}]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertTrue(issues)
         blob = repr(issues)
         self.assertNotIn("采用基准版", blob)
@@ -334,7 +339,7 @@ class TestReview(unittest.TestCase):
         other = "X二X四X六X八X十"      # 5 处互不相邻的替换
         group = [{"title": "X", "path": "A.txt", "chapters": [("第1章", base)]},
                  {"title": "X", "path": "B.txt", "chapters": [("第1章", other)]}]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         decs = [i["decision"] for i in issues]
         self.assertGreaterEqual(len(decs), 5, len(decs))
 
@@ -344,7 +349,7 @@ class TestReview(unittest.TestCase):
                   "chapters": [("第1章", "他说道。" + "正文" * 50)]},
                  {"title": "X", "path": "B.txt",
                   "chapters": [("第1章", "他笑道。" + "正文" * 50)]}]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertEqual(len(issues), 1, issues)
         self.assertEqual(issues[0]["decision"]["text"], "说")
 

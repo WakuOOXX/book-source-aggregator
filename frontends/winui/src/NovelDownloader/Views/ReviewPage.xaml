@@ -334,6 +334,7 @@
                                                     <ColumnDefinition Width="48" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
                                                           IsEnabled="{Binding CanRepair}"
@@ -366,6 +367,21 @@
                                                            FontSize="{ThemeResource FontSizeCaption}"
                                                            Foreground="{ThemeResource TextPrimaryBrush}"
                                                            TextWrapping="Wrap" />
+                                                <!-- v1.46.0 人工裁决: 未开 AI 的大段/超长差异、
+                                                     AI 裁决被安全校验拒收的条目标 manual, 自动修复
+                                                     不可用。这里给一个选版下拉 + 采用按钮, 选定后
+                                                     该行变 keep/replace, 就能走「修复」。 -->
+                                                <StackPanel Grid.Column="5" Orientation="Horizontal"
+                                                            Spacing="6" VerticalAlignment="Center"
+                                                            Visibility="{Binding CanDecideManually, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <ComboBox ItemsSource="{Binding DecisionOptions}"
+                                                              PlaceholderText="选版本"
+                                                              MinWidth="150"
+                                                              x:Name="ManualPick" />
+                                                    <Button Content="采用" MinHeight="26" Padding="8,2"
+                                                            FontSize="{ThemeResource FontSizeCaption}"
+                                                            Click="ManualDecide_Click" />
+                                                </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>

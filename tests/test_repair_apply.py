@@ -58,12 +58,17 @@ class CrossRepairRouting(unittest.TestCase):
                 self.dir, suffix="_" + src)
 
     def _review(self):
-        """走真实编排 review_run, 取交叉校验产出的决策表。"""
+        """走真实编排 review_run, 取交叉校验产出的决策表。
+
+        ai=True 只用于打开"微小差异也上报"的分支(v1.46.0 未开 AI 时
+        <20 字的差异静默); 这里 patch 掉配置读取, 保证不会真发请求。
+        """
         hits = []
-        review.review_run(
-            list(self.paths.values()), "cross",
-            lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
-            report_dir=self.dir / "reports")
+        with patch.object(review, "load_ai_config", return_value={}):
+            review.review_run(
+                list(self.paths.values()), "cross",
+                lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
+                report_dir=self.dir / "reports", ai=True)
         return [it["decision"] for _, (_, it) in hits
                 if it["engine"] == "cross" and "decision" in it]
 
@@ -116,10 +121,11 @@ class CrossRepairRouting(unittest.TestCase):
         self.assertEqual(raw[d["offset"]:d["offset_end"]], "他")
         # 反过来传参也不能改变骨架
         hits = []
-        review.review_run(
-            list(reversed(list(self.paths.values()))), "cross",
-            lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
-            report_dir=self.dir / "reports2")
+        with patch.object(review, "load_ai_config", return_value={}):
+            review.review_run(
+                list(reversed(list(self.paths.values()))), "cross",
+                lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
+                report_dir=self.dir / "reports2", ai=True)
         d2 = [it["decision"] for _, (_, it) in hits
               if it["engine"] == "cross" and "decision" in it][0]
         raw2 = review.read_book(self.paths["源A"])["chapters"][1][1]

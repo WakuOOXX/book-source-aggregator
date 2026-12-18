@@ -203,15 +203,21 @@ class SameNameChapterTests(unittest.TestCase):
         """cross_scan 产出的 decision 必须带 ch_occ(跨文件定位靠它)。
 
         正文要够长: 交叉校验有全书体量闸(TEXT_RATIO), 过短的版本会被排除。
+        v1.46.0: 未开 AI 时微小差异(<20 字)静默, 所以这里用大段差异触发决策。
         """
         good = "他推开门走了进去。她笑了笑，没有说话。" + FILL * 12
-        bad = good.replace("他推开门", "她推开门", 1)
+        bad = good.replace(
+            "她笑了笑，没有说话。",
+            "他站在原地很久没有动，脑子里反复想着刚才那句话，最后长叹一声。", 1)
         p1 = _dn("书", [("第一章 起", good)], self.d, "_源A")
         p2 = _dn("书", [("第一章 起", bad)], self.d, "_源B")
         hits = []
-        review.review_run([p1, p2], "cross",
-                          lambda ev: hits.append(ev) if ev[0] == "arhit" else None,
-                          report_dir=self.d / "rep")
+        # ai=True 只为打开"minor 也上报"分支(未配置 AI 时不会真发请求)。
+        with patch.object(review, "load_ai_config", return_value={}):
+            review.review_run([p1, p2], "cross",
+                              lambda ev: hits.append(ev)
+                              if ev[0] == "arhit" else None,
+                              report_dir=self.d / "rep", ai=True)
         decs = [it["decision"] for _, (_, it) in hits
                 if isinstance(it.get("decision"), dict)]
         self.assertTrue(decs, "两版存在语义差异, 应产出交叉决策")

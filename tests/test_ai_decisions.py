@@ -185,12 +185,17 @@ class AiDecideFlowTests(unittest.TestCase):
         self.assertEqual(fails, 1)
 
     def test_unsafe_no_text_marked_rejected_but_not_blocking(self):
-        """JSON 残留被本地安全校验拦下 → 记 rejected 并保留骨架, 不抛异常。"""
+        """JSON 残留被本地安全校验拦下 → 记 rejected 并降级 manual, 不抛异常。
+
+        v1.46.0: 降级目标是 manual(转人工) 而不是 keep —— keep 会让用户以为
+        "AI 看过且认可", 实际是没裁决, 待办被静默吞掉。
+        """
         replies = ['[{"id":"c1-d01","decision":"No","custom_text":"{"}]']
         with patch.object(review, "ai_request", side_effect=replies):
             out, rej, fails = review.ai_decide([_item()], self.CFG)
-        self.assertEqual(out[0]["action"], "keep")
+        self.assertEqual(out[0]["action"], "manual")
         self.assertIn("未采纳 AI", out[0]["note"])
+        self.assertIn("转人工", out[0]["note"])
         self.assertEqual(rej, 1)      # 单条安全校验不过 → rejected 计账
         self.assertEqual(fails, 0)
 

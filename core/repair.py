@@ -596,6 +596,17 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
                                        "action": "keep", "source": src,
                                        "note": note})
                 continue                 # 保留骨架, 不动文本
+            if act == "manual":
+                # v1.46.0: AI 裁决被本地安全校验拒收 / 未开 AI 的大段差异
+                # 一律降级 manual —— 转人工, 绝不自动改正文, 也不能落进下面
+                # 的"未知动作"警告(那样会掩盖真实待办)。
+                rejected += 1
+                notes_rows.append({"ch": ch, "id": d.get("id"),
+                                   "action": "manual", "source": src,
+                                   "note": note or "需人工裁决"})
+                warnings.append("%s: 决策 %s 需人工裁决, 未自动修改"
+                                % (ch, d.get("id") or "?"))
+                continue
             if act in ("No", "replace", "merge"):
                 new = d.get("text") or ""
                 text = text[:off] + new + text[end:]
