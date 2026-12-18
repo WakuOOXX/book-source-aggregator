@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>书源聚合下载器 — 读 Legado 书源,搜索、校验、批量下载</title>
-<meta name="description" content="开源 Windows 桌面工具,用 Legado 格式书源搜索并下载小说。并发搜全部书源、失效的自动跳过、可按文件校验,导出 TXT 或 EPUB3。不内置书源。">
+<title>书源聚合下载器 — 读 Legado 书源,搜索、校验、下载与审校</title>
+<meta name="description" content="开源 Windows 桌面工具,用 Legado 格式书源搜索并下载小说。并发搜全部书源、深度校验、导出 TXT 或 EPUB3,并支持多源交叉审校、错别字检查与修复版产物。">
 <style>
   :root{
     --bg:#f6f7fb; --card:#ffffff; --line:#e5e8f0;
@@ -191,7 +191,7 @@
         <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
         <span>GitHub</span>
       </a>
-      <a class="btn btn-p" style="padding:8px 16px" href="https://github.com/WakuOOXX/book-source-aggregator/releases/latest">下载</a>
+      <a class="btn btn-p" style="padding:8px 16px" href="https://github.com/WakuOOXX/book-source-aggregator/blob/main/docs/技术文档.md" target="_blank" rel="noopener">技术文档</a>
     </div>
   </div>
 </nav>
@@ -199,17 +199,17 @@
 <header class="hero" id="top">
   <div class="hero-bg"></div>
   <div class="wrap">
-    <span class="eyebrow"><span class="dot-pulse"></span>v1.31 已发布 · WinUI 3 界面 + Python 后端 · 安装包自带运行环境与开箱书源</span>
-    <h1>读 Legado 书源<br><span class="g">搜索、校验、批量下载</span></h1>
-    <p class="sub">导入一份书源 JSON,输入书名。程序并发把全部书源跑一遍,返回的结果边搜边进表格;直搜没结果就自动换关键词变体重试。选中要的书下载,导出 TXT 或 EPUB3。</p>
+    <span class="eyebrow"><span class="dot-pulse"></span>v1.46.1 · WinUI 3 界面 + Python 后端 · 搜索 / 校验 / 下载 / 审校</span>
+    <h1>读 Legado 书源<br><span class="g">搜索、校验、审校、下载</span></h1>
+    <p class="sub">导入一份书源 JSON,输入书名。程序并发把全部书源跑一遍,结果边搜边进表格;直搜没结果就自动换关键词变体重试。选中要的书抓成 TXT 或 EPUB3,再用多源交叉审校比对正文、标出错字与差异,生成修复版。</p>
     <div class="hero-cta">
-      <a class="btn btn-p" href="https://github.com/WakuOOXX/book-source-aggregator/releases/latest">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        下载 Windows 版
+      <a class="btn btn-p" href="https://github.com/WakuOOXX/book-source-aggregator" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+        查看源代码
       </a>
-      <a class="btn btn-g" href="https://github.com/WakuOOXX/book-source-aggregator" target="_blank" rel="noopener">查看源代码</a>
+      <a class="btn btn-g" href="https://github.com/WakuOOXX/book-source-aggregator/blob/main/docs/技术文档.md" target="_blank" rel="noopener">技术文档</a>
     </div>
-    <p class="ver">安装包约 74 MB,下载 → 解压 → 安装(可选目录) · Windows 11 x64</p>
+    <p class="ver">Windows 11 x64 · 源码运行:Python 3.12+、.NET 8 SDK(WinUI 前端) · 可选 py_mini_racer 解锁 JS 书源</p>
 
     <div class="shot" id="app">
       <div class="win">
@@ -256,10 +256,10 @@
     </div>
 
     <div class="stats">
-      <div class="stat"><b>3393</b><span>全量书源(Legado 格式)</span></div>
       <div class="stat"><b>384</b><span>搜索并发</span></div>
-      <div class="stat"><b>4–12s</b><span>单源超时上限</span></div>
-      <div class="stat"><b>252</b><span>书源分组取值</span></div>
+      <div class="stat"><b>10</b><span>下载并发(同一站点最多 2 本)</span></div>
+      <div class="stat"><b>2</b><span>导出格式(TXT / EPUB3)</span></div>
+      <div class="stat"><b>508</b><span>后端单元测试</span></div>
     </div>
   </div>
 </header>
@@ -274,7 +274,7 @@
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M13 7h3M7 13v3"/></svg></span>
         <div><h3>core / UI 双层架构</h3>
-        <p>搜索、校验、下载的业务编排全部收进 <code style="background:#eef0f7;border:1px solid #e2e5f0;border-radius:4px;padding:1px 5px;font-size:12.5px">core\</code> 包 8 个模块,零界面依赖:WinUI 3 前端经 JSONL 协议与 <code>server.py</code> 后端通信,15 种事件契约双向把守,Python 144 条 + C# 143 条单元测试全绿。</p></div>
+        <p>搜索、校验、下载、审校的业务编排全部收进 <code style="background:#eef0f7;border:1px solid #e2e5f0;border-radius:4px;padding:1px 5px;font-size:12.5px">core\</code> 包,零界面依赖:WinUI 3 前端经 JSONL 协议与 <code>server.py</code> 后端通信,20 种事件契约双向把守,后端 508 条单元测试全绿。</p></div>
       </div>
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
@@ -294,22 +294,22 @@
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/><path d="M20 17H6.5a2.5 2.5 0 0 0 0 5H20v-5z"/></svg></span>
         <div><h3>多选 / 框选,一次抓一批</h3>
-        <p>选书和资源管理器一样:单击选一本,Ctrl 逐个增减,Shift 连续选,按住左键拖出蓝框批量选。下载时选「下载单一」或「合并下载」。</p></div>
+        <p>选书和资源管理器一样:单击选一本,Ctrl 逐个增减,Shift 连续选,按住左键拖出蓝框批量选。下载时选「万里挑一」或「全部下载」,每本书独立成任务,同一站点同时最多下 2 本。</p></div>
       </div>
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.7L20 10l-6.1 1.3L12 17l-1.9-5.7L4 10l6.1-1.3z"/><path d="M19 16l.9 2.6L22 20l-2.1.9L19 23l-.9-2.1L16 20l2.1-.4z"/></svg></span>
         <div><h3>失效源自动跳过</h3>
-        <p>下载前先探测候选源,单请求 6 秒、单源 15 秒封顶,半死源快速失败并标红跳过,直到找到能下全的源。正文逐章抓取,支持目录分页拼接。</p></div>
+        <p>下载前先探测候选源,单请求 6 秒、单源 15 秒封顶,半死源快速失败并标红跳过,直到找到能下全的源。正文逐章抓取,支持目录分页拼接;空正文判失败并重试,不把占位页写进成品。</p></div>
       </div>
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
-        <div><h3>规则引擎是纯 Python,不依赖浏览器</h3>
-        <p>自研引擎解析书源的 class / XPath / JSONPath 选择器、正则替换与多页正文;依赖 JS 脚本或登录态的源直接跳过,不报错不中断。</p></div>
+        <div><h3>规则引擎 + JS 书源</h3>
+        <p>自研引擎解析书源的 class / XPath / JSONPath 选择器、正则替换与多页正文;装 <code>py_mini_racer</code> 后由内置 V8 跑 Legado 的 <code>java.*</code> 脚本,未实现的 API 静默降级。需要登录的源可用 Chrome 逐站登录,Cookie 与请求头自动抓回并注入。</p></div>
       </div>
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V5z"/><polyline points="9 12 11 14 15 10"/></svg></span>
         <div><h3>一键校验书源 + 三域搜索</h3>
-        <p>点「校验书源」逐个体检清单里的文件,每个文件生成一张有效书源表;「深度校验」再对活源追加试搜 + 分类探测,给出质量分级,可勾选「只搜试搜通过源」。搜索框可按书名 / 作者 / 分类三域过滤,同一本书的跨源结果聚成一组展示。</p></div>
+        <p>点「校验书源」逐个体检清单里的文件,生成有效书源表;勾选「深度校验」再对活源试搜、探分类页并抽第 1 章正文,按 <b>正文可用 &gt; 可搜 &gt; 搜索空转 &gt; 试搜失败</b> 分级,自动剔除假活源。搜索框可按书名 / 作者 / 分类三域过滤,同一本书的跨源结果聚成一组展示。</p></div>
       </div>
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><line x1="12" y1="11" x2="12" y2="15"/><line x1="10" y1="13" x2="14" y2="13"/></svg></span>
@@ -318,8 +318,8 @@
       </div>
       <div class="f">
         <span class="f-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></span>
-        <div><h3>缓存可以清,书源清单不动</h3>
-        <p>校验出来的有效表是缓存,占了地方就点「清除缓存」一次清掉,顺带把选项重置回默认值;你选的书源清单不受影响。</p></div>
+        <div><h3>多源交叉审校 + 修复版</h3>
+        <p>同一本书抓多个源后逐章比对:三阶过滤先清排版、广告与注音,再按差异长度分流,超长差异先做本地外科手术。错别字词库分自动替换 / 疑似 / 拒绝三层;AI 未启用时微小差异静默、大段差异转人工。修复版另存为 TXT / EPUB3,原文件一字不动。</p></div>
       </div>
     </div>
   </div>
@@ -328,21 +328,21 @@
 <section id="start">
   <div class="wrap">
     <div class="sec-head">
-      <h2>首次使用三步</h2>
-      <p>不用装 Python。下载、解压、安装,装完就能搜。</p>
+      <h2>从源码跑起来</h2>
+      <p>仓库只提供源码,需要 Python 3.12+;WinUI 3 前端另需 .NET 8 SDK 与 Windows 11。</p>
     </div>
     <div class="steps">
       <div class="step">
-        <h3>下载解压</h3>
-        <p>到 Releases 下载 <code>书源聚合下载器-1.31.zip</code>,解压后运行 <code>书源聚合下载器-Setup-1.31.exe</code>,安装时可自选目录。</p>
+        <h3>获取源码</h3>
+        <p><code>git clone https://github.com/WakuOOXX/book-source-aggregator.git</code>,进入目录。开发态运行数据落在仓库根下的 <code>_data\</code>。</p>
       </div>
       <div class="step">
-        <h3>开箱即用</h3>
-        <p>首次启动自动播种一份内置书源清单(也可在「书源」页导入自己的 Legado 书源 JSON,支持多选、自动复制进数据目录并合并去重)。<code>*.good.json</code> / <code>*.error.json</code> 是校验产物,不会被当成书源。</p>
+        <h3>安装依赖</h3>
+        <p><code>pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy opencc</code>;要跑 JS 书源再装 <code>mini-racer</code>。后端用 <code>python server.py</code> 启动,命令行版用 <code>python cli.py</code>。</p>
       </div>
       <div class="step">
-        <h3>搜索下载</h3>
-        <p>输入书名搜索,勾选要的书点「下载选中」。到「书源」页先校验一轮活源,之后搜索更快;下载完在「下载」页统一管理。设置页可改数据存储目录、清缓存或清数据。</p>
+        <h3>搜索、下载、审校</h3>
+        <p>在「书源」页导入自己的 Legado 书源 JSON,先校验一轮活源;搜索后勾书下载,成品在「下载」页管理。需要比对多源正文时进「审校」页,修复版会另存并附带裁决旁注。</p>
       </div>
     </div>
   </div>
@@ -357,11 +357,11 @@
     <div class="faq">
       <details open>
         <summary>搜索完一个结果都没有,是坏了吗?</summary>
-        <p>大概率不是。这类合集书源站寿命短,同一批源里经常大半已经失效。换个分组(优先选校验过或带日期的)、换个关键词再试;开着模糊搜索会让工具自动换词重试。</p>
+        <p>大概率不是。这类合集书源站寿命短,同一批源里经常大半已经失效。先到「书源」页做校验或深度校验、勾选只搜试搜通过源,再换个分组或关键词;开着模糊搜索会让工具自动换词重试。</p>
       </details>
       <details>
         <summary>为什么有些书源搜不到?</summary>
-        <p>两类原因:站本身挂了,或它的规则依赖 JS 脚本 / 登录态。后者工具会直接跳过,不报错。命中率高的做法是挑大站结果,或在多个分组重复搜。</p>
+        <p>常见原因有三类:站本身挂了;规则依赖未实现的 JS API;或者需要登录。装 <code>py_mini_racer</code> 后可跑多数 JS 书源,缺失的 API 会静默降级不中断;登录源可在「登录头」页用 Chrome 逐站登录后抓取 Cookie。命中率高的做法是挑大站结果,或在多个分组重复搜。</p>
       </details>
       <details>
         <summary>导出的 EPUB 能在哪些设备上看?</summary>
@@ -369,11 +369,19 @@
       </details>
       <details>
         <summary>书源会更新吗?要不要重装程序?</summary>
-        <p>不用。书源就是数据目录(<code>%LOCALAPPDATA%\BookSourceAggregator\shuyuan\</code>,设置页可改)里的那些 JSON 文件,拿到新版在「书源」页重新导入即可,程序本体不用动。</p>
+        <p>不用。书源就是数据目录(<code>%LOCALAPPDATA%\BookSourceAggregator\shuyuan\</code>,设置页可改)里的 JSON 文件,拿到新版在「书源」页重新导入即可,程序本体不用动。</p>
       </details>
       <details>
-        <summary>安装包里的书源是哪来的?</summary>
-        <p>一份社区公开共享的合集(约 3400 源),首次启动播种到数据目录,随时可替换或删掉(「清除数据」会连登录头一起清空并恢复这份出厂清单)。它只是起点:这类源死亡率高,建议尽快用「校验书源 / 深度校验」筛出活源,或导入自己维护的更新版本。</p>
+        <summary>源码运行自带书源吗?</summary>
+        <p>不内置。在「书源」页导入自己的 Legado 书源 JSON 即可;自行构建安装包时,可把一份公开合集放进 <code>seed\bookSource.json</code> 随包分发,首次启动会播种到数据目录。这类源死亡率高,建议尽快用「校验书源 / 深度校验」筛出活源。</p>
+      </details>
+      <details>
+        <summary>审校会改动原书吗?</summary>
+        <p>不会。审校只在报告的决策表里记录采用哪一版;执行修复时按原始文本切片另存修复版 TXT / EPUB3 和同名旁注,原文件一字不动。章节错位等异常只标人工处理,不会自动覆盖。</p>
+      </details>
+      <details>
+        <summary>想直接用安装包怎么办?</summary>
+        <p>仓库不附二进制。可直接用 <code>python server.py</code> 或 <code>python cli.py</code> 从源码运行,也可以用仓库里的 <code>build-installer.bat</code> 自行冻结后端并打包安装器。</p>
       </details>
       <details>
         <summary>这是爬虫吗?有没有风险?</summary>
@@ -386,21 +394,21 @@
 <section>
   <div class="wrap">
     <div class="cta-card">
-      <h2>不装 Python,装完就能用</h2>
-      <p>Windows 11 安装包,自带全部运行环境与一份开箱书源。</p>
+      <h2>开源、本地运行的 Legado 书源工具</h2>
+      <p>搜索、下载与审校请求全部从本机发出,数据、书源和成品都留在本机。</p>
       <div class="hero-cta" style="margin-top:0">
-        <a class="btn btn-w" href="https://github.com/WakuOOXX/book-source-aggregator/releases/latest">下载 Windows 版(安装包)</a>
-        <a class="btn btn-o" href="https://github.com/WakuOOXX/book-source-aggregator" target="_blank" rel="noopener">GitHub 仓库</a>
+        <a class="btn btn-w" href="https://github.com/WakuOOXX/book-source-aggregator" target="_blank" rel="noopener">查看源代码</a>
+        <a class="btn btn-o" href="https://github.com/WakuOOXX/book-source-aggregator/blob/main/docs/技术文档.md" target="_blank" rel="noopener">技术文档</a>
       </div>
     </div>
-    <div class="warn"><b>免责声明</b>　本项目用于学习与研究网络请求与规则解析技术。安装包附带的书源清单来自公开网络共享,不保证可用性,也不对其内容负责;请尊重版权:仅供个人试读,下载内容请于 24 小时内删除;长期阅读请支持起点、晋江等正版平台。</div>
+    <div class="warn"><b>免责声明</b>　本项目用于学习与研究网络请求与规则解析技术。书源清单由使用者自行导入或随构建配置提供,不保证可用性,也不对其内容负责;请尊重版权:仅供个人试读,下载内容请于 24 小时内删除;长期阅读请支持起点、晋江等正版平台。</div>
   </div>
 </section>
 
 <footer>
   <div class="wrap foot">
-    <span>书源聚合下载器 · MIT License © 2026 WakuOOXX</span>
-    <span><a href="https://github.com/WakuOOXX/book-source-aggregator" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/WakuOOXX/book-source-aggregator/releases" target="_blank" rel="noopener">Releases</a> · <a href="https://github.com/WakuOOXX/book-source-aggregator/blob/main/docs/技术文档.md" target="_blank" rel="noopener">技术文档</a></span>
+    <span>书源聚合下载器 · Apache License 2.0 © 2026 WakuOOXX</span>
+    <span><a href="https://github.com/WakuOOXX/book-source-aggregator" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/WakuOOXX/book-source-aggregator/blob/main/docs/技术文档.md" target="_blank" rel="noopener">技术文档</a> · <a href="https://github.com/WakuOOXX/book-source-aggregator/blob/main/docs/词库来源与许可.md" target="_blank" rel="noopener">词库来源与许可</a></span>
   </div>
 </footer>
 
