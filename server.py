@@ -71,7 +71,7 @@ try:
 except Exception:                                  # 无 CDP 依赖时降级(仍给接口)
     cdp_cookie = None
 
-VERSION = "1.45.0"
+VERSION = "1.46.1"
 
 # 重操作(auth.fetch)仍走单槽 busy 语义; v1.43 起 search/verify 也迁入任务
 # 注册表(可多会话并发、进进程表、可停止), busy 单槽只兜 auth.fetch。

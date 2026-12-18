@@ -49,6 +49,7 @@ public sealed class ReviewViewModel : ObservableObject
     public static readonly IReadOnlyList<(string Kind, string Display)> KindDisplayOrder = new[]
     {
         ("typo", "错别字"),
+        ("duplicate", "重复段落"),
         ("gap", "缺章断号"),
         ("watermark", "水印残留"),
         ("quote", "引号异常"),
@@ -56,7 +57,7 @@ public sealed class ReviewViewModel : ObservableObject
         ("short", "短章空壳"),
         ("garbled", "乱码"),
         ("para", "整段差异"),
-        ("mismatch", "文不对题"),
+        ("mismatch", "章节错位"),
         ("missing", "漏段"),
         ("contradiction", "前后矛盾"),
     };
@@ -877,8 +878,9 @@ public sealed class ReportIssueRow : ObservableObject
     /// <summary>修复说明 (补章来源/水印策略等, demo 同款 note)。</summary>
     public string Note { get; }
 
-    /// <summary>分类型动作: replace/refetch/manual (后端 repair.apply 按 此分派)。</summary>
-    public string Action { get; }
+    /// <summary>分类型动作: replace/refetch/manual (后端 repair.apply 按 此分派)。
+    /// 人工裁决会把它从 manual 改成 keep/replace, 所以是可写的。</summary>
+    public string Action { get; private set; }
 
     /// <summary>v1.44.1 typo 目标词 [错, 对]; repair.apply 缺它会拒绝执行。</summary>
     public IReadOnlyList<string>? Pair { get; }
@@ -893,8 +895,9 @@ public sealed class ReportIssueRow : ObservableObject
     /// <summary>
     /// v1.45.0 决策表条目 (原样持有, 修复时原样回传 —— 不重组字段)。
     /// offset/offset_end 只存在这里; 没有它后端逐条 warning 跳过。
+    /// v1.46.0: 人工裁决会**整体替换**它(保留 offset, 只改 action/text/note)。
     /// </summary>
-    public ReviewDecisionDto? Decision { get; }
+    public ReviewDecisionDto? Decision { get; private set; }
 
     /// <summary>本地规则产出的决策 (量太大且无歧义, 不经 AI 裁决)。</summary>
     public bool IsLocal { get; }
@@ -930,6 +933,56 @@ public sealed class ReportIssueRow : ObservableObject
 
     /// <summary>可自动修复: 必须**有决策表**且动作可执行 (manual 项只报不动)。</summary>
     public bool CanRepair => HasDecision && Action is "replace" or "refetch";
+
+    /// <summary>
+    /// v1.46.0 需要人工裁决 = 有决策表但动作是 manual (AI 未开或裁决被安全
+    /// 校验拒收的大段/超长差异、章节错位除外)。这些行进不了自动修复, 必须
+    /// 由用户选一版才能继续。
+    /// </summary>
+    public bool CanDecideManually => HasDecision && Action == "manual";
+
+    /// <summary>
+    /// 人工裁决: 选定某版本后把该行改写为可执行决策。
+    ///
+    /// body: 骨架侧原文切片(保留不动); version: 用户选中的版本片段。
+    /// 选骨架 → keep(不改); 选某版 → replace(用该版文本)。决策表条目**原地**
+    /// 替换, offset 保持不变(仍是骨架原文坐标), 因此走现有 BuildFixes 即可。
+    /// </summary>
+    public void ApplyManualDecision(string? versionId)
+    {
+        if (Decision is not { } d)
+        {
+            return;
+        }
+        if (string.IsNullOrEmpty(versionId)
+            || versionId == (d.Versions?.FirstOrDefault(v => v.IsSkeleton)?.Id))
+        {
+            Decision = d with { Action = "keep", Note = "人工裁决: 保留骨架" };
+            Action = "keep";
+        }
+        else
+        {
+            var v = d.Versions?.FirstOrDefault(x => x.Id == versionId);
+            if (v is null)
+            {
+                return;
+            }
+            Decision = d with { Action = "replace", Text = v.Text,
+                                Note = "人工裁决: 采用 " + v.File };
+            Action = "replace";
+        }
+        OnPropertyChanged(nameof(Decision));
+        OnPropertyChanged(nameof(DecisionState));
+        OnPropertyChanged(nameof(DecisionSummary));
+        OnPropertyChanged(nameof(CanRepair));
+        OnPropertyChanged(nameof(CanDecideManually));
+        Selected = false;      // 交回用户复核, 不自动勾选
+    }
+
+    /// <summary>人工裁决下拉项: 每个候选版本一条(含骨架)。</summary>
+    public IReadOnlyList<string> DecisionOptions =>
+        Decision?.Versions?.Select(v => v.Id + " · " + v.File).ToList()
+        ?? (IReadOnlyList<string>)Array.Empty<string>();
 
     /// <summary>调试用: 决策落点 (章@offset..offset_end)。</summary>
     public string OffsetText => Decision is { Offset: int o } d

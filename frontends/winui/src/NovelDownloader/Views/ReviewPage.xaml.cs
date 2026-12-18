@@ -270,6 +270,32 @@ public sealed partial class ReviewPage : Page
         }
     }
 
+    /// <summary>
+    /// v1.46.0 人工裁决: 把一行 manual 差异按用户选的版本改写为 keep/replace。
+    ///
+    /// ComboBox 的选项文本是"<版本id> · <文件名>", 这里取出前面的 id 交给
+    /// ViewModel; 选定后该行不再需要人工裁决, 用户可以勾选并应用修复。
+    /// </summary>
+    private void ManualDecide_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ReportIssueRow row)
+        {
+            return;
+        }
+        // 找到同一行里的下拉框(按钮与它是兄弟节点)
+        var panel = (sender as FrameworkElement)?.Parent as Panel;
+        var pick = panel?.Children.OfType<ComboBox>().FirstOrDefault();
+        var text = pick?.SelectedItem as string;
+        var versionId = text?.Split('·')[0].Trim();
+        if (string.IsNullOrEmpty(versionId))
+        {
+            ViewModel.Status = "请先在下拉框里选择一个版本";
+            return;
+        }
+        row.ApplyManualDecision(versionId);
+        ViewModel.Status = "已按人工裁决设置该处(勾选后点「修复」生成修复版)";
+    }
+
     /// <summary>应用修复: 勾选项发 repair.apply (后端替换/补章后重新导出覆盖)。</summary>
     private async void ApplyRepair_Click(object sender, RoutedEventArgs e)
         => await UiGuard.Run("应用修复", () => ApplyRepair_ClickAsync(sender, e));

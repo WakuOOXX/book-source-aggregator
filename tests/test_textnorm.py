@@ -219,6 +219,50 @@ class OpenccFallbackTests(unittest.TestCase):
             tn._T2S_CACHE.update(old_cache)
 
 
+class PinyinStripTests(unittest.TestCase):
+    """v1.46.0: 括号注音剔除(只用于比对层, 不影响产物)。"""
+
+    def test_round_and_square_brackets(self):
+        self.assertEqual(tn.strip_pinyin("饕餮(tāo tiè)现身"),
+                         "饕餮现身")
+        self.assertEqual(tn.strip_pinyin("饕餮[tāo tiè]现身"),
+                         "饕餮现身")
+        self.assertEqual(tn.strip_pinyin("饕餮（tāo tiè）现身"),
+                         "饕餮现身")
+
+    def test_normal_parenthesis_kept(self):
+        """正常中文括注不能被误删。"""
+        for s in ("他说(他笑了)一句", "（第一部）开始", "（注：此处有误）"):
+            self.assertEqual(tn.strip_pinyin(s), s, s)
+
+    def test_indexed_map_stays_aligned(self):
+        raw = "前文饕餮(tāo tiè)后文"
+        text, idx = tn.strip_pinyin_indexed(raw)
+        self.assertEqual(text, "前文饕餮后文")
+        self.assertEqual(len(text), len(idx))
+        for pos, raw_i in enumerate(idx):
+            self.assertEqual(raw[raw_i], text[pos], pos)
+
+    def test_no_pinyin_is_identity(self):
+        self.assertEqual(tn.strip_pinyin("普通正文。"), "普通正文。")
+
+
+class WhitespaceEquivalenceTests(unittest.TestCase):
+    """v1.46.0 用户红线: 比对时忽略空白符、压缩空行。"""
+
+    def test_tab_and_fullwidth_space_ignored(self):
+        self.assertEqual(tn.align_normalize("a\t\tb\u3000\u3000c"),
+                         "a b c")
+
+    def test_many_blank_lines_collapsed(self):
+        for s in ("a\n\n\n\nb", "a\n \n\t\n\u3000\nb", "a\n\n \n\n\nb"):
+            self.assertEqual(tn.align_normalize(s), "a\n\nb", repr(s))
+
+    def test_equiv_drops_all_whitespace(self):
+        self.assertEqual(tn.norm_equiv("他 说 \t 好 。"),
+                         tn.norm_equiv("他说好。"))
+
+
 class PackagedDependencyTests(unittest.TestCase):
     """opencc 引入的连带配置: spec / README / bat 三处都要有。"""
 
@@ -239,6 +283,18 @@ class PackagedDependencyTests(unittest.TestCase):
             encoding="utf-8", errors="replace")
         self.assertIn("opencc", bat)
         self.assertNotIn("diff-match-patch", bat)
+
+    def test_spec_packages_typo_data(self):
+        """v1.46.0: 错别字词典必须打进安装包, 否则词库退化成 4 条兜底。"""
+        spec = (ROOT / "installer" / "backend.spec").read_text(
+            encoding="utf-8")
+        self.assertIn("core", spec)
+        self.assertIn("data", spec)
+        self.assertIn("typo_datas", spec)
+        # 数据目录真的存在且三份文件齐全
+        d = ROOT / "core" / "data"
+        for name in ("typo_pairs.json", "typo_suspect.json", "typo_deny.json"):
+            self.assertTrue((d / name).is_file(), "缺 %s" % name)
 
 
 if __name__ == "__main__":

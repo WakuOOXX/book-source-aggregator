@@ -1,0 +1,4563 @@
+{
+ "_source": "shibing624/pycorrector tests/custom_confusion.txt",
+ "_license": "Apache-2.0",
+ "_generator": "tools/build_typo_pairs.py",
+ "_note": "拒绝层: 合法词/的地得/双向歧义/单字, 永不自动替换",
+ "pairs": [
+  {
+   "wrong": "下明",
+   "right": "小明",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "些日会",
+   "right": "生日会",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "他杏林",
+   "right": "他姓林",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "份内",
+   "right": "分内",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "份外",
+   "right": "分外",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "便很帅",
+   "right": "变很帅",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "做声",
+   "right": "作声",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "冈来",
+   "right": "刚来",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "再机场",
+   "right": "在机场",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "冬天件",
+   "right": "冬天间",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "出你",
+   "right": "祝你",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "发生国",
+   "right": "发生过",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "台湾采",
+   "right": "台湾菜",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "哪哩",
+   "right": "哪里",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "哪理",
+   "right": "哪里",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "在加上",
+   "right": "再加上",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "坐者",
+   "right": "坐着",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "处里",
+   "right": "处理",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "够猫",
+   "right": "狗猫",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "奇给我",
+   "right": "寄给我",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "她门",
+   "right": "她们",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "学玩了",
+   "right": "学完了",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "定车",
+   "right": "停车",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "对们",
+   "right": "对门",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "岗来",
+   "right": "刚来",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "座公车",
+   "right": "坐公车",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "座捷运",
+   "right": "坐捷运",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "座火车",
+   "right": "坐火车",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "座飞机",
+   "right": "坐飞机",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "很哩",
+   "right": "很累",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "很日",
+   "right": "很热",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "很来",
+   "right": "很累",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "恨高兴",
+   "right": "很高兴",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "情你",
+   "right": "请你",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "感在",
+   "right": "改在",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "戴我",
+   "right": "载我",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "招莫",
+   "right": "招募",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "换给",
+   "right": "还给",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "有孔",
+   "right": "有空",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "有控",
+   "right": "有空",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "未普边",
+   "right": "未普遍",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "本份",
+   "right": "本分",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "林美妹",
+   "right": "林美美",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "根冒",
+   "right": "感冒",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "棒他",
+   "right": "帮他",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "歹去",
+   "right": "带去",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "沾着",
+   "right": "站着",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "沾起来",
+   "right": "站起来",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "混身",
+   "right": "浑身",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "湖涂",
+   "right": "糊涂",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "爬上",
+   "right": "爬山",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "理面",
+   "right": "里面",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "生上",
+   "right": "身上",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "生体",
+   "right": "身体",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "痕累",
+   "right": "很累",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "红虹",
+   "right": "红红",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "纲来",
+   "right": "刚来",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "结昏",
+   "right": "结婚",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "腾她",
+   "right": "等她",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "花着",
+   "right": "花招",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "裁板",
+   "right": "裁判",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "请办我",
+   "right": "请帮我",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "请座",
+   "right": "请坐",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "贰心",
+   "right": "二心",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "跟美",
+   "right": "很美",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "身提",
+   "right": "身体",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "这哩",
+   "right": "这里",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "那理",
+   "right": "那里",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "长爱文",
+   "right": "张爱文",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "间妈妈",
+   "right": "见妈妈",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "障爱文",
+   "right": "张爱文",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "难德",
+   "right": "南德",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "题及",
+   "right": "提及",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "风京",
+   "right": "风景",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "风镜",
+   "right": "风景",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "餐订",
+   "right": "餐厅",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "高心",
+   "right": "高兴",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "高现",
+   "right": "高兴",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "黄历",
+   "right": "皇历",
+   "reason": "人工核验剔除"
+  },
+  {
+   "wrong": "座７１６号的公车",
+   "right": "坐７１６号的公车",
+   "reason": "含非汉字"
+  },
+  {
+   "wrong": "微·信",
+   "right": "微信",
+   "reason": "含非汉字"
+  },
+  {
+   "wrong": "３０份钟",
+   "right": "３０分钟",
+   "reason": "含非汉字"
+  },
+  {
+   "wrong": "不拘导",
+   "right": "不知道",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "乐和和",
+   "right": "乐呵呵",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "估停站",
+   "right": "古亭站",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "修系",
+   "right": "休息",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "做神马",
+   "right": "做什么",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "单让",
+   "right": "当然",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "吗吗",
+   "right": "妈妈",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "太样兵",
+   "right": "太阳饼",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "孤另另",
+   "right": "孤零零",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "建慷",
+   "right": "健康",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "式式看",
+   "right": "试试看",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "恨情张",
+   "right": "很紧张",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "恨票亮",
+   "right": "很漂亮",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "息缓",
+   "right": "喜欢",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "愿赖",
+   "right": "原来",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "或着市",
+   "right": "或者是",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "批具",
+   "right": "啤酒",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "抱见阿",
+   "right": "抱歉啊",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "搜已",
+   "right": "所以",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "搭连",
+   "right": "褡裢",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "新家波",
+   "right": "新加坡",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "旁皇",
+   "right": "彷徨",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "昭显机",
+   "right": "照相机",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "枝捂",
+   "right": "支吾",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "泰泰",
+   "right": "太太",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "潮忽忽",
+   "right": "潮乎乎",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "烤师",
+   "right": "考试",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "票凉",
+   "right": "漂亮",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "紧裤",
+   "right": "辛苦",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "美邦法",
+   "right": "没办法",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "苏嘉",
+   "right": "暑假",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "蓝缕",
+   "right": "褴褛",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "虎魄",
+   "right": "琥珀",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "词反",
+   "right": "吃饭",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "读哩",
+   "right": "独立",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "还而",
+   "right": "孩儿",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "钟就",
+   "right": "终究",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "铛铛",
+   "right": "当当",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "银董",
+   "right": "运动",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "闹烘烘",
+   "right": "闹哄哄",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "闹轰轰",
+   "right": "闹哄哄",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "除去完",
+   "right": "出去玩",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "雄纠纠",
+   "right": "雄赳赳",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "雕弊",
+   "right": "凋敝",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "零丁",
+   "right": "伶仃",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "青跨",
+   "right": "情况",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "靠事",
+   "right": "考试",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "飘渺",
+   "right": "缥缈",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "黑鸦鸦",
+   "right": "黑压压",
+   "reason": "形态不符(非单字替换)"
+  },
+  {
+   "wrong": "一把很大的化",
+   "right": "一把很大的花",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "一间一间的关必",
+   "right": "一间一间地关闭",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "一间一间的在建造",
+   "right": "一间一间地在建造",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "上免得分析",
+   "right": "上面的分析",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "不断的",
+   "right": "不断地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "不断的努力",
+   "right": "不断地努力",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "不断的增加",
+   "right": "不断地增加",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "不断的提高",
+   "right": "不断地提高",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "不断的改变",
+   "right": "不断地改变",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "不断的鼓励",
+   "right": "不断地鼓励",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "乎很大的吸",
+   "right": "呼很大的吸",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "事等我女朋友的",
+   "right": "是等我女朋友的",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "交他的朋友",
+   "right": "教他的朋友",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "亲爱的少年门",
+   "right": "亲爱的少年们",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "今天得计画",
+   "right": "今天的计画",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "仔细的观察",
+   "right": "仔细地观察",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "他们得不负责任的态度",
+   "right": "他们的不负责任的态度",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "他们的采",
+   "right": "他们的菜",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "他得生活费",
+   "right": "他的生活费",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "他的华",
+   "right": "他的话",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "他的婉",
+   "right": "他的腕",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "以开发地区",
+   "right": "已开发地区",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "你道德地旁",
+   "right": "你到的地方",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "做二九七的公车",
+   "right": "坐二九七的公车",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "做八八的公车",
+   "right": "坐八八的公车",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "全心全力的",
+   "right": "全心全力地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "全面的规划",
+   "right": "全面地规划",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "兴奋得",
+   "right": "兴奋地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "再黑板写的东西",
+   "right": "在黑板写的东西",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "出租得事",
+   "right": "出租的事",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "勇敢得",
+   "right": "勇敢地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "单纯的说",
+   "right": "单纯地说",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "又漂亮的衣服",
+   "right": "有漂亮的衣服",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "变的困难",
+   "right": "变得困难",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "变的很轻松",
+   "right": "变得很轻松",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "变的更大",
+   "right": "变得更大",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "变的更良好",
+   "right": "变得更良好",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "台湾得风景",
+   "right": "台湾的风景",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "回越南得时候",
+   "right": "回越南的时候",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "坻里",
+   "right": "地理",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "多付出地几十倍",
+   "right": "多付出的几十倍",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "大幅度的提升",
+   "right": "大幅度地提升",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "大的家",
+   "right": "他的家",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "天地无垠",
+   "right": "天地无限",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "好好地经验",
+   "right": "好好的经验",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "好好的准备",
+   "right": "好好地准备",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "学习地意愿",
+   "right": "学习的意愿",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "学习的很愉快",
+   "right": "学习得很愉快",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "带来得危机",
+   "right": "带来的危机",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "帮别的学生的芒",
+   "right": "帮别的学生的忙",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "年轻得夫妇",
+   "right": "年轻的夫妇",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "幸福快乐的过",
+   "right": "幸福快乐地过",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "庆祝地会",
+   "right": "庆祝的会",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "开心得",
+   "right": "开心地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "弄多的很快",
+   "right": "弄多得很快",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "录的",
+   "right": "绿的",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "待你的国家",
+   "right": "到你的国家",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "很好得一份工作",
+   "right": "很好的一份工作",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "得意扬扬",
+   "right": "得意洋洋",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "怎么形成地",
+   "right": "怎么形成的",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "慎重的希望",
+   "right": "慎重地希望",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "成功的制定",
+   "right": "成功地制定",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "我要会我的国家",
+   "right": "我要回我的国家",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "我要座得巴士",
+   "right": "我要坐的巴士",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "所担任的是有限",
+   "right": "所担任的事有限",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "找的时间",
+   "right": "找个时间",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "持续的",
+   "right": "持续地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "持续的下降",
+   "right": "持续地下降",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "控的时间",
+   "right": "空的时间",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "握着我的朋友",
+   "right": "我找我的朋友",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "放心地生活",
+   "right": "放心的生活",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "时间一天一天的过去",
+   "right": "时间一天一天地过去",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "最前的子",
+   "right": "最前的字",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "最有名的采",
+   "right": "最有名的菜",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "最难得课",
+   "right": "最难的课",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "有效的规划",
+   "right": "有效地规划",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "有趣的说到",
+   "right": "有趣地说到",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "来我的家完",
+   "right": "来我的家玩",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "来的这么快",
+   "right": "来得这么快",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "死心踏地",
+   "right": "死心塌地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "比年长者来的多",
+   "right": "比年长者来得多",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "渐渐的增加",
+   "right": "渐渐地增加",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "渐渐的形成",
+   "right": "渐渐地形成",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "漂亮的术",
+   "right": "漂亮的树",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "漂漂亮亮地风景",
+   "right": "漂漂亮亮的风景",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "热心的不得了",
+   "right": "热心得不得了",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "玩的横高兴",
+   "right": "玩得很高兴",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "由其固定的速度",
+   "right": "有其固定的速度",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "直接的被感受",
+   "right": "直接地被感受",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "相对得",
+   "right": "相对地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "相对得坏处",
+   "right": "相对的坏处",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "相对的减少",
+   "right": "相对地减少",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "相对的提高",
+   "right": "相对地提高",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "看得是美国电影",
+   "right": "看的是美国电影",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "真得",
+   "right": "值得",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "真得是坏人",
+   "right": "真的是坏人",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "真的事对",
+   "right": "真的是对",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "组宠物的人",
+   "right": "租宠物的人",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "耐心的教育",
+   "right": "耐心地教育",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "自然而然的",
+   "right": "自然而然地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "表达的是",
+   "right": "表达的事",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "表面的看",
+   "right": "表面地看",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "觉得贰",
+   "right": "觉得饿",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "解我的朋友",
+   "right": "请我的朋友",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "负担地因素",
+   "right": "负担的因素",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "过的不错",
+   "right": "过得不错",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "过的很开心",
+   "right": "过得很开心",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "适当的生育",
+   "right": "适当地生育",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "邓的时候",
+   "right": "等的时候",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "重要得东西",
+   "right": "重要的东西",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "长远的看",
+   "right": "长远地看",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "非常的宝贵",
+   "right": "非常地宝贵",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "非常的珍贵",
+   "right": "非常地珍贵",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "餲得不得了",
+   "right": "渴得不得了",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "高兴得",
+   "right": "高兴地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "高兴的不得了",
+   "right": "高兴得不得了",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "高高兴兴的",
+   "right": "高高兴兴地",
+   "reason": "的地得"
+  },
+  {
+   "wrong": "一揽子货币",
+   "right": "一篮子货币",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "一整天水乐",
+   "right": "一整天睡了",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "一毛不陪",
+   "right": "一毛不赔",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "一落千仗",
+   "right": "一落千丈",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "一起去把",
+   "right": "一起去吧",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "一蹋糊涂",
+   "right": "一塌糊涂",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "一长争段",
+   "right": "一长争短",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "三个凑皮匠",
+   "right": "三个臭皮匠",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "不好亿思",
+   "right": "不好意思",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "不好以时",
+   "right": "不好意思",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "不径而走",
+   "right": "不胫而走",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "严惩不怠",
+   "right": "严惩不贷",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "严谨公款吃喝",
+   "right": "严禁公款吃喝",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "个中各样",
+   "right": "各种各样",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "中华人名共和国",
+   "right": "中华人民共和国",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "中国共产常",
+   "right": "中国共产党",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "主在乡下",
+   "right": "住在乡下",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "举足无措",
+   "right": "手足无措",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "乐与减少",
+   "right": "乐于减少",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "了所学校",
+   "right": "各所学校",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "二零五龄年",
+   "right": "二零五零年",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "五采缤纷",
+   "right": "五彩缤纷",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "交马上停车",
+   "right": "叫马上停车",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "从德国莱",
+   "right": "从德国来",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "他清她吃饭",
+   "right": "他请她吃饭",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "以开发国家",
+   "right": "已开发国家",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "休息一点",
+   "right": "休息一天",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "但靠一份收入",
+   "right": "单靠一份收入",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "作为探讨",
+   "right": "做为探讨",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "作些政策",
+   "right": "做些政策",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "公司排我",
+   "right": "公司派我",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "六根礼拜日",
+   "right": "六跟礼拜日",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "兴亡周期率",
+   "right": "兴亡周期律",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "兴起不好",
+   "right": "心情不好",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "兴高彩列",
+   "right": "兴高采烈",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "内容懂不清楚",
+   "right": "内容都不清楚",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "再庆祝一次把",
+   "right": "再庆祝一次吧",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "再开一个好把",
+   "right": "再开一个好吧",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "再服务业",
+   "right": "在服务业",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "再起床呢",
+   "right": "在起床呢",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "化了半个小时",
+   "right": "花了半个小时",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "化夏子孙",
+   "right": "华夏子孙",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "化学成份",
+   "right": "化学成分",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "北老师骂他",
+   "right": "怕老师骂他",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "十五分种",
+   "right": "十五分钟",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "十只路口",
+   "right": "十字路口",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "十子路口",
+   "right": "十字路口",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "华为泡影",
+   "right": "化为泡影",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "单独二胎",
+   "right": "单独二孩",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "厉害关系",
+   "right": "利害关系",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "又高又受",
+   "right": "又高又瘦",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "发人深醒",
+   "right": "发人深省",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "发杨广大",
+   "right": "发扬光大",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "台我无聊",
+   "right": "太过无聊",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "台配种战",
+   "right": "台北总站",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "各我妈妈",
+   "right": "给我妈妈",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "合唱父系语法",
+   "right": "和常复习语法",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "和一点饮料",
+   "right": "喝一点饮料",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "唐僧帅徒",
+   "right": "唐僧师徒",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "回来台湾",
+   "right": "会来台湾",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "在过几十年",
+   "right": "再过几十年",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "在马上去",
+   "right": "再马上去",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "壤大众理解",
+   "right": "让大众理解",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "多某些人来说",
+   "right": "对某些人来说",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "大人常委会",
+   "right": "人大常委会",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "她九打电话",
+   "right": "她就打电话",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "好久没间",
+   "right": "好久没见",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "岂有此里",
+   "right": "岂有此理",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "已经再发生了",
+   "right": "已经在发生了",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "师什么公车",
+   "right": "是什么公车",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "常不一样",
+   "right": "穿不一样",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "年少气胜",
+   "right": "年少气盛",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "座呢个公车",
+   "right": "坐那个公车",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "开发看经济",
+   "right": "开发和经济",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "形像代言人",
+   "right": "形象代言人",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "心力绞碎",
+   "right": "心力交瘁",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "忠于等到了",
+   "right": "终于等到了",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "恶讯循环",
+   "right": "恶性循环",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "情你去吃饭",
+   "right": "请你去吃饭",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "我借你们",
+   "right": "我接你们",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "我想情你",
+   "right": "我想请你",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "我票告诉您",
+   "right": "我要告诉您",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "所以问题",
+   "right": "所有问题",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "手医学治疗",
+   "right": "受医学治疗",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "才陪吵醒",
+   "right": "才被吵醒",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "把输给弄丢",
+   "right": "把书给弄丢",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "拟越来越漂亮",
+   "right": "妳越来越漂亮",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "推称出新",
+   "right": "推陈出新",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "摸棱两可",
+   "right": "模棱两可",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "改很多幼稚园",
+   "right": "盖很多幼稚园",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "教育基精",
+   "right": "教育基金",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "数为至少四个人",
+   "right": "数位至少四个人",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "是天两夜",
+   "right": "四天两夜",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "月来越好",
+   "right": "越来越好",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "有没有控",
+   "right": "有没有空",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "有疑点藤",
+   "right": "有一点疼",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "朗朗称道",
+   "right": "琅琅称道",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "未日来临",
+   "right": "末日来临",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "杀一警百",
+   "right": "杀一儆百",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "根她坐公共汽车",
+   "right": "跟她坐公共汽车",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "根林美美去",
+   "right": "跟林美美去",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "正经八摆",
+   "right": "正经八百",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "死气白赖",
+   "right": "死乞白赖",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "清卖给我",
+   "right": "请买给我",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "游刀有余",
+   "right": "游刃有余",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "满头大汉",
+   "right": "满头大汗",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "玩着玩者",
+   "right": "玩着玩着",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "百年家具",
+   "right": "百年家居",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "睡过头把",
+   "right": "睡过头吧",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "票漂亮亮",
+   "right": "漂漂亮亮",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "秀外惠中",
+   "right": "秀外慧中",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "科学发展现",
+   "right": "科学发展观",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "秘密歪斜",
+   "right": "秘密外泄",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "约来越晚",
+   "right": "越来越晚",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "缠能拯救",
+   "right": "才能拯救",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "缠能收割",
+   "right": "才能收割",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "美仑美幻",
+   "right": "美轮美奂",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "老师文学生",
+   "right": "老师问学生",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "考利以下",
+   "right": "考虑一下",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "花狸狐哨",
+   "right": "花里胡哨",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "莫斯汉堡",
+   "right": "摩斯汉堡",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "落腮胡子",
+   "right": "络腮胡子",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "血浓与水",
+   "right": "血浓于水",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "装聋做哑",
+   "right": "装聋作哑",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "西办加话",
+   "right": "西班牙话",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "要作塑胶袋",
+   "right": "要做塑胶袋",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "言不由中",
+   "right": "言不由衷",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "讨润以下",
+   "right": "讨论一下",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "谈着谈者",
+   "right": "谈着谈着",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "谈笑风声",
+   "right": "谈笑风生",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "赛翁失马",
+   "right": "塞翁失马",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "越来越底",
+   "right": "越来越低",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "踏青我们",
+   "right": "他请我们",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "轰堂大笑",
+   "right": "哄堂大笑",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "辕动比赛",
+   "right": "运动比赛",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "这样以来",
+   "right": "这样一来",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "进一份力",
+   "right": "尽一份力",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "迫不急待",
+   "right": "迫不及待",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "通货膨涨",
+   "right": "通货膨胀",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "里学校很近",
+   "right": "离学校很近",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "闪烁其辞",
+   "right": "闪烁其词",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "青少年门",
+   "right": "青少年们",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "骨瘦如豺",
+   "right": "骨瘦如柴",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "黑古龙冬",
+   "right": "黑咕隆咚",
+   "reason": "超3字"
+  },
+  {
+   "wrong": "覆信",
+   "right": "复信",
+   "reason": "错词含繁体"
+  },
+  {
+   "wrong": "一阙",
+   "right": "一阕",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "七点锺",
+   "right": "七点钟",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "三十分锺",
+   "right": "三十分钟",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "不咀导",
+   "right": "不知道",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "不彷",
+   "right": "不妨",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "个纾",
+   "right": "个数",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "乐孜孜",
+   "right": "乐滋滋",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "五痨七伤",
+   "right": "五劳七伤",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "亘多医疗费用",
+   "right": "更多医疗费用",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "交弮",
+   "right": "交卷",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "仓遑",
+   "right": "仓皇",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "令人發指",
+   "right": "令人髮指",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "休葸",
+   "right": "休息",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "保镳",
+   "right": "保镖",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "俶傥",
+   "right": "倜傥",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "僱佣",
+   "right": "僱用",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "公车佔",
+   "right": "公车站",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "再接再砺",
+   "right": "再接再厉",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "刬除",
+   "right": "铲除",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "卸傤",
+   "right": "卸载",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "只有妳",
+   "right": "只有你",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "号咷",
+   "right": "号啕",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "吃葚么",
+   "right": "吃什么",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "呼蚩",
+   "right": "呼哧",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "哒哒",
+   "right": "嗒嗒",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "唷意思",
+   "right": "有意思",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "嘹喨",
+   "right": "嘹亮",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "噏动",
+   "right": "翕动",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "嚎咷",
+   "right": "号啕",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "囹圉",
+   "right": "囹圄",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "坚帧不移",
+   "right": "坚贞不移",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "埤酒",
+   "right": "啤酒",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "夙儒",
+   "right": "宿儒",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "夙来",
+   "right": "素来",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "多馀",
+   "right": "多于",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "大明哏他朋友",
+   "right": "大明跟他朋友",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "妳会时后",
+   "right": "妳回时候",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "妳怎么了",
+   "right": "你怎么了",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "学姣",
+   "right": "学校",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "寮解",
+   "right": "了解",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "寰麟",
+   "right": "婚礼",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "岑么样",
+   "right": "怎么样",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "弘旨",
+   "right": "宏旨",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "弘论",
+   "right": "宏论",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "微亅信",
+   "right": "微信",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "怎嚜",
+   "right": "怎么",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "怎嚜走",
+   "right": "怎么走",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "恭惟",
+   "right": "恭维",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "悾怕",
+   "right": "恐怕",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "情怳",
+   "right": "情况",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "惓惓",
+   "right": "拳拳",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "惨澹",
+   "right": "惨淡",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "慓悍",
+   "right": "剽悍",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "懹人民自己选择",
+   "right": "让人民自己选择",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "我回想妳们",
+   "right": "我会想你们",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "手摽",
+   "right": "手表",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "打篹",
+   "right": "打算",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "掱手",
+   "right": "扒手",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "搭赸",
+   "right": "搭讪",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "搳拳",
+   "right": "划拳",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "撘公车",
+   "right": "搭公车",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "日本蔡",
+   "right": "日本菜",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "暱友打算",
+   "right": "你有打算",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "杂遝",
+   "right": "杂沓",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "李佬时",
+   "right": "李老师",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "枓拱",
+   "right": "斗拱",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "枓栱",
+   "right": "斗拱",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "欷歔",
+   "right": "唏嘘",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "没人琣他",
+   "right": "没人陪他",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "浅溥",
+   "right": "浅薄",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "溟溟",
+   "right": "冥冥",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "澹泊",
+   "right": "淡泊",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "澹然",
+   "right": "淡然",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "点蔡",
+   "right": "点菜",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "炽爱",
+   "right": "挚爱",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "烂缦",
+   "right": "烂漫",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "热剌剌",
+   "right": "热辣辣",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "牛崽裤",
+   "right": "牛仔裤",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "痲疹",
+   "right": "麻疹",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "痲痹",
+   "right": "麻痹",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "痲风",
+   "right": "麻风",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "瘜肉",
+   "right": "息肉",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "皮簧",
+   "right": "皮黄",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "盘跚",
+   "right": "蹒跚",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "盘陁",
+   "right": "盘陀",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "真恭喜妳阿",
+   "right": "真恭喜妳啊",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "眼靓",
+   "right": "眼睛",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "眽眽",
+   "right": "脉脉",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "瞅天",
+   "right": "秋天",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "秣马利兵",
+   "right": "秣马厉兵",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "秣马砺兵",
+   "right": "秣马厉兵",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "稨豆",
+   "right": "扁豆",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "答讪",
+   "right": "搭讪",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "絣干",
+   "right": "饼干",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "纾缓",
+   "right": "舒缓",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "绅仕",
+   "right": "绅士",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "羊羯子",
+   "right": "羊蝎子",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "舢舨",
+   "right": "舢板",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "荜路蓝缕",
+   "right": "筚路蓝缕",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "菁华",
+   "right": "精华",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "菾菜",
+   "right": "甜菜",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "萹豆",
+   "right": "扁豆",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蔘加",
+   "right": "参加",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蕃衍",
+   "right": "繁衍",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蕉萃",
+   "right": "憔悴",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "薰陶",
+   "right": "熏陶",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "藊豆",
+   "right": "扁豆",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蛰人",
+   "right": "蜇人",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蟠据",
+   "right": "盘踞",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蟠曲",
+   "right": "盘曲",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蟠根错节",
+   "right": "盘根错节",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蟠石",
+   "right": "磐石",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蟠踞",
+   "right": "盘踞",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "衣衿",
+   "right": "衣襟",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "补靪",
+   "right": "补丁",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "装璜",
+   "right": "装潢",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "褓姆",
+   "right": "保姆",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "褡联",
+   "right": "褡裢",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "褡连",
+   "right": "褡裢",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "视阈",
+   "right": "视域",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "証明",
+   "right": "证明",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "负嵎顽抗",
+   "right": "负隅顽抗",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "赒济",
+   "right": "周济",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "趼子",
+   "right": "茧子",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "踉蹡",
+   "right": "踉跄",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "踌蹰",
+   "right": "踌躇",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "踟躇",
+   "right": "踟蹰",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蹀血",
+   "right": "喋血",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蹓弯儿",
+   "right": "遛弯儿",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "蹓跶",
+   "right": "溜达",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "轱轳",
+   "right": "轱辘",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "连袂",
+   "right": "联袂",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "逗遛",
+   "right": "逗留",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "遁辞",
+   "right": "遁词",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "锋铓",
+   "right": "锋芒",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "锢疾",
+   "right": "痼疾",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "雀瘢",
+   "right": "雀斑",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "雕敝",
+   "right": "凋敝",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "霪雨",
+   "right": "淫雨",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "音龠",
+   "right": "音乐",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "飘眇",
+   "right": "缥缈",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "飘邈",
+   "right": "缥缈",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "飘飖",
+   "right": "飘摇",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "餵了",
+   "right": "为了",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "馔衣服",
+   "right": "穿衣服",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "香菰",
+   "right": "香菇",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "骄奢淫佚",
+   "right": "骄奢淫逸",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "骠了",
+   "right": "漂亮",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "鬼哭狼嗥",
+   "right": "鬼哭狼嚎",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "鲠直",
+   "right": "耿直",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "黑鼓隆咚",
+   "right": "黑咕隆咚",
+   "reason": "错词含非常用字"
+  },
+  {
+   "wrong": "一倡百和",
+   "right": "一唱百和",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "一前",
+   "right": "以前",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "一古脑儿",
+   "right": "一股脑儿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "一后",
+   "right": "以后",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "一榻糊涂",
+   "right": "一塌糊涂",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "一槌定音",
+   "right": "一锤定音",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "一相情愿",
+   "right": "一厢情愿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "丁宁",
+   "right": "叮咛",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "上方宝剑",
+   "right": "尚方宝剑",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "下起",
+   "right": "下去",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "不单",
+   "right": "不但",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "不啻",
+   "right": "不是",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "东不拉",
+   "right": "冬不拉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "东四",
+   "right": "东西",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "丢三拉四",
+   "right": "丢三落四",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "丫鬟",
+   "right": "丫环",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "丰富多采",
+   "right": "丰富多彩",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "串连",
+   "right": "串联",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "义无返顾",
+   "right": "义无反顾",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "乱烘烘",
+   "right": "乱哄哄",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "二簧",
+   "right": "二黄",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "云豆",
+   "right": "芸豆",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "交待",
+   "right": "交代",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "人材",
+   "right": "人才",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "仓惶",
+   "right": "仓皇",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "份量",
+   "right": "分量",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "伏侍",
+   "right": "服侍",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "伏法",
+   "right": "服法",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "伏罪",
+   "right": "服罪",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "伶牙利齿",
+   "right": "伶牙俐齿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "位于",
+   "right": "为于",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "低徊",
+   "right": "低回",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "余辉",
+   "right": "余晖",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "佳宾",
+   "right": "嘉宾",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "信口开合",
+   "right": "信口开河",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "俩个",
+   "right": "两个",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "俯首贴耳",
+   "right": "俯首帖耳",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "倒楣",
+   "right": "倒霉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "倔犟",
+   "right": "倔强",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "倘佯",
+   "right": "徜徉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "做秀",
+   "right": "作秀",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "傍边",
+   "right": "旁边",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "像貌",
+   "right": "相貌",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "元元本本",
+   "right": "原原本本",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "元煤",
+   "right": "原煤",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "光采",
+   "right": "光彩",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "公克",
+   "right": "功课",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "关连",
+   "right": "关联",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "兴高彩烈",
+   "right": "兴高采烈",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "内哄",
+   "right": "内讧",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "冒然",
+   "right": "贸然",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "凝炼",
+   "right": "凝练",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "几希",
+   "right": "继续",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "凭白无故",
+   "right": "平白无故",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "凭藉",
+   "right": "凭借",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "出谋画策",
+   "right": "出谋划策",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "分付",
+   "right": "吩咐",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "列子",
+   "right": "例子",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "利害",
+   "right": "厉害",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "刮刮叫",
+   "right": "呱呱叫",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "刹时",
+   "right": "霎时",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "刻划",
+   "right": "刻画",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "劝戒",
+   "right": "劝诫",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "办发",
+   "right": "办法",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "勾划",
+   "right": "勾画",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "勾针",
+   "right": "钩针",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "匍伏",
+   "right": "匍匐",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "化钱",
+   "right": "花钱",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "卤莽",
+   "right": "鲁莽",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "压宝",
+   "right": "押宝",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "压韵",
+   "right": "押韵",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "原意",
+   "right": "愿意",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "原故",
+   "right": "缘故",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "原由",
+   "right": "缘由",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "参预",
+   "right": "参与",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "反覆",
+   "right": "反复",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "发楞",
+   "right": "发愣",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "叙文",
+   "right": "序文",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "叙言",
+   "right": "序言",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "叫化子",
+   "right": "叫花子",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "可使",
+   "right": "可是",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "吃里扒外",
+   "right": "吃里爬外",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "名子",
+   "right": "名字",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "含胡",
+   "right": "含糊",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "启锚",
+   "right": "起锚",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "告戒",
+   "right": "告诫",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "和事老",
+   "right": "和事佬",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "哄动",
+   "right": "轰动",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "哑吧",
+   "right": "哑巴",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "唱工",
+   "right": "唱功",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "喘嘘嘘",
+   "right": "喘吁吁",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "喜孜孜",
+   "right": "喜滋滋",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "喝采",
+   "right": "喝彩",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "喽罗",
+   "right": "喽啰",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "嚎啕",
+   "right": "号啕",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "固步自封",
+   "right": "故步自封",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "固疾",
+   "right": "痼疾",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "图象",
+   "right": "图像",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "坐位",
+   "right": "座位",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "坐次",
+   "right": "座次",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "塌实",
+   "right": "踏实",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "夙怨",
+   "right": "宿怨",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "夙敌",
+   "right": "宿敌",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "够戗",
+   "right": "够呛",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "大放厥辞",
+   "right": "大放厥词",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "夫倡妇随",
+   "right": "夫唱妇随",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "夸大其辞",
+   "right": "夸大其词",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "夹肢窝",
+   "right": "胳肢窝",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "好高务远",
+   "right": "好高骛远",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "如雷灌耳",
+   "right": "如雷贯耳",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "妳们",
+   "right": "你们",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "委罪",
+   "right": "诿罪",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "委靡",
+   "right": "萎靡",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "姿式",
+   "right": "姿势",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "子实",
+   "right": "籽实",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "子棉",
+   "right": "籽棉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "子畜",
+   "right": "仔畜",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "子粒",
+   "right": "籽粒",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "孤伶伶",
+   "right": "孤零零",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "孤苦零丁",
+   "right": "孤苦伶仃",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "孤负",
+   "right": "辜负",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "学子",
+   "right": "学字",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "安份守己",
+   "right": "安分守己",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "宏亮",
+   "right": "洪亮",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "宏扬",
+   "right": "弘扬",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "定单",
+   "right": "订单",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "定婚",
+   "right": "订婚",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "定货",
+   "right": "订货",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "宫庭",
+   "right": "宫廷",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "家俱",
+   "right": "家具",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "宽洪大量",
+   "right": "宽宏大量",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "宿愿",
+   "right": "夙愿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "寒伧",
+   "right": "寒碜",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "寒颤",
+   "right": "寒战",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "小题大作",
+   "right": "小题大做",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "展转",
+   "right": "辗转",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "山查",
+   "right": "山楂",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "山颠",
+   "right": "山巅",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "峨嵋山",
+   "right": "峨眉山",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "工课",
+   "right": "功课",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "左证",
+   "right": "佐证",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "已定",
+   "right": "一定",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "希奇",
+   "right": "稀奇",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "希少",
+   "right": "稀少",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "希有",
+   "right": "稀有",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "希罕",
+   "right": "稀罕",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "带孝",
+   "right": "戴孝",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "常年累月",
+   "right": "长年累月",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "平空",
+   "right": "凭空",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "应为",
+   "right": "因为",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "座落",
+   "right": "坐落",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "延后",
+   "right": "然后",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "建在",
+   "right": "现在",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "开方",
+   "right": "开放",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "开时",
+   "right": "开始",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "开消",
+   "right": "开销",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "引伸",
+   "right": "引申",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "弘图",
+   "right": "宏图",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "弘愿",
+   "right": "宏愿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "归根结柢",
+   "right": "归根结底",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "当做",
+   "right": "当作",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "录相",
+   "right": "录像",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "录象",
+   "right": "录像",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "影象",
+   "right": "影像",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "御手",
+   "right": "驭手",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "必恭必敬",
+   "right": "毕恭毕敬",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "念道",
+   "right": "念叨",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "忿忿",
+   "right": "愤愤",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "忿怒",
+   "right": "愤怒",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "忿恨",
+   "right": "愤恨",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "思惟",
+   "right": "思维",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "思辩",
+   "right": "思辨",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "恍忽",
+   "right": "恍惚",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "悼辞",
+   "right": "悼词",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "情份",
+   "right": "情分",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟一",
+   "right": "唯一",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟其",
+   "right": "唯其",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟利是图",
+   "right": "唯利是图",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟命是从",
+   "right": "唯命是从",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟恐",
+   "right": "唯恐",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟我独尊",
+   "right": "唯我独尊",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惟独",
+   "right": "唯独",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "想望",
+   "right": "向往",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "惺松",
+   "right": "惺忪",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "慢说",
+   "right": "漫说",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "成份",
+   "right": "成分",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "戮力同心",
+   "right": "勠力同心",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "扇风点火",
+   "right": "煽风点火",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "扒犁",
+   "right": "爬犁",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "打冷颤",
+   "right": "打冷战",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "承上起下",
+   "right": "承上启下",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "折衷",
+   "right": "折中",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "报导",
+   "right": "报道",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "披星带月",
+   "right": "披星戴月",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "担搁",
+   "right": "耽搁",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "拾遗补阙",
+   "right": "拾遗补缺",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "指手划脚",
+   "right": "指手画脚",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "指摘",
+   "right": "指责",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "按部就班",
+   "right": "按步就班",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "挺而走险",
+   "right": "铤而走险",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "捣腾",
+   "right": "倒腾",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "授与",
+   "right": "授予",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "掉包",
+   "right": "调包",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "掉换",
+   "right": "调换",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "推委",
+   "right": "推诿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "搀假",
+   "right": "掺假",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "搀和",
+   "right": "掺和",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "搀杂",
+   "right": "掺杂",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "搭拉",
+   "right": "耷拉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "搭裢",
+   "right": "褡裢",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "摔交",
+   "right": "摔跤",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "摹仿",
+   "right": "模仿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "摹拟",
+   "right": "模拟",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "撤消",
+   "right": "撤销",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "撩乱",
+   "right": "缭乱",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "支解",
+   "right": "肢解",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "收伏",
+   "right": "收服",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "故技",
+   "right": "故伎",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "散逸",
+   "right": "散佚",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "文彩",
+   "right": "文采",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "旁证博引",
+   "right": "旁征博引",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "旋涡",
+   "right": "漩涡",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "无动于中",
+   "right": "无动于衷",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "无宁",
+   "right": "毋宁",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "无尚",
+   "right": "无上",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "无庸",
+   "right": "毋庸",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "无精打彩",
+   "right": "无精打采",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "日蚀",
+   "right": "日食",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "晖映",
+   "right": "辉映",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "智识",
+   "right": "知识",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "暖呼呼",
+   "right": "暖乎乎",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "暗度陈仓",
+   "right": "暗渡陈仓",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "暴光",
+   "right": "曝光",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "月蚀",
+   "right": "月食",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "木犀",
+   "right": "木樨",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "机伶",
+   "right": "机灵",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "杀风景",
+   "right": "煞风景",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "板球",
+   "right": "棒球",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "枝梧",
+   "right": "支吾",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "枪枝",
+   "right": "枪支",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "架式",
+   "right": "架势",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "标识",
+   "right": "标志",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "根柢",
+   "right": "根底",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "格登",
+   "right": "咯噔",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "案语",
+   "right": "按语",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "梗直",
+   "right": "耿直",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "梢公",
+   "right": "艄公",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "棒棰",
+   "right": "棒槌",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "模写",
+   "right": "摹写",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "殒落",
+   "right": "陨落",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "毂辘",
+   "right": "轱辘",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "比画",
+   "right": "比划",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "毛骨竦然",
+   "right": "毛骨悚然",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "毛骨耸然",
+   "right": "毛骨悚然",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "气门心",
+   "right": "气门芯",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "水份",
+   "right": "水分",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "水长船高",
+   "right": "水涨船高",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "污七八糟",
+   "right": "乌七八糟",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "沈思",
+   "right": "沉思",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "沙浆",
+   "right": "砂浆",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "沙糖",
+   "right": "砂糖",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "沙锅",
+   "right": "砂锅",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "沙鱼",
+   "right": "鲨鱼",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "波浪鼓",
+   "right": "拨浪鼓",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "波澜",
+   "right": "波兰",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "泻湖",
+   "right": "潟湖",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "洋琴",
+   "right": "扬琴",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "洗炼",
+   "right": "洗练",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "洗碗",
+   "right": "希望",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "流言飞语",
+   "right": "流言蜚语",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "浑沌",
+   "right": "混沌",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "浮图",
+   "right": "浮屠",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "消魂",
+   "right": "销魂",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "涵蓄",
+   "right": "含蓄",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "深醒",
+   "right": "深省",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "混水摸鱼",
+   "right": "浑水摸鱼",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "清流",
+   "right": "请留",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "渔汛",
+   "right": "鱼汛",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "渺视",
+   "right": "藐视",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "渺远",
+   "right": "邈远",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "湿渌渌",
+   "right": "湿漉漉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "源源本本",
+   "right": "原原本本",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "滴里嘟噜",
+   "right": "嘀里嘟噜",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "漂渺",
+   "right": "缥缈",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "漂零",
+   "right": "飘零",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "潮呼呼",
+   "right": "潮乎乎",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "澈底",
+   "right": "彻底",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "火伴",
+   "right": "伙伴",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "灯心",
+   "right": "灯芯",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "烂熳",
+   "right": "烂漫",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "热呼",
+   "right": "热乎",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "热呼呼",
+   "right": "热乎乎",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "热恼",
+   "right": "热闹",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "照像",
+   "right": "照相",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "狡滑",
+   "right": "狡猾",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "独脚戏",
+   "right": "独角戏",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "狼头",
+   "right": "榔头",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "狼籍",
+   "right": "狼藉",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "玩皮",
+   "right": "顽皮",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "玩艺儿",
+   "right": "玩意儿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "珍羞",
+   "right": "珍馐",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "班驳",
+   "right": "斑驳",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "甚么",
+   "right": "什么",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "留连",
+   "right": "流连",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "疯疯颠颠",
+   "right": "疯疯癫癫",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "疯瘫",
+   "right": "风瘫",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "疲塌",
+   "right": "疲沓",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "百废具兴",
+   "right": "百废俱兴",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "百页窗",
+   "right": "百叶窗",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "盘据",
+   "right": "盘踞",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "盘石",
+   "right": "磐石",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "直捷了当",
+   "right": "直截了当",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "直接了当",
+   "right": "直截了当",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "相像",
+   "right": "现象",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "省分",
+   "right": "省份",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "看做",
+   "right": "看作",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "真象",
+   "right": "真相",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "瞳人",
+   "right": "瞳仁",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "硬帮帮",
+   "right": "硬邦邦",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "硬梆梆",
+   "right": "硬邦邦",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "磁器",
+   "right": "瓷器",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "磨拳擦掌",
+   "right": "摩拳擦掌",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "磨擦",
+   "right": "摩擦",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "磬竹难书",
+   "right": "罄竹难书",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "神甫",
+   "right": "神父",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "禀承",
+   "right": "秉承",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "福份",
+   "right": "福分",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "称做",
+   "right": "称作",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "笔划",
+   "right": "笔画",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "笔心",
+   "right": "笔芯",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "答理",
+   "right": "搭理",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "答覆",
+   "right": "答复",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "策画",
+   "right": "策划",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "简炼",
+   "right": "简练",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "粘土",
+   "right": "黏土",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "粘性",
+   "right": "黏性",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "粘液",
+   "right": "黏液",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "粘稠",
+   "right": "黏稠",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "粘糊",
+   "right": "黏糊",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "精萃",
+   "right": "精粹",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "精采",
+   "right": "精彩",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "糜费",
+   "right": "靡费",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "糟塌",
+   "right": "糟蹋",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "糟踏",
+   "right": "糟蹋",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "红通通",
+   "right": "红彤彤",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "约莫",
+   "right": "约摸",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "给与",
+   "right": "给予",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "综合症",
+   "right": "综合征",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "编者案",
+   "right": "编者按",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "罗纹",
+   "right": "螺纹",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "翻然醒悟",
+   "right": "幡然醒悟",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "老趼",
+   "right": "老茧",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "而以",
+   "right": "而已",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "耽心",
+   "right": "担心",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "耽忧",
+   "right": "担忧",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "联接",
+   "right": "连接",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "联缀",
+   "right": "连缀",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "联贯",
+   "right": "连贯",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "股分",
+   "right": "股份",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "背理",
+   "right": "悖理",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "胡涂",
+   "right": "糊涂",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "胡蝶",
+   "right": "蝴蝶",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "脚色",
+   "right": "角色",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "脚门",
+   "right": "角门",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "自各儿",
+   "right": "自个儿",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "花消",
+   "right": "花销",
+   "reason": "错词是合法词"
+  },
+  {
+   "wrong": "茄克",
+   "right": "夹克",
+   "reason": "错词是合法词"
+  }
+ ]
+}

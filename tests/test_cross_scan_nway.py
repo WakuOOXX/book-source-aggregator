@@ -39,7 +39,7 @@ class OffsetMappingTests(unittest.TestCase):
         other = "前置内容。" + "正文" * 30 + "他笑道然后离开。" + "后置" * 30
         group = [_book("A.txt", [("第1章 开端", base)]),
                  _book("B.txt", [("第1章 开端", other)])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertEqual(len(issues), 1, issues)
         d = issues[0]["decision"]
         raw = _skeleton_text(group, "第1章 开端")
@@ -59,7 +59,7 @@ class OffsetMappingTests(unittest.TestCase):
                  "第三段正文内容。")
         group = [_book("A.txt", [("第1章", base)]),
                  _book("B.txt", [("第1章", other)])]
-        d = _decs(review.cross_scan(group))[0]
+        d = _decs(review.cross_scan(group, ai_enabled=True))[0]
         raw = _skeleton_text(group, "第1章")
         self.assertEqual(raw[d["offset"]:d["offset_end"]], "说")
 
@@ -69,7 +69,7 @@ class OffsetMappingTests(unittest.TestCase):
         other = "他说ＸＹＺ很好。正文" * 20
         group = [_book("A.txt", [("第1章", base)]),
                  _book("B.txt", [("第1章", other)])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         decs = _decs(issues)
         self.assertTrue(decs)
         raw = _skeleton_text(group, "第1章")
@@ -84,7 +84,7 @@ class OffsetMappingTests(unittest.TestCase):
         other = "起点" * 20 + "他笑道" + "终点" * 20
         group = [_book("A.txt", [("第1章", base)]),
                  _book("B.txt", [("第1章", other)])]
-        d = _decs(review.cross_scan(group))[0]
+        d = _decs(review.cross_scan(group, ai_enabled=True))[0]
         raw = _skeleton_text(group, "第1章")
         ctx = d["context"]
         # 上下文应是原文的真实邻接片段
@@ -99,7 +99,7 @@ class NwayPackTests(unittest.TestCase):
         group = [_book("A.txt", [("第1章", "甲说。" + "号" * 40)]),
                  _book("B.txt", [("第1章", "甲笑。" + "号" * 40)]),
                  _book("C.txt", [("第1章", "甲哭。" + "号" * 40)])]
-        d = _decs(review.cross_scan(group))[0]
+        d = _decs(review.cross_scan(group, ai_enabled=True))[0]
         ids = [v["id"] for v in d["versions"]]
         self.assertEqual(ids, ["A", "B", "C"])
         texts = [v["text"] for v in d["versions"]]
@@ -112,7 +112,7 @@ class NwayPackTests(unittest.TestCase):
         group = [_book("A.txt", [("第1章", "甲说。" + "号" * 40)]),
                  _book("B.txt", [("第1章", "甲笑。" + "号" * 40)]),
                  _book("C.txt", [("第1章", "甲哭。" + "号" * 40)])]
-        d = _decs(review.cross_scan(group))[0]
+        d = _decs(review.cross_scan(group, ai_enabled=True))[0]
         for v in d["versions"]:
             self.assertRegex(v["id"], r"^[A-Z]\d*$")
             self.assertIsInstance(v["id"], str)
@@ -122,7 +122,7 @@ class NwayPackTests(unittest.TestCase):
         short_body = "正文内容" * 50
         group = [_book("short.txt", [("第1章", short_body + "短")]),
                  _book("long.txt", [("第1章", long_body + "长")])]
-        d = _decs(review.cross_scan(group))[0]
+        d = _decs(review.cross_scan(group, ai_enabled=True))[0]
         skel = [v for v in d["versions"] if v["is_skeleton"]][0]
         self.assertEqual(skel["file"], "long.txt")
 
@@ -134,13 +134,13 @@ class ContinuousSpanTests(unittest.TestCase):
         a = head + "甲" * 3000 + tail
         b = head + "乙" * 3000 + tail
         group = [_book("A.txt", [("第1章", a)]), _book("B.txt", [("第1章", b)])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertEqual(len(issues), 1, "连续差异应聚为 1 处, 实际 %d" % len(issues))
 
     def test_one_char_diff_reported(self):
         group = [_book("A.txt", [("第1章", "他说道。" + "正文" * 50)]),
                  _book("B.txt", [("第1章", "他笑道。" + "正文" * 50)])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["decision"]["text"], "说")
 
@@ -148,7 +148,7 @@ class ContinuousSpanTests(unittest.TestCase):
         a = "一X二X三X四X五"
         b = "一A二A三A四A五"
         group = [_book("A.txt", [("第1章", a)]), _book("B.txt", [("第1章", b)])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertEqual(len(issues), 4, issues)
 
 
@@ -160,7 +160,7 @@ class VolumeGateTests(unittest.TestCase):
         group = [_book("stub.txt", [("第1章", stub)]),
                  _book("full.txt", [("第1章", full)]),
                  _book("full2.txt", [("第1章", full + "多一个字的差异。")])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         decs = _decs(issues)
         self.assertTrue(decs)
         d = decs[0]
@@ -174,7 +174,7 @@ class VolumeGateTests(unittest.TestCase):
         group = [_book("full.txt", [("第1章", body), ("第2章", body)]),
                  _book("partial.txt", [("第1章", body),
                                        ("第2章", body + "差异")])]
-        d = _decs(review.cross_scan(group))[0]
+        d = _decs(review.cross_scan(group, ai_enabled=True))[0]
         files = {v["file"] for v in d["versions"]}
         self.assertEqual(files, {"full.txt", "partial.txt"})
 
@@ -186,20 +186,20 @@ class ParagraphAlignTests(unittest.TestCase):
         epub_like = "第一段内容。\n\n\n第二段内容。\n\n\n\n第三段内容。"
         group = [_book("A.txt", [("第1章", txt)]),
                  _book("B.epub", [("第1章", epub_like)])]
-        issues = review.cross_scan(group)
+        issues = review.cross_scan(group, ai_enabled=True)
         self.assertEqual(issues, [], "排版差异不该上报: %s" % issues)
 
     def test_trailing_whitespace_no_diff(self):
         group = [_book("A.txt", [("第1章", "正文内容。  \n  下一段。")]),
                  _book("B.txt", [("第1章", "正文内容。\n下一段。")])]
-        self.assertEqual(review.cross_scan(group), [])
+        self.assertEqual(review.cross_scan(group, ai_enabled=True), [])
 
 
 class NormalizationEquivalenceTests(unittest.TestCase):
     def test_fullwidth_no_diff(self):
         group = [_book("A.txt", [("第1章", "他说ＡＢＣ很好。" * 20)]),
                  _book("B.txt", [("第1章", "他说ABC很好。" * 20)])]
-        self.assertEqual(review.cross_scan(group), [])
+        self.assertEqual(review.cross_scan(group, ai_enabled=True), [])
 
     def test_traditional_no_diff(self):
         from core.textnorm import _t2s_char
@@ -207,12 +207,12 @@ class NormalizationEquivalenceTests(unittest.TestCase):
             self.skipTest("opencc 不可用")
         group = [_book("A.txt", [("第1章", "漢字轉換測試。" * 20)]),
                  _book("B.txt", [("第1章", "汉字转换测试。" * 20)])]
-        self.assertEqual(review.cross_scan(group), [])
+        self.assertEqual(review.cross_scan(group, ai_enabled=True), [])
 
     def test_equivalence_can_be_disabled(self):
         group = [_book("A.txt", [("第1章", "他说ＡＢＣ很好。" * 20)]),
                  _book("B.txt", [("第1章", "他说ABC很好。" * 20)])]
-        issues = review.cross_scan(group, norm_enabled=False)
+        issues = review.cross_scan(group, norm_enabled=False, ai_enabled=True)
         # 关掉等价层后全角差异仍被 norm_text 的 NFKC 抹平(排版层), 所以仍无差异
         self.assertEqual(issues, [])
 
@@ -221,7 +221,7 @@ class MissingChapterTests(unittest.TestCase):
     def test_gap_reported(self):
         group = [_book("A.txt", [("第1章", "x" * 300), ("第2章", "y" * 300)]),
                  _book("B.txt", [("第1章", "x" * 300)])]
-        gaps = [i for i in review.cross_scan(group) if i["kind"] == "gap"]
+        gaps = [i for i in review.cross_scan(group, ai_enabled=True) if i["kind"] == "gap"]
         self.assertTrue(gaps)
 
 

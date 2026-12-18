@@ -206,6 +206,72 @@ def align_normalize(s):
     return align_normalize_indexed(s)[0]
 
 
+# ------------------------------------------------ 拼音注音剔除(v1.46.0) ---
+# 盗版站常在生僻字后加注音: "饕餮(tāo tiè)" / "饕餮[tāo tiè]"。
+# 只认"括号内全部是拉丁字母/声调符号/空格/分隔点"的片段 —— 正常括注
+# "(他笑了)"、"（第一部）" 不含拉丁字母, 不会被误删。
+_PINYIN_CHARS = r"A-Za-z\u00C0-\u024F\u0300-\u036F\u02B0-\u02FF\u00B7'’ "
+_PINYIN = re.compile(r"[(\[（【]\s*[%s]{2,}\s*[)\]）】]" % _PINYIN_CHARS)
+
+
+def strip_pinyin_indexed(s):
+    """剔除括号注音 → (文本, 每个字符在原文中的下标)。仅用于比对层。"""
+    chars = [(c, i) for i, c in enumerate(s or "")]
+    text = "".join(c for c, _ in chars)
+    if not _PINYIN.search(text):
+        return text, [i for _, i in chars]
+    keep, pos = [], 0
+    for m in _PINYIN.finditer(text):
+        keep.extend(chars[pos:m.start()])
+        pos = m.end()
+    keep.extend(chars[pos:])
+    return "".join(c for c, _ in keep), [i for _, i in keep]
+
+
+def strip_pinyin(s):
+    """剔除括号注音(不带下标)。仅用于比对层, 永不写回产物。"""
+    return strip_pinyin_indexed(s)[0]
+
+
+def strip_pinyin_indexed_map(text, idx_map):
+    """在 (文本, 下标表) 上剔除括号注音, 下标跟随。"""
+    if not _PINYIN.search(text):
+        return text, list(idx_map)
+    out_s, out_i, pos = [], [], 0
+    for m in _PINYIN.finditer(text):
+        out_s.append(text[pos:m.start()])
+        out_i.extend(idx_map[pos:m.start()])
+        pos = m.end()
+    out_s.append(text[pos:])
+    out_i.extend(idx_map[pos:])
+    return "".join(out_s), out_i
+
+
+def replace_pairs_indexed(text, idx_map, wrong, right):
+    """把 wrong 全部替换成 right, 下标跟随(产物记到 wrong 首字符下标)。
+
+    与 _replace_tracked 同口径; 用于"错别字归一"到比对层: 两版一处写
+    "帐号" 一处写 "账号" 时, 抹平后再比对就不会产生假差异。
+    """
+    if not wrong or wrong not in text:
+        return text, list(idx_map)
+    out_s, out_i, pos, n = [], [], 0, len(wrong)
+    while True:
+        k = text.find(wrong, pos)
+        if k < 0:
+            out_s.append(text[pos:])
+            out_i.extend(idx_map[pos:])
+            break
+        out_s.append(text[pos:k])
+        out_i.extend(idx_map[pos:k])
+        base = idx_map[k] if k < len(idx_map) else 0
+        for ch in right:
+            out_s.append(ch)
+            out_i.append(base)
+        pos = k + n
+    return "".join(out_s), out_i
+
+
 # ------------------------------------------------ 繁简(可选, 懒加载) ------
 _T2S = {"obj": None, "failed": False}
 _T2S_CACHE = {}

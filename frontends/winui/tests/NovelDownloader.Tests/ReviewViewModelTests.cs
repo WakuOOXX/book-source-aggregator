@@ -385,6 +385,72 @@ public class ReviewViewModelTests
         Assert.Equal(new[] { "accepted", "rejected", "local" }, states);
     }
 
+    // --------------------------------------- v1.46.0 人工裁决 (manual 项) --
+
+    [Fact]
+    public void ManualRow_OffersManualDecisionNotAutoRepair()
+    {
+        // 未开 AI 的大段差异: 有 decision(带 offset 与各版本文本) 但动作是
+        // manual —— 不能自动修, 必须由人选一版。
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "cross", "para", "第1章", "大段差异(120 字), 需人工裁决", null, null,
+            "manual", null, null, new[] { "书_源A.txt" },
+            Decision(action: "manual", note: "需人工裁决"))));
+
+        var row = Assert.Single(vm.ReportGroups[0].Issues);
+        Assert.True(row.HasDecision);
+        Assert.False(row.CanRepair, "manual 项不该能直接修复");
+        Assert.True(row.CanDecideManually, "manual 项应提供人工裁决入口");
+        Assert.NotEmpty(row.DecisionOptions);
+    }
+
+    [Fact]
+    public void ManualDecision_ChooseNonNullSkeleton_BecomesReplace()
+    {
+        // 两个版本: A 是骨架, B 是差异版 (人工裁决要能选到 B)。
+        var decision = Decision(action: "manual", note: "需人工裁决") with
+        {
+            Versions = new[]
+            {
+                new ReviewDecisionVersionDto("A", "书_源A.txt", "原骨架", IsSkeleton: true),
+                new ReviewDecisionVersionDto("B", "书_源B.txt", "另一版正文"),
+            },
+        };
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "cross", "para", "第1章", "大段差异", null, null, "manual",
+            null, null, new[] { "书_源A.txt" }, decision)));
+        var row = Assert.Single(vm.ReportGroups[0].Issues);
+
+        row.ApplyManualDecision("B");       // 选非骨架版
+
+        Assert.Equal("replace", row.Action);
+        Assert.True(row.CanRepair);
+        Assert.False(row.CanDecideManually);
+        Assert.Contains("采用", row.Decision!.Note);
+        Assert.Equal("另一版正文", row.Decision.Text);
+        // offset 必须原样保留 (修复靠它切片)
+        Assert.Equal(5, row.Decision.Offset);
+    }
+
+    [Fact]
+    public void ManualDecision_ChooseSkeleton_BecomesKeep()
+    {
+        var vm = new ReviewViewModel();
+        vm.ApplyReport(ReportWith(new ReviewIssueDto(
+            "cross", "para", "第1章", "大段差异", null, null, "manual",
+            null, null, new[] { "书_源A.txt" },
+            Decision(action: "manual", note: "需人工裁决", text: "原骨架文本"))));
+        var row = Assert.Single(vm.ReportGroups[0].Issues);
+
+        row.ApplyManualDecision("A");       // 骨架版
+
+        Assert.Equal("keep", row.Action);
+        Assert.False(row.CanRepair, "keep 不改文本, 无需修复");
+        Assert.Contains("保留骨架", row.Decision!.Note);
+    }
+
     [Fact]
     public void Norm_TogglesPersistToSettings()
     {
@@ -520,10 +586,11 @@ public class ReviewViewModelTests
     public void KindDisplay_MapsKnownKindsAndFallsBack()
     {
         Assert.Equal("错别字", ReviewViewModel.KindDisplay("typo"));
+        Assert.Equal("重复段落", ReviewViewModel.KindDisplay("duplicate"));
         Assert.Equal("缺章断号", ReviewViewModel.KindDisplay("gap"));
         Assert.Equal("短章空壳", ReviewViewModel.KindDisplay("empty"));
         Assert.Equal("短章空壳", ReviewViewModel.KindDisplay("short"));
-        Assert.Equal("文不对题", ReviewViewModel.KindDisplay("mismatch"));
+        Assert.Equal("章节错位", ReviewViewModel.KindDisplay("mismatch"));
         // 未知 kind: 按引擎兜底 (AI → AI 建议, 其余 → 其他问题)。
         Assert.Equal("AI 建议", ReviewViewModel.KindDisplay("unknown_x", "ai"));
         Assert.Equal("其他问题", ReviewViewModel.KindDisplay("unknown_x", "cross"));

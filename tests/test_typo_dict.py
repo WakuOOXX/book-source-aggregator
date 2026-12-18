@@ -106,18 +106,19 @@ class TypoDictTests(unittest.TestCase):
         self.assertIn("其他事情", out)
         self.assertIsNone(why)
 
-    def test_single_char_pairs_report_only(self):
-        """单字对只报不改: local_scan 的 fix 应为 None(不产生自动替换)且带提示。"""
+    def test_single_char_pairs_silent(self):
+        """单字对**静音**(v1.46.0): 不产 issue、不产 decision、不本地替换。
+
+        的/地/得、在/再 这类单字混淆语法依赖上下文, 本地强改必错; 逐处上报
+        又会把报告刷爆。用户定稿: 直接不出现在报告里。
+        """
         (self.dir / "typo_dict.json").write_text(json.dumps({
             "pairs": [["她", "他"]]}, ensure_ascii=False), encoding="utf-8")
         review._TYPO_DICT_CACHE.update({"mtime": None, "pairs": None,
                                         "context": None})
         issues = review.local_scan("书", [("第1章", "她说。" * 30)])
-        typos = [i for i in issues if i["kind"] == "typo"
-                 and i.get("pair") == ["她", "他"]]
-        self.assertTrue(typos, issues)
-        self.assertIsNone(typos[0]["fix"])
-        self.assertIn("单字", typos[0]["text"])
+        typos = [i for i in issues if i["kind"] == "typo"]
+        self.assertEqual(typos, [], "单字对必须完全静音, 实际产出 %s" % typos)
 
 
 if __name__ == "__main__":
