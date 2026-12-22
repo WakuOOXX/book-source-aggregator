@@ -507,7 +507,8 @@ public sealed record ReportDto(
 /// <summary>归一化口径 (enabled=等价层 / digits=数字写法)。</summary>
 public sealed record ReviewNormDto(
     [property: JsonPropertyName("enabled")] bool Enabled = true,
-    [property: JsonPropertyName("digits")] bool Digits = false);
+    [property: JsonPropertyName("digits")] bool Digits = false,
+    [property: JsonPropertyName("chapter_rules")] IReadOnlyDictionary<string, int>? ChapterRules = null);
 
 /// <summary>tasks.list 的 items 单项 (server._task_payload, 字段名逐字同名)。
 /// status ∈ queued/run/pause/done/cancel/fail (限流冷却由前端按 dlcool 自行叠加, 后端无 cool)。</summary>

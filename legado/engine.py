@@ -629,7 +629,7 @@ def _fetch_chapter(source, url, base, headers, stop=None):
     seen_pages = {page_url}          # 翻页去重: A↔B 互指的环直接断掉 (参照 legado BookChapterList)
     while guard < 20:
         guard += 1
-        raw = rules.extract_value(cur_dom, content_rule)
+        raw = rules.extract_value(cur_dom, content_rule, preserve_breaks=True)
         if not raw:
             if guard == 1:
                 raise RuntimeError("正文规则未匹配到内容")

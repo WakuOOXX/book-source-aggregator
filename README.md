@@ -36,7 +36,7 @@ Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Le
 ```bash
 git clone https://github.com/WakuOOXX/book-source-aggregator.git
 cd book-source-aggregator
-pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy opencc
+pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy opencc regex
 pip install mini-racer        # 可选, 装了就解锁带 JS 的书源
 python server.py              # JSONL 后端, 正常由 WinUI 前端自动拉起
 python cli.py                 # 或直接用命令行版

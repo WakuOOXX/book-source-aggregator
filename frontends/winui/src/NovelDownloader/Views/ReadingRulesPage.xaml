@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="NovelDownloader.Views.ReadingRulesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+    <Grid Margin="{ThemeResource PageMargin}" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button Content="返回设置" Click="Back_Click" />
+            <TextBlock Text="书籍校验" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+            <Button Content="广告" Click="Ads_Click" />
+            <Button Content="分章与查词" Click="Reading_Click" />
+        </StackPanel>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <InfoBar x:Name="Feedback" IsOpen="False" />
+                <Grid x:Name="AdsPanel" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="3*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Background="{ThemeResource CardBrush}" CornerRadius="{ThemeResource CardCornerRadius}" Padding="16">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="广告" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <Button Content="新增规则" Click="New_Click" />
+                            <ListView x:Name="RulesList" SelectionChanged="Rules_SelectionChanged" MaxHeight="500" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="{ThemeResource CardBrush}" CornerRadius="{ThemeResource CardCornerRadius}" Padding="16">
+                        <StackPanel Spacing="10">
+                            <ComboBox x:Name="Scope" Header="匹配方式" SelectedIndex="0" SelectionChanged="EditorChanged">
+                                <ComboBoxItem Content="整行" />
+                                <ComboBoxItem Content="行内" />
+                            </ComboBox>
+                            <TextBox x:Name="Pattern" Header="正则" TextChanged="EditorChanged" TextWrapping="Wrap" MaxLength="1500" />
+                            <TextBox x:Name="Sample" Header="样例正文" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxLength="8000" TextChanged="EditorChanged" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="SuggestButton" Content="AI 建议" Click="Suggest_Click" />
+                                <Button x:Name="PreviewButton" Content="预览" Click="Preview_Click" />
+                                <Button x:Name="SaveButton" Content="确认保存" Click="Save_Click" IsEnabled="False" Style="{ThemeResource AccentButtonStyle}" />
+                            </StackPanel>
+                            <TextBlock x:Name="Matches" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <StackPanel x:Name="ReadingPanel" Spacing="12" Visibility="Collapsed">
+                    <Border Background="{ThemeResource CardBrush}" CornerRadius="{ThemeResource CardCornerRadius}" Padding="16">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="TXT 分章" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <TextBlock x:Name="ChapterSummary" TextWrapping="Wrap" />
+                            <TextBox x:Name="ChapterBook" Header="书名" PlaceholderText="留空设置全局默认"
+                                     TextChanged="ChapterBook_Changed" MaxLength="250" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ChapterPattern" Header="分章规则" HorizontalAlignment="Stretch"
+                                          MaxDropDownHeight="340" />
+                                <Button x:Name="ChapterSave" Grid.Column="1" Content="保存分章设置"
+                                        VerticalAlignment="Bottom" Click="ChapterSave_Click" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{ThemeResource CardBrush}" CornerRadius="{ThemeResource CardCornerRadius}" Padding="16">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="查词" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="Term" PlaceholderText="输入词语" AutomationProperties.Name="查询词" MinWidth="220" MaxLength="80" />
+                                <Button x:Name="LookupButton" Content="查询" Click="Lookup_Click" />
+                            </StackPanel>
+                            <TextBlock x:Name="Definitions" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

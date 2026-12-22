@@ -1,0 +1,238 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设置 · 书源聚合下载器</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#20262e;--muted:#566575;--accent:#0067c0;--line:#dbe3ec;--card:#ffffffc7;--glass:#f9fbfdbc;--control:#fffc;--hover:#edf5fd;--selected:#e2efff;--rail:48px;--background:radial-gradient(ellipse at 5% 2%,#bdd4e9,transparent 53%),radial-gradient(ellipse at 95% 85%,#cbd9ea,transparent 60%),#eef2f8}
+:root[data-theme=dark]{color-scheme:dark;--ink:#f2f3f7;--muted:#b7c0cd;--accent:#7bc0ff;--line:#414956;--card:#272a31cf;--glass:#282b34bf;--control:#30343d;--hover:#343e4c;--selected:#203f5f;--background:radial-gradient(ellipse at 3% 5%,#374a61,transparent 55%),radial-gradient(ellipse at 95% 80%,#30394d,transparent 63%),#202020}
+body{margin:0;background:var(--background) fixed;color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;min-height:100dvh}
+body.expanded{--rail:206px}
+button,input,select{font:inherit;color:inherit}
+button,input,select,.button{min-height:34px;border:1px solid var(--line);border-radius:6px;background:var(--control);padding:6px 11px}
+button,select,.button{cursor:pointer}
+button:hover,.button:hover{background:var(--hover)}
+a{color:var(--accent)}
+.button{color:inherit;text-decoration:none;white-space:nowrap}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+i{font:normal 17px "Segoe Fluent Icons","Segoe MDL2 Assets";display:inline-grid;place-items:center;min-width:20px}
+.glass{background:var(--glass);backdrop-filter:blur(28px) saturate(145%)}
+aside{position:fixed;inset:0 auto 0 0;width:var(--rail);display:flex;flex-direction:column;padding:0 4px 9px;border-right:1px solid var(--line);z-index:3;overflow:hidden}
+#hamburger{width:39px;margin:7px 0;padding:3px;border:0;background:transparent}
+#hamburger:hover{background:var(--hover)}
+.app-link,.band{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.app-link{height:38px;padding:0 10px;color:var(--muted);border-radius:6px;margin-bottom:4px}
+.app-link span{display:none}
+.expanded .app-link span{display:inline}
+.app-link.active{background:var(--selected);box-shadow:inset 3px 0 var(--accent);color:var(--accent)}
+.grow{flex:1;min-width:0}
+.titlebar{position:sticky;top:0;z-index:2;margin-left:var(--rail);height:48px;padding:0 15px;border-bottom:1px solid var(--line);font-size:13px}
+.titlebar i{color:var(--accent)}
+main{margin-left:var(--rail);padding:28px clamp(16px,4vw,68px) 38px;max-width:1470px}
+h1,h2,h3,p{margin:0}
+h1{font-size:29px;font-weight:650}
+h2{font-size:23px;font-weight:650}
+h3{font-size:14px;font-weight:620}
+small,.sub{color:var(--muted);font-size:13px}
+.intro{margin-bottom:22px;justify-content:space-between}
+.search{width:min(345px,48%);padding-left:11px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--muted)}
+.search input{border:0;background:transparent;width:100%;outline:none}
+.search:focus-within{outline:2px solid var(--accent)}
+.workspace{display:grid;grid-template-columns:218px minmax(0,1fr);gap:22px}
+.categories{align-self:start;padding:8px;border:1px solid var(--line);border-radius:8px}
+.category{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:1px solid transparent;margin:2px 0;min-height:42px}
+.category[aria-current=page]{background:var(--selected);box-shadow:inset 3px 0 var(--accent);color:var(--accent);font-weight:600}
+.heading{margin:2px 0 16px}
+.heading p{margin-top:4px}
+.group{border:1px solid var(--line);border-radius:8px;background:var(--card);backdrop-filter:blur(15px);margin-bottom:18px;overflow:hidden}
+.setting{padding:16px 18px;min-height:76px;gap:14px}
+.setting+.setting{border-top:1px solid var(--line)}
+.setting.dependent{margin-left:32px}
+.setting:has(input:disabled){opacity:.65}
+.setting i{color:var(--accent)}
+.setting p{margin-top:3px}
+.setting .value{white-space:nowrap}
+.danger{color:#b52032}
+[data-theme=dark] .danger{color:#ff9ea9}
+.group-label{margin:21px 0 9px;color:var(--muted)}
+input[type=number]{width:88px}
+input[type=checkbox]{appearance:none;min-height:0;padding:0;width:39px;height:21px;border-radius:20px;background:var(--line);cursor:pointer}
+input[type=checkbox]:before{content:"";display:block;width:15px;height:15px;margin:2px;border-radius:50%;background:white;box-shadow:0 1px 3px #0004}
+input[type=checkbox]:checked{background:#0067c0;border-color:#0067c0}
+input[type=checkbox]:checked:before{transform:translateX(17px)}
+dialog{width:min(450px,90vw);border:1px solid var(--line);border-radius:10px;color:var(--ink);background:var(--glass);backdrop-filter:blur(30px);padding:22px}
+dialog::backdrop{background:#18253d65}
+dialog p{margin:12px 0}
+dialog input{width:100%;margin-bottom:12px}
+dialog .band{justify-content:flex-end}
+#notice{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:4;background:#213a55;color:white;border-radius:7px;padding:8px 18px}
+#notice:empty{display:none}
+@media(max-width:880px){.workspace{grid-template-columns:174px minmax(0,1fr);gap:12px}.setting{flex-wrap:wrap}}
+@media(max-width:620px){body.expanded{--rail:48px}.expanded aside{width:206px}.workspace{display:block}.categories{display:flex;overflow:auto;margin-bottom:16px}.category{width:auto;white-space:nowrap}.category i{display:none}.setting>i{display:none}.setting .grow{min-width:135px}.intro{flex-wrap:wrap}.search{width:100%}}
+</style>
+</head>
+<body>
+<aside class="glass" aria-label="应用导航" id="appnav"></aside>
+<div class="titlebar band glass"><i aria-hidden="true">&#xe8f1;</i>书源聚合下载器</div>
+<main>
+ <header class="band intro">
+  <h1>设置</h1>
+  <label class="search band"><i aria-hidden="true">&#xe721;</i><input type="search" id="search" aria-label="搜索设置" placeholder="搜索设置"></label>
+ </header>
+ <div class="workspace">
+  <nav class="categories glass" id="categories" aria-label="设置分类"></nav>
+  <section id="content" aria-labelledby="pageTitle"></section>
+ </div>
+</main>
+<dialog id="dialog"></dialog>
+<div id="notice" role="status"></div>
+<script>
+const $=id=>document.getElementById(id);
+const icon=code=>'<i aria-hidden="true">&#x'+code+';</i>';
+const text=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const app=[['e721','搜索'],['e8f1','书源'],['e896','下载'],['e72e','登录头'],['e9d5','校验'],['e945','AI 联动'],['e9d9','进程'],['e9f9','日志'],['e713','设置']];
+$('appnav').innerHTML='<button id="hamburger" aria-label="展开或折叠导航" aria-expanded="false">'+icon('e700')+'</button>'+app.map(([glyph,label],i)=>(i===6?'<div class="grow"></div>':'')+'<div class="app-link '+(i===8?'active':'')+'" title="'+label+'" '+(i===8?'aria-current="page"':'')+'>'+icon(glyph)+'<span>'+label+'</span></div>').join('');
+$('hamburger').onclick=()=> $('hamburger').setAttribute('aria-expanded',document.body.classList.toggle('expanded'));
+
+const categories={
+ appearance:{name:'外观',icon:'e790',hint:'窗口主题和列表显示'},
+ export:{name:'下载与导出',icon:'e896',hint:'新建下载任务时使用的默认格式'},
+ review:{name:'书籍校验',icon:'e9d5',hint:'分章、查词与文本比对'},
+ performance:{name:'性能与日志',icon:'e9d9',hint:'搜索、校验和下载的并发上限与日志设置'},
+ storage:{name:'数据与存储',icon:'e8b7',hint:'管理本地数据目录和清理操作'},
+ about:{name:'关于',icon:'e946',hint:'应用版本和运行环境'}
+};
+const storageKey='bookdl.settings.demo.v1';
+const defaults={theme:'system',stripes:true,format:'TXT',norm:true,normNumbers:false,searchWorkers:384,verifyWorkers:384,downloadWorkers:10,log:'standard',directory:'%LOCALAPPDATA%\\BookSourceAggregator'};
+let state={...defaults};
+try{Object.assign(state,JSON.parse(localStorage.getItem(storageKey)))}catch{}
+let current='appearance';
+let timer;
+const systemTheme=matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(){
+ document.documentElement.dataset.theme=state.theme==='system'?(systemTheme.matches?'dark':'light'):state.theme;
+}
+systemTheme.addEventListener('change',applyTheme);
+function persist(){
+ try{localStorage.setItem(storageKey,JSON.stringify(state))}catch{notify('当前浏览器无法保存 Demo 设置')}
+}
+function notify(message){
+ clearTimeout(timer);
+ $('notice').textContent=message;
+ timer=setTimeout(()=>$('notice').textContent='',2700);
+}
+function select(key,choices,label){
+ return '<select data-key="'+key+'" aria-label="'+label+'">'+Object.entries(choices).map(([value,name])=>'<option value="'+value+'" '+(state[key]===value?'selected':'')+'>'+name+'</option>').join('')+'</select>';
+}
+function toggle(key,label,disabled=false){
+ return '<input type="checkbox" role="switch" data-key="'+key+'" aria-label="'+label+'" '+(state[key]?'checked':'')+(disabled?' disabled':'')+'>';
+}
+function workers(key,label){
+ return '<input type="number" min="2" max="512" step="1" value="'+text(state[key])+'" data-key="'+key+'" aria-label="'+label+'">';
+}
+const action=(name,command,warning=false)=>'<button data-action="'+command+'" '+(warning?'class="danger"':'')+'>'+name+'</button>';
+const value=label=>'<span class="value sub">'+label+'</span>';
+const rows={
+ appearance:[
+  ['e790','应用主题','浅色、深色或跟随 Windows 设置',()=>select('theme',{system:'跟随系统',light:'浅色',dark:'深色'},'应用主题')],
+  ['e8a9','列表隔行变色','在列表中更容易辨认相邻行',()=>toggle('stripes','列表隔行变色')],
+  ['e897','新手导引','查看搜索、下载和校验的基本流程',()=>action('重看导引','guide')]
+ ],
+ export:[
+  ['e896','默认导出格式','下载任务可单独修改格式',()=>select('format',{TXT:'TXT',EPUB:'EPUB'},'默认导出格式')]
+ ],
+ review:[
+  ['e8fd','规则包','管理分章、查词和纠错规则，查看按书归档的 AI 审校记录',()=>'<a class="button" href="rule-packs-demo.html">管理规则包 '+icon('e76c')+'</a>'],
+  ['e8d2','文本归一化','比对时忽略全半角、繁简、常见标点和空白差异',()=>toggle('norm','文本归一化')],
+  ['e8ef','数字写法等价','开启文本归一化后可用，例如「十二」和「12」',()=>toggle('normNumbers','数字写法等价',!state.norm)]
+ ],
+ performance:[
+  ['e721','搜索并发','默认 384',()=>workers('searchWorkers','搜索并发')],
+  ['e9d5','校验并发','默认 384',()=>workers('verifyWorkers','校验并发')],
+  ['e896','下载并发','默认 10',()=>workers('downloadWorkers','下载并发')],
+  ['e9f9','日志详细程度','应用于主导航中的日志页',()=>select('log',{brief:'简洁',standard:'标准',detail:'详细'},'日志详细程度')]
+ ],
+ storage:[
+  ['e8b7','数据目录','书源、下载成品和登录头的存放位置',()=>action('更改目录…','directory')],
+  ['e74d','清除缓存','清除校验缓存、校验记录和上次勾选',()=>action('清除缓存','cache')],
+  ['e7ba','清除数据','清除书源、登录头和运行记录，保留下载成品',()=>action('清除数据','reset',true)]
+ ],
+ about:[
+  ['e946','应用版本','书源聚合下载器',()=>value('1.46.1')],
+  ['e943','后端版本','Python 校验和下载服务',()=>value('1.46.1')],
+  ['e756','JS 引擎','负责执行书源中的 JavaScript',()=>value('运行时检测')],
+  ['e9f9','后端摘要','当前连接和运行环境',()=>value('运行时检测')]
+ ]
+};
+function renderRow([glyph,label,description,control]){
+ const directory=label==='数据目录'?'<p><code>'+text(state.directory)+'</code></p>':'';
+ return '<div class="setting band'+(label==='数字写法等价'?' dependent':'')+'">'+icon(glyph)+'<div class="grow"><h3>'+label+'</h3><p class="sub">'+description+'</p>'+directory+'</div>'+control()+'</div>';
+}
+function section(list){return '<div class="group">'+list.map(renderRow).join('')+'</div>'}
+function openCategory(key){
+ current=key;
+ $('search').value='';
+ render();
+}
+function render(){
+ const query=$('search').value.trim().toLowerCase();
+ $('categories').innerHTML=Object.entries(categories).map(([key,page])=>'<button class="category" data-page="'+key+'" '+(!query&&key===current?'aria-current="page"':'')+'>'+icon(page.icon)+page.name+'</button>').join('');
+ if(query){
+  const results=Object.entries(rows).map(([key,list])=>[key,list.filter(row=>[categories[key].name,...row.slice(1,3)].some(s=>s.toLowerCase().includes(query)))]).filter(([,list])=>list.length);
+  $('content').innerHTML='<div class="heading"><h2 id="pageTitle">搜索设置</h2><p class="sub">'+results.reduce((n,[,list])=>n+list.length,0)+' 项匹配</p></div>'+results.map(([key,list])=>'<h3 class="group-label">'+categories[key].name+'</h3>'+section(list)).join('');
+  return;
+ }
+ const page=categories[current],list=rows[current];
+ const grouped=current==='storage'?section(list.slice(0,1))+'<h3 class="group-label">清理</h3>'+section(list.slice(1,2))+'<h3 class="group-label">重置应用数据</h3>'+section(list.slice(2)):
+  current==='performance'?section(list.slice(0,3))+section(list.slice(3)):section(list);
+ $('content').innerHTML='<div class="heading"><h2 id="pageTitle">'+page.name+'</h2><p class="sub">'+page.hint+'</p></div>'+grouped;
+}
+$('search').oninput=render;
+$('search').onkeydown=event=>{if(event.key==='Escape'){$('search').value='';render()}};
+$('categories').onclick=event=>{
+ const button=event.target.closest('[data-page]');
+ if(button)openCategory(button.dataset.page);
+};
+$('content').onchange=event=>{
+ const control=event.target,key=control.dataset.key;
+ if(!key)return;
+ if(control.type==='number'&&(!control.checkValidity()||!control.value)){
+  control.value=state[key];notify('并发数请输入 2 到 512 的整数');return;
+ }
+ state[key]=control.type==='checkbox'?control.checked:control.type==='number'?control.valueAsNumber:control.value;
+ if(key==='norm'){
+  const digits=$('content').querySelector('[data-key="normNumbers"]');
+  if(digits)digits.disabled=!state.norm;
+ }
+ applyTheme();
+ persist();
+};
+function dialog(title,body,callback,label){
+ $('dialog').innerHTML='<h2>'+title+'</h2>'+body+'<form method="dialog" class="band"><button value="cancel">'+(callback?'取消':'关闭')+'</button>'+(callback?'<button type="button" id="confirm">'+label+'</button>':'')+'</form>';
+ if(callback)$('confirm').onclick=callback;
+ $('dialog').showModal();
+}
+$('content').onclick=event=>{
+ const key=event.target.closest('[data-action]')?.dataset.action;
+ if(key==='guide')dialog('新手导引','<p>在「书源」导入规则后进入「搜索」，选中书目即可下载。下载完成后，可在「校验」检查书籍内容。</p>');
+ if(key==='directory')dialog('更改目录','<p class="sub">Demo 只保存路径预览。</p><input id="directory" aria-label="数据目录" value="'+text(state.directory)+'">',()=>{
+  const directory=$('directory').value.trim();
+  if(!directory){$('directory').focus();return}
+  state.directory=directory;
+  $('dialog').close();persist();render();
+ },'保存路径');
+ if(key==='cache'||key==='reset'){
+  const reset=key==='reset',title=reset?'清除数据':'清除缓存';
+  dialog(title,'<p>'+ (reset?'书源、登录头和运行记录将被清除。下载成品会保留。':'校验记录和上次勾选将被清除，随后需要重新校验。')+'</p><p class="sub">此处仅演示确认流程。</p>',()=>{
+   $('dialog').close();notify('Demo 已确认'+title);
+  },'确认'+title);
+ }
+};
+if(location.hash==='#review')current='review';
+applyTheme();
+render();
+</script>
+</body>
+</html>

@@ -38,7 +38,7 @@ public class ReviewViewModelTests
 
         Assert.Equal("local", vm.Mode);
         Assert.False(vm.IsDeep);
-        Assert.Contains("水印", vm.ModeDescription);
+        Assert.Contains("广告", vm.ModeDescription);
 
         vm.Mode = "cross";
         Assert.True(vm.IsDeep);
@@ -532,9 +532,9 @@ public class ReviewViewModelTests
                 new ReviewIssueDto("local", "watermark", "全书", "水印", null),
             }));
 
-        // 组顺序: 错别字(typo) → 水印残留(watermark) → 前后矛盾(contradiction)
+        // 组顺序: 错别字(typo) → 广告(watermark) → 前后矛盾(contradiction)
         Assert.Equal(3, vm.ReportGroups.Count);
-        Assert.Equal(new[] { "错别字", "水印残留", "前后矛盾" },
+        Assert.Equal(new[] { "错别字", "广告", "前后矛盾" },
                      vm.ReportGroups.Select(g => g.KindName).ToArray());
 
         var typo = vm.ReportGroups[0];

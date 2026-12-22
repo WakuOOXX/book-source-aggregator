@@ -26,6 +26,7 @@ public sealed partial class LogSettingsPage : Page
         ViewModel.DirMigrated += OnDirMigrated;
         ViewModel.ClearFinished += OnClearFinished;
         InitializeComponent();
+        SettingsNavigation.SelectedIndex = 0;
     }
 
     protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -39,6 +40,8 @@ public sealed partial class LogSettingsPage : Page
     protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        if (e.NavigationMode == Microsoft.UI.Xaml.Navigation.NavigationMode.Back)
+            SettingsNavigation.SelectedIndex = 2;
 
         // 主题 RadioButton 初值 = 当前记忆主题 (Checked 处理器在初值设置时同步执行, 无害)。
         switch (ViewModel.Theme)
@@ -87,6 +90,34 @@ public sealed partial class LogSettingsPage : Page
     }
 
     // --------------------------------------------------------- 文本归一化 --
+
+    private void Ads_Click(object sender, RoutedEventArgs e)
+        => Frame.Navigate(typeof(ReadingRulesPage), "ads");
+
+    private void ReadingRules_Click(object sender, RoutedEventArgs e)
+        => Frame.Navigate(typeof(ReadingRulesPage), "reading");
+
+    private void SettingsFilter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (SettingsSections is null || SettingsSearch is null || SettingsNavigation is null)
+            return;
+        if (ReferenceEquals(sender, SettingsNavigation) && SettingsSearch.Text.Length > 0)
+            SettingsSearch.Text = "";
+        var query = SettingsSearch.Text.Trim();
+        var selected = (SettingsNavigation.SelectedItem as ListBoxItem)?.Tag as string ?? "appearance";
+        var found = false;
+        foreach (var section in SettingsSections.Children)
+        {
+            if (section is not Border { Tag: string keywords } card)
+                continue;
+            var visible = query.Length > 0
+                ? keywords.Contains(query, StringComparison.OrdinalIgnoreCase)
+                : keywords.StartsWith(selected + " ", StringComparison.Ordinal);
+            card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            found |= visible;
+        }
+        SettingsEmpty.Visibility = found ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void NormEquiv_Toggled(object sender, RoutedEventArgs e)
     {

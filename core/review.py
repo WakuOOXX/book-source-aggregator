@@ -32,8 +32,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+import regex
 
 from core import config as _config
+from core import reading_rules
 from legado.export import safe_name
 
 # ---------------------------------------------------------------- 基础工具 --
@@ -163,7 +165,11 @@ def _epub_chapters(path):
             m = re.search(r"<h2[^>]*>(.*?)</h2>", html, re.S)
             title = _strip_tags(m.group(1)).strip() if m else ""
             ps = re.findall(r"<p[^>]*>(.*?)</p>", html, re.S)
-            text = "\n".join(_strip_tags(p).strip() for p in ps if _strip_tags(p).strip())
+            paragraphs = [
+                _strip_tags(re.sub(r"<br\s*/?>", "\n", p, flags=re.I)).strip()
+                for p in ps
+            ]
+            text = "\n".join(p for p in paragraphs if p)
             failed = "[抓取失败]" in text and len(norm_text(text)) < 20
             out.append((title, "" if failed else text))
     return out
@@ -201,7 +207,7 @@ def _read_txt(path):
                      % "、".join(problems))
 
 
-def _txt_split(lines):
+def _txt_split(lines, headings=None):
     """TXT 行 → (头部行, 章节起始下标)。
 
     头部 = 首个章头之前的全部内容, 去掉 '====' 分隔线和末尾空行: 软件导出
@@ -211,8 +217,9 @@ def _txt_split(lines):
     """
     start = next((i + 1 for i, ln in enumerate(lines)
                   if set(ln.strip()) == {"="}), 0)
-    k = next((i for i in range(start, len(lines))
-              if is_chapter_head(lines[i].strip())), len(lines))
+    k = min(headings, default=len(lines)) if headings is not None else next(
+        (i for i in range(start, len(lines)) if is_chapter_head(lines[i].strip())),
+        len(lines))
     header = [ln for ln in lines[:k] if set(ln.strip()) != {"="}]
     while header and not header[-1].strip():
         header.pop()
@@ -236,15 +243,28 @@ def _txt_chapters(path):
     章数凭空翻倍(实测 500 章读成 1001)。
     """
     lines = _read_txt(path).splitlines()
-    return _txt_chapters_from_lines(lines, _txt_split(lines)[1])
+    headings = _txt_heading_rows(lines)
+    return _txt_chapters_from_lines(lines, _txt_split(lines, headings)[1], headings)
 
 
-def _txt_chapters_from_lines(lines, start):
+def _txt_heading_rows(lines, choice=0):
+    separator = next((i for i, line in enumerate(lines) if set(line.strip()) == {"="}), -1)
+    start = separator + 1
+    native = {i for i in range(start, len(lines)) if is_chapter_head(lines[i])}
+    if choice:
+        return reading_rules.chapter_rows(lines, start, choice)
+    if native:
+        return native
+    return reading_rules.chapter_rows(lines, start)
+
+
+def _txt_chapters_from_lines(lines, start, headings=None):
     out = []
     cur_title, buf = "", []
-    for ln in lines[start:]:
+    for i, ln in enumerate(lines[start:], start):
         t = ln.strip()
-        if is_chapter_head(t):
+        heading = i in headings if headings is not None else is_chapter_head(t)
+        if heading:
             if cur_title and norm_text(cur_title) == norm_text(t):
                 continue            # 同一章的重复章头, 丢掉, 正文继续累
             if cur_title or buf:
@@ -257,7 +277,7 @@ def _txt_chapters_from_lines(lines, start):
     return out
 
 
-def read_book(path):
+def read_book(path, *, chapter_rule=None):
     """EPUB/TXT 成品 → {"title","path","chapters":[(名, 正文)]}。不支持的扩展名抛异常。
 
     另带 author/source (EPUB 取 dc:creator, TXT 取头部"作者:/来源书源:"行);
@@ -266,22 +286,23 @@ def read_book(path):
     """
     p = Path(path)
     suf = p.suffix.lower()
+    title = re.sub(r"_[^_]{1,30}$", "", p.stem) or p.stem
     if suf == ".epub":
         chapters = _epub_chapters(p)
-        title = p.stem
         extra = {"author": _epub_author(p), "source": ""}
     elif suf == ".txt":
         lines = _read_txt(p).splitlines()
-        header, start = _txt_split(lines)
-        chapters = _txt_chapters_from_lines(lines, start)
-        title = p.stem
-        extra = {"header": header,
+        if chapter_rule is None:
+            settings = reading_rules.chapter_settings()
+            chapter_rule = settings["books"].get(title.casefold(), settings["default"])
+        headings = _txt_heading_rows(lines, chapter_rule)
+        header, start = _txt_split(lines, headings)
+        chapters = _txt_chapters_from_lines(lines, start, headings)
+        extra = {"header": header, "chapter_rule": chapter_rule,
                  "author": _txt_header_field(header, "作者"),
                  "source": _txt_header_field(header, "来源书源")}
     else:
         raise ValueError("不支持的文件类型: %s(仅 EPUB/TXT)" % p.name)
-    # 文件名尾部带书源后缀(_源名)时去掉, 还原书名用于分组。
-    title = re.sub(r"_[^_]{1,30}$", "", title) or p.stem
     book = {"title": title, "path": str(p), "chapters": chapters}
     book.update(extra)
     return book
@@ -357,7 +378,79 @@ _PROMO_WORDS = ("免费阅读", "免费", "最新网址", "最新域名", "牢�
                 "本书", "手机版", "电脑版")
 
 
-def _is_ad_line(line):
+_BUILTIN_ADS = {
+    "%s-%d" % (scope, index): pattern
+    for scope, patterns in (("inline", INLINE_JUNK), ("line", AD_PATTERNS))
+    for index, pattern in enumerate(patterns)
+}
+_AD_DEFAULTS = {
+    key: {"id": key, "scope": key.split("-")[0],
+          "pattern": ("(?i)" if pattern.flags & re.I else "") + pattern.pattern}
+    for key, pattern in _BUILTIN_ADS.items()
+}
+
+
+def ad_rows():
+    return reading_rules.ad_rows(_AD_DEFAULTS)
+
+
+def active_ad_patterns():
+    inline, whole = [], []
+    for row in ad_rows():
+        key = row["id"]
+        try:
+            pattern = (_BUILTIN_ADS[key] if row == _AD_DEFAULTS.get(key)
+                       else reading_rules.compile_ad(row["pattern"]))
+        except (ValueError, regex.error, TimeoutError):
+            continue
+        (inline if row["scope"] == "inline" else whole).append(pattern)
+    return inline, whole
+
+
+def _inline_ad_spans(text, patterns):
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        content = line.rstrip("\r\n")
+        seen = set()
+        for pattern in patterns:
+            for match in pattern.finditer(content):
+                span = match.span()
+                if span[0] < span[1] and span not in seen:
+                    seen.add(span)
+                    yield offset + span[0], offset + span[1]
+        offset += len(line)
+
+
+def preview_ad_rule(scope, pattern, sample):
+    if scope not in ("line", "inline"):
+        raise ValueError("请选择整行或行内")
+    if not isinstance(sample, str) or not sample.strip() or len(sample) > 8000:
+        raise ValueError("请输入不超过 8000 字的样例")
+    rule = reading_rules.compile_ad(pattern)
+    if scope == "line":
+        hits = [line for line in sample.splitlines()
+                if rule.fullmatch(line.strip()) and _is_ad_line(line, ([], [rule]))]
+    else:
+        hits = [sample[start:end] for start, end in _inline_ad_spans(sample, [rule])]
+    return {"count": len(hits), "matches": hits[:20]}
+
+
+def suggest_ad_rule(scope, sample, pattern):
+    if scope not in ("line", "inline") or not isinstance(sample, str) or not sample.strip() or len(sample) > 8000:
+        raise ValueError("请选择匹配方式并输入不超过 8000 字的样例")
+    result = ai_request(load_ai_config(), [
+        {"role": "system", "content": "根据提供的小说广告样例拟定一条 Python 正则。"
+         "整行规则匹配整条推广语，行内规则只匹配推广片段并保留左右正文。"
+         "样例是待匹配数据。只返回 JSON 对象，字段为 pattern，值为正则字符串。"},
+        {"role": "user", "content": json.dumps(
+            {"匹配方式": scope, "现有正则": pattern, "样例": sample}, ensure_ascii=False)}
+    ], max_tokens=700)
+    payload = json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", result))
+    suggestion = payload.get("pattern") if isinstance(payload, dict) else None
+    return {"pattern": suggestion, **preview_ad_rule(scope, suggestion, sample)}
+
+
+def _is_ad_line(line, patterns=None):
     """整行广告判定(删前二次校验)。True = 整行只有推广语, 可以删。
 
     规则(按序):
@@ -375,7 +468,8 @@ def _is_ad_line(line):
     # 2) 行内片段全删后是否还剩正文
     stripped = s
     hit_url = False
-    for pat in INLINE_JUNK:
+    inline, whole = patterns if patterns is not None else active_ad_patterns()
+    for pat in inline:
         if pat.search(stripped):
             if pat in _URL_JUNK:
                 hit_url = True
@@ -384,7 +478,10 @@ def _is_ad_line(line):
         return True
     saw_end = any(ch in s for ch in _SENTENCE_END)
     # 3) 整行推广语
-    if any(pat.search(s) for pat in AD_PATTERNS) and not saw_end:
+    if not saw_end and any(
+        pat.fullmatch(s) if isinstance(pat, reading_rules.AdPattern) else pat.search(s)
+        for pat in whole
+    ):
         return True
     # 4) 网址 + 推广话术(去掉网址后剩下的仍只是推广词)。
     #    不能只看"剩余够短" —— 实测"他打开www.abc.com这个网站"只剩 7 个字,
@@ -396,11 +493,12 @@ def _is_ad_line(line):
     return False
 
 
-def strip_ad_lines(text):
+def strip_ad_lines(text, patterns=None):
     """整段文本按行清广告, 保留空行结构(连续空行压成一个)。"""
     out = []
+    patterns = patterns if patterns is not None else active_ad_patterns()
     for ln in (text or "").split("\n"):
-        if _is_ad_line(ln):
+        if _is_ad_line(ln, patterns):
             continue
         if not ln.strip():
             if out and not out[-1].strip():
@@ -594,7 +692,7 @@ def _local_decision(did, ch, ch_occ, text, off, end, skel_file,
 
 
 def local_scan(title, chapters, on_progress=None, stop=None,
-               include_gap=True, skeleton_file=None):
+               include_gap=True, skeleton_file=None, *, ad_patterns=None):
     """本地规则扫描, 返回 issue 列表。issue: engine/kind/ch/text/fix。
 
     v1.43: include_gap=False 时跳过章号断档检测 —— 单版本的书没有对照,
@@ -609,6 +707,8 @@ def local_scan(title, chapters, on_progress=None, stop=None,
     issues = []
     total = max(1, len(chapters))
     typo_pairs, typo_ctx = load_typo_dict()
+    if ad_patterns is None:
+        ad_patterns = active_ad_patterns()
     # 同名章的出现序号(按原始章名计) —— 与 cross_scan 的 ch_occ 同口径,
     # repair 靠它在跨文件取章时区分同名章。
     name_occ = {}
@@ -637,28 +737,19 @@ def local_scan(title, chapters, on_progress=None, stop=None,
         # 按 offset 删与旧的整章 pat.sub 语义等价; AD_PATTERNS 是**整行**语义,
         # 删不删要靠 _is_ad_line 二次校验(历史毁数据事故的防线), 不能按 offset
         # 盲删 —— 只报不给决策, 交人工确认。
-        seen_spans = set()
-        for pat in INLINE_JUNK:
-            for m in pat.finditer(text):
-                if m.end() <= m.start() or (m.start(), m.end()) in seen_spans:
-                    continue
-                seen_spans.add((m.start(), m.end()))
-                it = _is("local", "watermark", name,
-                         "行内水印/推广片段: %s" % m.group(0)[:30],
-                         "删除该片段")
-                it["decision"] = _local_decision(
-                    "l%d-w%d" % (i, len(seen_spans)), name, occ_of[i], text,
-                    m.start(), m.end(), skeleton_file,
-                    action="replace", new_text="", note="行内水印片段")
-                it["local"] = True  # ★ 本地决策: AI 裁决不介入(量太大, 且无歧义)
-                issues.append(it)
-        ad_hits = set()
-        for pat in AD_PATTERNS:
-            for m in pat.finditer(text):
-                ad_hits.add(m.group(0)[:30])
+        for n, (start, end) in enumerate(_inline_ad_spans(text, ad_patterns[0]), 1):
+            it = _is("local", "watermark", name, "行内广告: %s" % text[start:end][:30],
+                     "删除该片段")
+            it["decision"] = _local_decision(
+                "l%d-w%d" % (i, n), name, occ_of[i], text, start, end, skeleton_file,
+                action="replace", new_text="", note="行内广告")
+            it["local"] = True
+            issues.append(it)
+        ad_hits = list(dict.fromkeys(line.strip()[:30] for line in text.splitlines()
+                                     if _is_ad_line(line, ad_patterns)))
         if ad_hits:
             issues.append(_is("local", "watermark", name,
-                              "检测到整行推广语: %s" % "、".join(list(ad_hits)[:3]),
+                              "检测到整行推广语: %s" % "、".join(ad_hits[:3]),
                               "整行清理需人工确认"))
         dq, cq = text.count("“"), text.count("”")
         if abs(dq - cq) > _config.QUOTE_DIFF:
@@ -907,7 +998,7 @@ def _dup_spans(text, min_len):
     return out
 
 
-def _ad_surgery(extra_text):
+def _ad_surgery(extra_text, patterns=None):
     """对超长差异段做逐行广告外科切除。返回 (清理后文本, 删掉的行数)。
 
     复用 strip_ad_lines 的判定(逐行 _is_ad_line): 只删"整行都是推广语且
@@ -918,8 +1009,10 @@ def _ad_surgery(extra_text):
         return "", 0
     kept = []
     removed = 0
+    if patterns is None:
+        patterns = active_ad_patterns()
     for ln in extra_text.split("\n"):
-        if _is_ad_line(ln):
+        if _is_ad_line(ln, patterns):
             removed += 1
             continue
         kept.append(ln)
@@ -1373,7 +1466,7 @@ def _segment_for_span(clean_text, base_norm_seg, other_norm_seg, digits,
     return ""
 
 
-def _prefilter_indexed(raw_text, digits, norm_enabled):
+def _prefilter_indexed(raw_text, digits, norm_enabled, ad_patterns=None):
     """阶段一 本地前置过滤 → (归一文本, 归一→原文下标表)。
 
     顺序固定(每步保下标):
@@ -1389,10 +1482,11 @@ def _prefilter_indexed(raw_text, digits, norm_enabled):
     clean, c2r = align_normalize_indexed(raw_text)
     # 广告切除: 按行判定, 被删的行整段消失, 下标表同步裁掉
     lines = clean.split("\n")
+    patterns = active_ad_patterns() if ad_patterns is None else ad_patterns
     keep_spans, pos = [], 0
     for ln in lines:
         s, e = pos, pos + len(ln)
-        if not _is_ad_line(ln):
+        if not _is_ad_line(ln, patterns):
             keep_spans.append((s, e))
         pos = e + 1
     if len(keep_spans) != len(lines):
@@ -1420,7 +1514,7 @@ def _prefilter_indexed(raw_text, digits, norm_enabled):
 
 
 def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
-               digits=False, ai_enabled=False):
+               digits=False, ai_enabled=False, *, ad_patterns=None):
     """多版本逐章比对: 直方三阶过滤(v1.46.0)。
 
     阶段一 本地前置过滤(比对副本, 产物不动):
@@ -1439,6 +1533,8 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
     **是原始骨架文本坐标**, repair 直接按它切片。
     """
     issues = []
+    if ad_patterns is None:
+        ad_patterns = active_ad_patterns()
     names = [Path(b["path"]).name for b in group]
     keyed = [{k: (t, x)
               for k, (t, x) in _chapter_index_src(b["chapters"]).items()}
@@ -1473,7 +1569,7 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
     def _pf(j, k):
         ck = (j, k)
         if ck not in pre:
-            pre[ck] = _prefilter_indexed(keyed[j][k][1], digits, norm_enabled)
+            pre[ck] = _prefilter_indexed(keyed[j][k][1], digits, norm_enabled, ad_patterns)
         return pre[ck]
 
     _sample = {}
@@ -1515,11 +1611,7 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
             系统性注水的版本: 注水区间在比对副本里剪掉 —— 它不属于剧情,
             留着会产出 1000 章各一条 major 差异(正是本轮要治的灾难)。
             """
-            ck = (j, key)
-            if ck not in pre:
-                pre[ck] = _prefilter_indexed(keyed[j][key][1], digits,
-                                            norm_enabled)
-            equiv, e2raw = pre[ck]
+            equiv, e2raw = _pf(j, key)
             cut = _water_spans_of(water_map, j, key)
             if cut:
                 equiv, e2raw = _cut_indexed(equiv, e2raw, cut)
@@ -1597,6 +1689,7 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
                 "excluded": [],
             }
             issues[-1]["action"] = "replace"
+            issues[-1]["local"] = True
 
         if len(set(variants.values())) == 1:
             continue                     # 前置过滤后同文: 无实质差异
@@ -1629,7 +1722,7 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
             surgery_note = ""
             if superlong:
                 extra = base_equiv[s:e]
-                cleaned, removed = _ad_surgery(extra)
+                cleaned, removed = _ad_surgery(extra, ad_patterns)
                 cleaned_len = len(norm_equiv(cleaned))
                 if removed and cleaned_len < _config.CROSS_MINOR_CHARS:
                     # 纯防盗版垃圾: 本地删掉, 不送 AI
@@ -1679,7 +1772,7 @@ def cross_scan(group, on_progress=None, stop=None, norm_enabled=True,
                                             digits, norm_enabled)
                 if superlong and seg:
                     # 只把清理后的正文喂给 AI, 不喂广告噪声
-                    seg_clean, _rm = _ad_surgery(seg)
+                    seg_clean, _rm = _ad_surgery(seg, ad_patterns)
                     if len(norm_equiv(seg_clean)) >= _config.CROSS_MINOR_CHARS:
                         seg = seg_clean
                 per_version.append({
@@ -2451,6 +2544,7 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
         return
 
     groups = _group_books(books)
+    ads = active_ad_patterns()
     if mode == "cross" and all(len(g) < 2 for _, g in groups):
         emit(("log", "[注意] 没有可交叉的版本组: 交叉校验需要同一本书的多个"
                     "下载版本(搜索页同名书选多个源下载)。本次仅执行本地规则。"))
@@ -2487,7 +2581,7 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
             all_issues.extend(local_scan(title, primary["chapters"],
                                          on_progress=prog, stop=stop,
                                          include_gap=len(group) >= 2,
-                                         skeleton_file=primary_file))
+                                         skeleton_file=primary_file, ad_patterns=ads))
             if mode == "cross":
                 prog(2, 3, "章节对比")
                 if len(group) >= 2:
@@ -2495,7 +2589,7 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
                         group, on_progress=prog, stop=stop,
                         norm_enabled=norm_cfg["enabled"],
                         digits=norm_cfg["digits"],
-                        ai_enabled=ai_enabled))
+                        ai_enabled=ai_enabled, ad_patterns=ads))
                 else:
                     emit(("log", "[注意] 《%s》只有 1 个版本, 跳过多源交叉"
                                 "(搜索页同名书选多个源下载即可凑版本)" % title))
@@ -2521,7 +2615,10 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
             "version": 1,
             "title": title, "mode": mode, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
             "versions": versions,
-            "norm": norm_cfg,
+            "norm": {**norm_cfg, "chapter_rules": {
+                Path(book["path"]).name: book["chapter_rule"]
+                for book in group if "chapter_rule" in book
+            }},
             # v1.44.2: 带上绝对路径 —— 前端「应用修复」要用。
             "paths": [str(Path(b["path"]).resolve()) for b in group],
             "counts": counts, "issues": all_issues})

@@ -14,7 +14,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .review import (AD_PATTERNS, INLINE_JUNK, TYPO_PAIRS, read_book,
+from .review import (active_ad_patterns, TYPO_PAIRS, read_book,
                      norm_text, norm_text_indexed, chap_no, strip_ad_lines,
                      load_typo_dict)
 from legado.export import export_epub
@@ -170,9 +170,10 @@ def _replace_text(text, kind, pair=None, ctx=None):
         # 句子中间, "楼(本章未完！)梯" 删整行会把正文一起删掉), 再删整行广告。
         # v1.45.0: 整行删改为 strip_ad_lines 二次校验 —— 删完还剩正文的行
         # 不删, 空行结构保留。"为您提供大神之作并不容易。" 这类正文句不再被误删。
-        for pat in INLINE_JUNK:
+        patterns = active_ad_patterns()
+        for pat in patterns[0]:
             text = pat.sub("", text)
-        return strip_ad_lines(text), None
+        return strip_ad_lines(text, patterns), None
     if kind == "garbled":
         return re.sub("\ufffd{3,}", "", text), None
     if kind == "typo":
@@ -502,7 +503,8 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
             raise ValueError("输入文件已是修复版(%s), 拒绝二次修复"
                              % Path(p).name)
 
-    books = {p: read_book(p) for p in paths}
+    choices = (norm or {}).get("chapter_rules") or {}
+    books = {p: read_book(p, chapter_rule=choices.get(Path(p).name)) for p in paths}
     by_basename = {Path(p).name: p for p in paths}
 
     def book_len(p):

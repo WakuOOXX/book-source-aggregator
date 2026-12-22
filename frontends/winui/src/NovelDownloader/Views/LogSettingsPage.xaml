@@ -17,24 +17,42 @@
         </Grid.RowDefinitions>
 
         <!-- 页头 -->
-        <StackPanel Grid.Row="0">
+        <Grid Grid.Row="0" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="280" />
+            </Grid.ColumnDefinitions>
             <TextBlock Text="设置"
                        FontFamily="{ThemeResource DisplayFontFamily}"
                        FontSize="{ThemeResource FontSizeTitleLarge}"
                        FontWeight="SemiBold"
                        Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="外观、日志、导出、数据及关于。"
-                       TextWrapping="Wrap"
-                       Foreground="{ThemeResource TextSecondaryBrush}" />
-        </StackPanel>
+            <TextBox Grid.Column="1" x:Name="SettingsSearch" PlaceholderText="搜索设置"
+                     AutomationProperties.Name="搜索设置" TextChanged="SettingsFilter_Changed" />
+        </Grid>
 
-        <ScrollViewer Grid.Row="1"
+        <Grid Grid.Row="1" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="164" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ListBox x:Name="SettingsNavigation" SelectionChanged="SettingsFilter_Changed"
+                     VerticalAlignment="Top" AutomationProperties.Name="设置分类">
+                <ListBoxItem Content="外观" Tag="appearance" />
+                <ListBoxItem Content="下载与导出" Tag="export" />
+                <ListBoxItem Content="书籍校验" Tag="review" />
+                <ListBoxItem Content="性能与日志" Tag="performance" />
+                <ListBoxItem Content="数据与存储" Tag="storage" />
+                <ListBoxItem Content="关于" Tag="about" />
+            </ListBox>
+        <ScrollViewer Grid.Column="1"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="16">
+            <StackPanel x:Name="SettingsSections" Spacing="16">
+                <TextBlock x:Name="SettingsEmpty" Text="没有找到相关设置" Visibility="Collapsed" />
 
                 <!-- ============ 外观: 主题三选 ============ -->
-                <Border Background="{ThemeResource CardBrush}"
+                <Border Tag="appearance 外观 主题 浅色 深色 隔行 新手导引" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -90,7 +108,7 @@
                 </Border>
 
                 <!-- ============ 日志: 详细程度三选 (v1.43) ============ -->
-                <Border Background="{ThemeResource CardBrush}"
+                <Border Tag="performance 性能 日志 详细程度" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -129,7 +147,7 @@
                 </Border>
 
                 <!-- ============ 导出: 默认格式 (v1.43) ============ -->
-                <Border Background="{ThemeResource CardBrush}"
+                <Border Tag="export 下载 导出 格式 TXT EPUB" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -160,8 +178,8 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ============ 文本归一化 (v1.45.0) ============ -->
-                <Border Background="{ThemeResource CardBrush}"
+                <!-- 书籍校验 -->
+                <Border Tag="review 书籍校验 广告 水印 分章 查词 归一化 数字 正则" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -169,10 +187,14 @@
                     <StackPanel Spacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <FontIcon Glyph="&#xE8D2;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="文本归一化"
+                            <TextBlock Text="书籍校验"
                                        VerticalAlignment="Center"
                                        FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextPrimaryBrush}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="广告" Click="Ads_Click" />
+                            <Button Content="分章与查词" Click="ReadingRules_Click" />
                         </StackPanel>
                         <TextBlock Text="校验比对时抹平排版/字形差异(全半角、繁简、零宽字符、标点、空白)。HTML 实体还原始终生效, 不受此开关影响。"
                                    TextWrapping="Wrap"
@@ -188,7 +210,7 @@
                                       Toggled="NormDigits_Toggled" />
                     </StackPanel>
                 </Border>
-                <Border Background="{ThemeResource CardBrush}"
+                <Border Tag="about 关于 版本 JS引擎 后端" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -239,7 +261,7 @@
                 </Border>
 
                 <!-- ============ 数据 ============ -->
-                <Border Background="{ThemeResource CardBrush}"
+                <Border Tag="storage 数据 存储 目录 缓存 清除" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -326,7 +348,7 @@
                 </Border>
 
                 <!-- ============ 高级: 并发档位 ============ -->
-                <Border Background="{ThemeResource CardBrush}"
+                <Border Tag="performance 性能 搜索 校验 下载 并发" Background="{ThemeResource CardBrush}"
                         BorderBrush="{ThemeResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{ThemeResource CardCornerRadius}"
@@ -381,5 +403,6 @@
                 </Border>
             </StackPanel>
         </ScrollViewer>
+        </Grid>
     </Grid>
 </Page>

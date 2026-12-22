@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>规则包 · 书源聚合下载器</title>
+<style>
+*{box-sizing:border-box}
+:root{--blue:#0969c3;--muted:#637388;--line:#e0e7ef;--soft:#eff6ff}
+body{margin:0;color:#182a40;background:linear-gradient(115deg,#e8f1fc,#f5f7fb 48%,#edf3fa);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,input,textarea{border:1px solid #d6e0ea;border-radius:7px;background:white;padding:8px 13px}
+button,select{cursor:pointer}
+button:hover{background:#edf5ff;border-color:#a8c7e8}
+button:disabled{opacity:.48;cursor:default}
+button:focus-visible,input:focus,select:focus,textarea:focus{outline:2px solid #68acf2;outline-offset:1px}
+button.primary,.switch.on{background:var(--blue);border-color:var(--blue);color:white}
+button.primary:hover{background:#0058a6}
+i{font:normal 17px "Segoe Fluent Icons","Segoe MDL2 Assets";vertical-align:-2px}
+button i{margin-right:8px;font-size:15px}
+aside{position:fixed;inset:0 auto 0 0;width:186px;padding:24px 13px;display:flex;flex-direction:column;border-right:1px solid #dce5ee;background:#ffffff55}
+.brand{display:flex;gap:10px;align-items:center;margin:0 5px 34px;font-size:15px;font-weight:650}
+.logo{display:grid;place-items:center;min-width:33px;height:33px;background:linear-gradient(140deg,#4c9cf6,#0756b1);border-radius:10px;color:white;box-shadow:0 3px 8px #005ca627}
+.logo i{font-size:20px}
+.nav{display:flex;align-items:center;gap:15px;color:#51647a;padding:11px 15px;margin-bottom:6px;border-radius:8px}
+.nav.active{background:#dcecff;color:#005bac;font-weight:600;box-shadow:inset 3px 0 #1476d3}
+main{margin-left:186px;padding:30px clamp(22px,3vw,56px);max-width:1640px}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+small,.muted{color:var(--muted);font-size:13px}
+.crumb{font-size:14px;color:var(--muted);display:flex;gap:12px;align-items:center}
+.crumb i{font-size:10px}
+.crumb a{color:var(--blue);text-decoration:none}
+.crumb a:hover{text-decoration:underline}
+h1,h2,p{margin:0}
+h1{font-size:30px;letter-spacing:.4px}
+h2{font-size:18px}
+header{margin:10px 0 23px}
+header small{margin-left:14px;font-weight:400}
+.tabs{border-bottom:1px solid #d8e2ed;display:flex;gap:26px;margin-bottom:20px}
+.tabs button,.link{border:0;background:transparent;border-radius:0;padding:10px 0;color:#55657a}
+.tabs button.selected{box-shadow:inset 0 -3px var(--blue);color:var(--blue);font-weight:600}
+.link{color:var(--blue);padding:5px;white-space:nowrap}
+.layout{display:grid;grid-template-columns:minmax(345px,41fr) minmax(390px,59fr);gap:18px}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;box-shadow:0 3px 12px #2f507006;overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 228px);min-height:528px}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#d1dbe6 transparent;flex:1}
+.tools{padding:16px 17px;gap:9px}
+.tools input,.tools select{font-size:13px}
+.search{background:#f5f8fc;border:1px solid #e5ebf2;border-radius:7px;padding-left:11px;color:var(--muted)}
+.search input{width:100%;border:0;background:transparent;padding:8px 2px;color:#182a40}
+.search:focus-within{border-color:#4690d7}
+.search input:focus{outline:0}
+#packs{padding:0 10px 10px}
+.pack{padding:13px 11px;gap:13px;border:1px solid transparent;border-radius:9px;margin-bottom:4px;cursor:pointer}
+.pack:hover{background:#f6f9fd}
+.pack.chosen{background:var(--soft);border-color:#b8d8fa}
+.pack b{font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:4px}
+.pack small{font-size:12px}
+.cover{width:39px;height:48px;flex:none;border-radius:3px 7px 7px 3px;color:white;background:linear-gradient(145deg,#ffffff36,transparent 70%),var(--c);box-shadow:inset 3px 0 #0001,inset 5px 0 #ffffff32,0 3px 4px #162b4b17;display:grid;place-items:center;position:relative;padding-left:3px}
+.cover i{font-size:20px}
+.cover:after{content:"";position:absolute;left:4px;bottom:2px;right:2px;background:#ffffffbe;height:2px;border-radius:4px}
+.switch{width:36px;height:20px;padding:2px 3px;flex:none;background:#d3dbe6;border:none;border-radius:20px}
+.switch:before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 2px #182a4030;transition:transform .15s}
+.switch.on:before{transform:translateX(16px)}
+.switch:not(.on):hover{background:#b8c7d8}
+.detailHead{padding:22px 22px 18px;gap:15px}
+.detailHead .cover{width:46px;height:56px}
+.detailHead small{display:block;margin-top:5px}
+.config{margin:0 21px 16px;padding:12px 14px;background:#f4f8fd;border-radius:8px}
+.config i{color:var(--blue)}
+.config select{max-width:58%;font-size:13px}
+.section{margin:0 22px;padding:12px 0;border-bottom:1px solid var(--line)}
+.item{margin:0 22px;border-bottom:1px solid #edf0f5;padding:14px 0;gap:14px;overflow-wrap:anywhere}
+.item small{display:block;white-space:pre-line;margin-top:3px}
+.item:last-child{border:0}
+.num{font:13px Consolas;color:#8a99ae;min-width:17px}
+.tag{font-size:12px;color:#0866b8;background:#e4f0ff;border-radius:5px;padding:3px 7px;white-space:nowrap}
+footer{padding:12px 20px;background:#fafbfd;border-top:1px solid var(--line);min-height:48px}
+.empty{color:var(--muted);text-align:center;padding:45px 18px}
+dialog{border:1px solid var(--line);border-radius:15px;padding:24px;width:min(550px,95vw);color:inherit;box-shadow:0 15px 80px #18375630}
+dialog::backdrop{background:#152d4952}
+dialog input,dialog select,dialog textarea{width:100%;margin:6px 0 12px}
+dialog textarea{resize:vertical;min-height:95px}
+dialog h2{margin-bottom:14px}
+dialog .row{justify-content:flex-end;margin-top:15px}
+#notice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);color:white;background:#203850;padding:10px 22px;border-radius:8px;z-index:5}
+#notice:empty{display:none}
+@media(max-width:1040px){aside{width:66px;padding:19px 10px}.nav span,.brand span{display:none}main{margin-left:66px;padding:23px 18px}.layout{gap:12px;grid-template-columns:minmax(320px,40fr) minmax(370px,60fr)}}
+@media(max-width:820px){aside{display:none}main{margin:0}.layout{display:block}.panel{height:auto;min-height:0;max-height:630px;margin-bottom:15px}#packs{max-height:310px}header{flex-wrap:wrap}header h1{min-width:100%}.tabs{gap:15px}.detailHead{flex-wrap:wrap}.config{flex-wrap:wrap}}
+:root{--nav-width:48px;--glass:rgb(249 251 253 / .68)}
+body.nav-open{--nav-width:230px}
+body{min-height:100vh;background:radial-gradient(ellipse at 8% 5%,#bfd6ec 0,transparent 50%),radial-gradient(ellipse at 92% 75%,#cbd9eb 0,transparent 63%),linear-gradient(135deg,#edf1f7,#e0eaf5 55%,#f4f4f6)}
+aside,.titlebar{background:var(--glass);backdrop-filter:blur(28px) saturate(140%)}
+aside{width:var(--nav-width);padding:0 4px 10px;display:flex;z-index:3;overflow:hidden}
+.hamburger{width:39px;height:34px;margin:7px 0;padding:0;border:0;background:transparent;flex:none}
+.hamburger i{margin:0}
+.titlebar{position:sticky;top:0;z-index:2;margin-left:var(--nav-width);height:48px;padding:0 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #d9e2ed;font-size:13px}
+.titlebar i{color:var(--blue)}
+.nav{padding:0 8px;height:38px;flex:none;white-space:nowrap;margin-bottom:4px;gap:15px}
+.nav i{min-width:22px;text-align:center}
+.nav span{display:none}
+.nav-open .nav span{display:inline}
+main{margin-left:var(--nav-width);padding-top:22px}
+.panel{height:calc(100dvh - 252px);background:rgb(255 255 255 / .75);border-radius:8px;backdrop-filter:blur(16px)}
+.config,.search,footer{background:rgb(249 251 253 / .7)}
+.pack{border-radius:6px}
+.cover,.detailHead .cover{width:34px;height:34px;border-radius:7px;box-shadow:none;color:var(--c);background:color-mix(in srgb,var(--c) 11%,white);padding:0}
+.cover:after{display:none}
+.danger{color:#a82027}
+.danger:hover{background:#fff0f0;border-color:#ecc3c3}
+.settings{padding:0 17px 11px;flex-wrap:wrap}
+.settings select,.section select{font-size:12px;padding:5px 8px}
+#reviewSync{margin-left:0;margin-right:0}
+main:has(#reviewSync[style*="flex"]) .panel{height:calc(100dvh - 316px)}
+details{margin-top:5px}
+summary{cursor:pointer;color:var(--blue);font-size:13px}
+details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+@media(max-width:820px){
+ body.nav-open{--nav-width:48px}
+ .nav-open aside{width:210px;box-shadow:0 6px 24px #152d4933}
+ .panel,main:has(#reviewSync[style*="flex"]) .panel{height:auto}
+ main{margin-left:var(--nav-width);padding:18px 12px}
+ .tools,.section{flex-wrap:wrap}
+}
+</style>
+<aside id="nav"></aside>
+<div class="titlebar"><i aria-hidden="true">&#xe8f1;</i>书源聚合下载器</div>
+<main>
+<div class="crumb"><a href="settings-demo.html">设置</a> <i>&#xe76c;</i> <a href="settings-demo.html#review">书籍校验</a> <i>&#xe76c;</i> 规则包</div>
+<header class="row">
+<h1 class="grow">规则包<small id="count"></small></h1>
+<button class="primary" onclick="pick()"><i>&#xe8b5;</i>导入规则包</button>
+</header>
+<div class="tabs" id="tabs"></div>
+<div class="config row" id="reviewSync" style="display:none">
+<small class="grow">AI 审校完成后，记录自动按书归档。确认后可保存为规则。</small>
+<button onclick="simulateReview()">模拟审校完成</button>
+</div>
+<div class="layout">
+<section class="panel">
+<div class="row tools">
+<label class="search row grow"><i>&#xe721;</i><input id="query" type="search" placeholder="搜索规则包或书名" oninput="render()"></label>
+<select id="status" aria-label="启用状态" onchange="render()"><option>全部状态</option><option>已启用</option><option>已停用</option></select>
+</div>
+<div class="settings row">
+<small class="grow" id="listLabel">规则包</small>
+<select id="order" aria-label="排序规则包" onchange="render()">
+<option value="group">按类型 / 待确认优先</option><option value="pending">待确认数量</option><option value="latest">最近导入</option><option value="name">名称 / 书名</option>
+</select>
+</div>
+<div class="scroll" id="packs"></div>
+<footer class="row"><small class="grow" id="summary"></small><button class="link" onclick="books()">按书设置分章 <i>&#xe76c;</i></button></footer>
+</section>
+<section class="panel" id="detail"></section>
+</div>
+</main>
+<input type="file" hidden multiple id="file" accept=".json">
+<dialog id="modal"></dialog><div id="notice" role="status"></div>
+<script type="application/json" id="seed">{"toc": [{"enable": true, "example": "第一章 假装第一章前面有空白但我不要", "id": -1, "name": "目录(去空白)", "rule": "(?\u003c=[　\\s])(?:序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|第\\s{0,4}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+?\\s{0,4}(?:章|节(?!课)|卷|集(?![合和]))).{0,30}$", "serialNumber": 0}, {"enable": true, "example": "第一章 标准的粤语就是这样", "id": -2, "name": "目录", "rule": "^[ 　\\t]{0,4}(?:序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|第\\s{0,4}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+?\\s{0,4}(?:章|节(?!课)|卷|集(?![合和])|部(?![分赛游])|篇(?!张))).{0,30}$", "serialNumber": 1}, {"enable": true, "example": "简介 老夫诸葛村夫", "id": -3, "name": "目录(匹配简介)", "rule": "(?\u003c=[　\\s])(?:(?:内容|文章)?简介|文案|前言|序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|第\\s{0,4}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+?\\s{0,4}(?:章|节(?!课)|卷|集(?![合和])|部(?![分赛游])|回(?![合来事去])|场(?![和合比电是])|篇(?!张))).{0,30}$", "serialNumber": 2}, {"enable": true, "example": "第一章 比上面只多了回和话", "id": -4, "name": "目录(古典、轻小说备用)", "rule": "^[ 　\\t]{0,4}(?:序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|第\\s{0,4}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+?\\s{0,4}(?:章|节(?!课)|卷|集(?![合和])|部(?![分赛游])|回(?![合来事去])|场(?![和合比电是])|话|篇(?!张))).{0,30}$", "serialNumber": 3}, {"enable": true, "example": "12", "id": -5, "name": "数字(纯数字标题)", "rule": "(?\u003c=[　\\s])\\d+\\.?[ 　\\t]{0,4}$", "serialNumber": 4}, {"enable": true, "example": "一百七十", "id": -6, "name": "大写数字(纯数字标题)", "rule": "(?\u003c=[　\\s])[零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}[ 　\\t]{0,4}$", "serialNumber": 5}, {"enable": true, "example": "12\n一百七十", "id": -7, "name": "数字混合(纯数字标题)", "rule": "(?\u003c=[　\\s])[零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟\\d]{1,12}[ 　\\t]{0,4}$", "serialNumber": 6}, {"enable": true, "example": "1、这个就是标题", "id": -8, "name": "数字 分隔符 标题名称", "rule": "^[ 　\\t]{0,4}\\d{1,5}[:：,.， 、_—\\-].{1,30}$", "serialNumber": 7}, {"enable": true, "example": "一、只有前面的数字有差别\n二十四章 我瞎编的标题", "id": -9, "name": "大写数字 分隔符 标题名称", "rule": "^[ 　\\t]{0,4}(?:序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|[零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章?)[ 、_—\\-].{1,30}$", "serialNumber": 8}, {"enable": false, "example": "1、人参公鸡\n二百二十章 boy next door", "id": -10, "name": "数字混合 分隔符 标题名称", "rule": "^[ 　\\t]{0,4}(?:序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|[零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章?[ 、_—\\-]|\\d{1,5}章?[:：,.， 、_—\\-]).{0,30}$", "serialNumber": 9}, {"enable": true, "example": "正文 我奶常山赵子龙", "id": -11, "name": "正文 标题/序号", "rule": "^[ 　\\t]{0,4}正文[ 　]{1,4}.{0,20}$", "serialNumber": 10}, {"enable": true, "example": "Chapter 1 MyGrandmaIsNB", "id": -12, "name": "Chapter/Section/Part/Episode 序号 标题", "rule": "^[ 　\\t]{0,4}(?:[Cc]hapter|[Ss]ection|[Pp]art|ＰＡＲＴ|[Nn][oO][.、]|[Ee]pisode|(?:内容|文章)?简介|文案|前言|序章|楔子|正文(?!完|结)|终章|后记|尾声|番外)\\s{0,4}\\d{1,4}.{0,30}$", "serialNumber": 11}, {"enable": false, "example": "Chapter 1 MyGrandmaIsNB", "id": -13, "name": "Chapter(去简介)", "rule": "^[ 　\\t]{0,4}(?:[Cc]hapter|[Ss]ection|[Pp]art|ＰＡＲＴ|[Nn][Oo]\\.|[Ee]pisode)\\s{0,4}\\d{1,4}.{0,30}$", "serialNumber": 12}, {"enable": true, "example": "【第一章 后面的符号可以没有", "id": -14, "name": "特殊符号 序号 标题", "rule": "(?\u003c=[\\s　])[【〔〖「『〈［\\[](?:第|[Cc]hapter)[\\d零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,10}[章节].{0,20}$", "serialNumber": 13}, {"enable": false, "example": "『加个直角引号更专业』\n(11)我奶常山赵子聋", "id": -15, "name": "特殊符号 标题(成对)", "rule": "(?\u003c=[\\s　]{0,4})(?:[\\[〈「『〖〔《（【\\(].{1,30}[\\)】）》〕〗』」〉\\]]?|(?:内容|文章)?简介|文案|前言|序章|楔子|正文(?!完|结)|终章|后记|尾声|番外)[ 　]{0,4}$", "serialNumber": 14}, {"enable": true, "example": "☆、晋江作者最喜欢的格式", "id": -16, "name": "特殊符号 标题(单个)", "rule": "(?\u003c=[\\s　]{0,4})(?:[☆★✦✧].{1,30}|(?:内容|文章)?简介|文案|前言|序章|楔子|正文(?!完|结)|终章|后记|尾声|番外)[ 　]{0,4}$", "serialNumber": 15}, {"enable": true, "example": "卷五 开源盛世", "id": -17, "name": "章/卷 序号 标题", "rule": "^[ \\t　]{0,4}(?:(?:内容|文章)?简介|文案|前言|序章|楔子|正文(?!完|结)|终章|后记|尾声|番外|[卷章][\\d零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8})[ 　]{0,4}.{0,30}$", "serialNumber": 16}, {"enable": false, "example": "20字以内顶格写的都是标题", "id": -18, "name": "顶格标题", "rule": "^\\S.{1,20}$", "serialNumber": 17}, {"enable": false, "example": "第一章 真正的标题\n第一章 这个不要", "id": -19, "name": "双标题(前向)", "rule": "(?m)(?\u003c=[ \\t　]{0,4})第[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章.{0,30}$(?=[\\s　]{0,8}第[\\d零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章)", "serialNumber": 18}, {"enable": false, "example": "第一章 这个标题不要\n第一章真正的标题", "id": -20, "name": "双标题(后向)", "rule": "(?m)(?\u003c=[ \\t　]{0,4}第[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章.{0,30}$[\\s　]{0,8})第[\\d零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}章.{0,30}$", "serialNumber": 19}, {"enable": true, "example": "标题后面数字有括号(12)", "id": -21, "name": "书名 括号 序号", "rule": "^[一-龥]{1,20}[ 　\\t]{0,4}[(（][\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}[)）][ 　\\t]{0,4}$", "serialNumber": 20}, {"enable": true, "example": "标题后面数字没有括号124", "id": -22, "name": "书名 序号", "rule": "^[一-龥]{1,20}[ 　\\t]{0,4}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]{1,8}[ 　\\t]{0,4}$", "serialNumber": 21}, {"enable": false, "example": "===起这种标题干什么===", "id": -23, "name": "特定字符 标题 特定符号", "rule": "(?\u003c=\\={3,6}).{1,40}?(?=\\=)", "serialNumber": 22}, {"enable": true, "example": "分节|分页|分段阅读\n第一页", "id": -24, "name": "字数分割 分节阅读", "rule": "(?\u003c=[ 　\\t]{0,4})(?:.{0,15}分[页节章段]阅读[-_ ]|第\\s{0,4}[\\d零一二两三四五六七八九十百千万]{1,6}\\s{0,4}[页节]).{0,30}$", "serialNumber": 23}, {"enable": true, "example": "激进规则,适配更多非常用格式", "id": -25, "name": "通用规则", "rule": "(?im)^.{0,6}(?:[引楔]子|正文(?!完|结)|[引序前]言|[序终]章|扉页|[上中下][部篇卷]|卷首语|后记|尾声|番外|={2,4}|第\\s{0,4}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟]+?\\s{0,4}(?:章|节(?!课)|卷|页[、 　]|集(?![合和])|部(?![分是门落])|篇(?!张))).{0,40}$|^.{0,6}[\\d〇零一二两三四五六七八九十百千万壹贰叁肆伍陆柒捌玖拾佰仟a-z]{1,8}[、. 　].{0,20}$", "serialNumber": 24}, {"enable": false, "example": "兜底规则，请勿改动此内容", "id": -100, "name": "默认分章规则", "rule": "", "serialNumber": 99}], "dict": [{"enabled": true, "name": "百度汉语", "showRule": "@js:var jsoup = org.jsoup.Jsoup.parse(result)\njsoup.select(\"script,#word-header,#term-header,.more-button,.disactive,#download-wrapper,#upload-dialog,#right-panel,#success-dialog,.toast-wrap,div[style^=color],.baike-feedback,#cishumean-wrapper,#syn_ant_wrapper,#baike-wrapper\").remove()\njsoup.select(\"#content-panel\").html()", "sortNumber": 0, "urlRule": "https://dict.baidu.com/s?wd={{key}}"}, {"enabled": true, "name": "海词英文", "showRule": "tag.body@all", "sortNumber": 1, "urlRule": "https://apii.dict.cn/mini.php?q={{key}}"}], "native": "^\\s*(第\\s*[\\d一二三四五六七八九十百千零两]+\\s*章|第[零一二三四五六七八九十]+\\s*乐章)\\s*(?:\\s|$|[：:、.．，,！!？?—\\-·]|(?![节里的中前后内外上下说讲写见提过再续课]))", "layers": [{"_source": "shibing624/pycorrector tests/custom_confusion.txt", "_license": "Apache-2.0", "_generator": "tools/build_typo_pairs.py", "_note": "自动替换层: >=2 汉字, 错写一定不对, 无的地得, 无歧义", "pairs": [["一但", "一旦"], ["一让", "一样"], ["上叙", "上述"], ["上果", "上课"], ["也雪", "也许"], ["书柬", "书简"], ["交相机", "照相机"], ["从是", "总是"], ["仓黄", "仓皇"], ["他门", "他们"], ["份公司", "分公司"], ["伏输", "服输"], ["伸雪", "申雪"], ["但然", "当然"], ["体晾", "体谅"], ["作天", "昨天"], ["依些", "一些"], ["保母", "保姆"], ["候天", "后天"], ["做弄", "作弄"], ["做弊", "作弊"], ["元来", "原来"], ["兔然", "突然"], ["入坐", "入座"], ["公作", "工作"], ["公课", "功课"], ["共喜", "恭喜"], ["共车", "公车"], ["具造", "制造"], ["出们", "出门"], ["列如", "例如"], ["剥歇", "剥削"], ["努生", "女生"], ["劳天", "聊天"], ["单初", "当初"], ["即史", "即使"], ["即然", "既然"], ["压伏", "压服"], ["厌力", "压力"], ["参家", "参加"], ["又意思", "有意思"], ["发山", "爬山"], ["发掌", "发展"], ["取销", "取消"], ["可况", "何况"], ["台弯", "台湾"], ["台杯", "台北"], ["右遍", "右边"], ["号吗", "号码"], ["吃凉", "吃惊"], ["吧手", "把手"], ["哆唆", "哆嗦"], ["哑叭", "哑巴"], ["喜暗", "喜欢"], ["因发", "引发"], ["在坐", "在座"], ["坐阵", "坐镇"], ["堆动", "推动"], ["塞太阳", "晒太阳"], ["夜消", "夜宵"], ["大们口", "大门口"], ["大搂", "大楼"], ["太概", "大概"], ["奢糜", "奢靡"], ["奴朋友", "女朋友"], ["奴生", "女生"], ["委宛", "委婉"], ["婴而", "婴儿"], ["嫁装", "嫁妆"], ["子细", "仔细"], ["客爱", "可爱"], ["家重", "加重"], ["寄与", "寄予"], ["寄怪", "奇怪"], ["密鲁", "秘鲁"], ["对不气", "对不起"], ["将学金", "奖学金"], ["小还", "小孩"], ["屈伏", "屈服"], ["展生", "产生"], ["差迟", "差池"], ["已后", "以后"], ["希世", "稀世"], ["希冠", "希望"], ["干与", "干预"], ["年经人", "年轻人"], ["庄况", "状况"], ["开兴", "开心"], ["开是", "开始"], ["异子", "椅子"], ["录色", "绿色"], ["录行", "旅行"], ["忙绿", "忙碌"], ["怎么杨", "怎么样"], ["怎吗", "怎么"], ["怎门办", "怎么办"], ["怒朋友", "女朋友"], ["总明", "聪明"], ["总视", "总是"], ["悲忿", "悲愤"], ["情素", "情愫"], ["惰胎", "堕胎"], ["愁天", "秋天"], ["成工", "成功"], ["成市", "城市"], ["成现", "呈现"], ["我门", "我们"], ["户然", "忽然"], ["托咐", "托付"], ["扶贪", "扶贫"], ["拨兰", "波兰"], ["按纳", "按捺"], ["排照", "拍照"], ["提以", "提议"], ["提共", "提供"], ["提昌", "提倡"], ["搭当", "搭档"], ["搭挡", "搭档"], ["播爱", "博爱"], ["放便", "方便"], ["放面", "方面"], ["政符", "政府"], ["文花", "文化"], ["斩新", "崭新"], ["新家坡", "新加坡"], ["方假", "放假"], ["旁遍", "旁边"], ["无会", "舞会"], ["日字", "日子"], ["早藏", "早上"], ["普便", "普遍"], ["曾加", "增加"], ["最总", "最终"], ["月芽", "月牙"], ["有处", "有趣"], ["朋有", "朋友"], ["服事", "服侍"], ["来不起", "来不及"], ["枝解", "肢解"], ["梅天", "每天"], ["梗咽", "哽咽"], ["棒锤", "棒槌"], ["模胡", "模糊"], ["欲妄", "欲望"], ["正加", "增加"], ["永敢", "勇敢"], ["泄秘", "泄密"], ["泄药", "泻药"], ["泼浪鼓", "拨浪鼓"], ["流守", "留守"], ["涂然", "突然"], ["清彻", "清澈"], ["源料", "原料"], ["漂凉", "漂亮"], ["澄彻", "澄澈"], ["激忿", "激愤"], ["火者站", "火车站"], ["点视机", "电视机"], ["烤试", "考试"], ["热中", "热衷"], ["照篇", "照片"], ["牵联", "牵连"], ["狂大", "广大"], ["现再", "现在"], ["现进", "先进"], ["班白", "斑白"], ["班配", "般配"], ["理物", "礼物"], ["生济", "生计"], ["疏缓", "舒缓"], ["疯颠", "疯癫"], ["眼晴", "眼睛"], ["神彩", "神采"], ["票亮", "漂亮"], ["税觉", "睡觉"], ["端五", "端午"], ["筹画", "筹划"], ["筹马", "筹码"], ["管哩", "管理"], ["粗卤", "粗鲁"], ["系望", "希望"], ["累坠", "累赘"], ["线然", "显然"], ["经张", "紧张"], ["续承", "继承"], ["美里", "美丽"], ["考良", "考量"], ["而截", "而且"], ["而接", "而且"], ["聊体", "聊天"], ["胞子", "孢子"], ["脂麻", "芝麻"], ["脚指", "脚趾"], ["脚根", "脚跟"], ["脚鸭子", "脚丫子"], ["自即", "自己"], ["自记", "自己"], ["自起", "自己"], ["至到", "直到"], ["色采", "色彩"], ["花梢", "花哨"], ["花稍", "花哨"], ["萎顿", "委顿"], ["营为", "因为"], ["萧洒", "潇洒"], ["藐小", "渺小"], ["行成", "形成"], ["装造性", "创造性"], ["西欢", "喜欢"], ["言前", "眼前"], ["警张", "紧张"], ["让后", "然后"], ["记录片", "纪录片"], ["记念", "纪念"], ["记要", "纪要"], ["设么", "什么"], ["课目", "科目"], ["谈讨", "探讨"], ["谊起", "一起"], ["豁拳", "划拳"], ["象片", "相片"], ["负贵", "富贵"], ["赢余", "盈余"], ["走天", "昨天"], ["起程", "启程"], ["趁心", "称心"], ["路行", "旅行"], ["轰笑", "哄笑"], ["辛亏", "幸亏"], ["逃战", "挑战"], ["郑加", "增加"], ["里拜", "礼拜"], ["里拜天", "礼拜天"], ["钉梢", "盯梢"], ["钩勒", "勾勒"], ["钮扣", "纽扣"], ["间直", "简直"], ["陆行", "旅行"], ["陪养", "培养"], ["雕谢", "凋谢"], ["雕零", "凋零"], ["青纯", "清纯"], ["顽耍", "玩耍"], ["颁白", "斑白"], ["预会", "与会"], ["题高", "提高"], ["颤栗", "战栗"], ["风友", "朋友"], ["飘亮", "漂亮"], ["飘泊", "漂泊"], ["飘流", "漂流"], ["骨董", "古董"], ["魔难", "磨难"], ["鱼具", "渔具"], ["鱼网", "渔网"], ["鱼鼓", "渔鼓"], ["鸠合", "纠合"], ["鸠集", "纠集"], ["鸿图", "宏图"], ["鸿福", "洪福"]]}, {"_source": "shibing624/pycorrector tests/custom_confusion.txt", "_license": "Apache-2.0", "_generator": "tools/build_typo_pairs.py", "_note": "疑似层: 形态合格但正确词罕见, 只报不改", "pairs": [["一扁吃", "一边吃"], ["一支狗", "一只狗"], ["一点鹅", "一点饿"], ["下了可", "下了课"], ["不可望", "不可忘"], ["不太施", "不太湿"], ["不局道", "不知道"], ["不智道", "不知道"], ["不输服", "不舒服"], ["中国子", "中国字"], ["中文壳", "中文课"], ["事情阿", "事情啊"], ["交到了", "就到了"], ["产玲", "产龄"], ["付其责", "负其责"], ["以开发", "已开发"], ["低免", "抵免"], ["佑对", "有对"], ["你好马", "你好吗"], ["侈糜", "侈靡"], ["依服", "衣服"], ["做公车", "坐公车"], ["做回去", "坐回去"], ["做美", "作美"], ["傅会", "附会"], ["其末考", "期末考"], ["养小还", "养小孩"], ["再波兰", "在波兰"], ["刘信", "留信"], ["判辞", "判词"], ["刻日", "克日"], ["刻期", "克期"], ["勾联", "勾连"], ["十锦", "什锦"], ["卧是李", "我是李"], ["厅路上", "听路上"], ["去万", "去玩"], ["叫真", "较真"], ["可以马", "可以吗"], ["吃部下", "吃不下"], ["合问她", "和问她"], ["吹唐人", "吹糖人"], ["呵腰", "哈腰"], ["呼吃", "呼哧"], ["呼嗤", "呼哧"], ["喝倒采", "喝倒彩"], ["四班牙", "西班牙"], ["在考", "在烤"], ["堵注", "赌注"], ["士女画", "仕女画"], ["复辙", "覆辙"], ["多要", "都要"], ["好朋有", "好朋友"], ["妆束", "装束"], ["委谢", "萎谢"], ["委过", "诿过"], ["娇傲", "骄傲"], ["子猪", "仔猪"], ["完五月", "玩五月"], ["定户", "订户"], ["定阅", "订阅"], ["对阿", "对啊"], ["小子化", "少子化"], ["少子华", "少子化"], ["少字化", "少子化"], ["帐本", "账本"], ["带欠缺", "但欠缺"], ["幸苦", "辛苦"], ["座一下", "坐一下"], ["张惶", "张皇"], ["很葬", "很脏"], ["必较多", "比较多"], ["忆起去", "一起去"], ["忍识", "认识"], ["情坐", "请坐"], ["惜来看", "借来看"], ["慢道", "漫道"], ["打公车", "搭公车"], ["把势", "把式"], ["括大风", "刮大风"], ["挑了", "跳了"], ["斗趣儿", "逗趣儿"], ["斗音", "抖音"], ["无线大", "无限大"], ["杀尾", "煞尾"], ["杆快", "赶快"], ["林雨", "淋雨"], ["桃论", "讨论"], ["梯己", "体己"], ["棉子", "棉籽"], ["每办法", "没办法"], ["气个月", "七个月"], ["沙壶", "砂壶"], ["没有控", "没有空"], ["注在", "住在"], ["测天", "这天"], ["浪废水", "浪费水"], ["清假", "请假"], ["清等我", "请等我"], ["澳是", "要是"], ["照成", "造成"], ["牵就", "迁就"], ["看般球", "看棒球"], ["真巧呕", "真巧喔"], ["睡过偷", "睡过头"], ["砍大山", "侃大山"], ["等以等", "等一等"], ["米了", "迷了"], ["粘豆包", "黏豆包"], ["系根据", "是根据"], ["绍待卡", "招待卡"], ["经额", "金额"], ["续多", "许多"], ["绵联", "绵连"], ["罚角球", "发角球"], ["考食物", "烤食物"], ["联绵", "连绵"], ["胡臭", "狐臭"], ["脱离萍", "脱离贫"], ["莫些年", "某些年"], ["菜子", "菜籽"], ["落漠", "落寞"], ["落莫", "落寞"], ["虾蟆", "蛤蟆"], ["蚂蜂", "马蜂"], ["血绿", "血缘"], ["衣著", "衣着"], ["补钉", "补丁"], ["装做", "装作"], ["要末", "要么"], ["观察关", "观察官"], ["规戒", "规诫"], ["誓辞", "誓词"], ["警省", "警醒"], ["计录", "记录"], ["计画", "计划"], ["训戒", "训诫"], ["词令", "辞令"], ["谋画", "谋划"], ["豫备", "预备"], ["负单", "负担"], ["贤慧", "贤惠"], ["贵定", "规定"], ["贺辞", "贺词"], ["赋与", "赋予"], ["赐与", "赐予"], ["走露", "走漏"], ["起迄", "起讫"], ["跌交", "跌跤"], ["跌荡", "跌宕"], ["跳五", "跳舞"], ["跳无", "跳舞"], ["车箱", "车厢"], ["转游", "转悠"], ["辈份", "辈分"], ["辐凑", "辐辏"], ["辑逸", "辑佚"], ["辞汇", "词汇"], ["辨白", "辩白"], ["辩辞", "辩词"], ["边请卡", "邀请卡"], ["过份", "过分"], ["近去", "进去"], ["还不过", "还不够"], ["还没作", "还没做"], ["这末", "这么"], ["连翩", "联翩"], ["退色", "褪色"], ["逃论室", "讨论室"], ["透澈", "透彻"], ["遣辞", "遣词"], ["邀情", "邀请"], ["那末", "那么"], ["部份", "部分"], ["酒钟", "酒盅"], ["里拜四", "礼拜四"], ["销歇", "消歇"], ["销费率", "消费率"], ["长其", "长期"], ["门坎", "门槛"], ["阔老", "阔佬"], ["陷井", "陷阱"], ["雅片", "鸦片"], ["雕落", "凋落"], ["震憾", "震撼"], ["项练", "项链"], ["预闻", "与闻"], ["题辞", "题词"], ["首坐", "首座"], ["香纯", "香醇"], ["马糊", "马虎"], ["驾御", "驾驭"], ["高行", "高兴"], ["鬓脚", "鬓角"], ["黎黑", "黧黑"]]}, {"_source": "shibing624/pycorrector tests/custom_confusion.txt", "_license": "Apache-2.0", "_generator": "tools/build_typo_pairs.py", "_note": "拒绝层: 合法词/的地得/双向歧义/单字, 永不自动替换", "pairs": [{"wrong": "下明", "right": "小明", "reason": "人工核验剔除"}, {"wrong": "些日会", "right": "生日会", "reason": "人工核验剔除"}, {"wrong": "他杏林", "right": "他姓林", "reason": "人工核验剔除"}, {"wrong": "份内", "right": "分内", "reason": "人工核验剔除"}, {"wrong": "份外", "right": "分外", "reason": "人工核验剔除"}, {"wrong": "便很帅", "right": "变很帅", "reason": "人工核验剔除"}, {"wrong": "做声", "right": "作声", "reason": "人工核验剔除"}, {"wrong": "冈来", "right": "刚来", "reason": "人工核验剔除"}, {"wrong": "再机场", "right": "在机场", "reason": "人工核验剔除"}, {"wrong": "冬天件", "right": "冬天间", "reason": "人工核验剔除"}, {"wrong": "出你", "right": "祝你", "reason": "人工核验剔除"}, {"wrong": "发生国", "right": "发生过", "reason": "人工核验剔除"}, {"wrong": "台湾采", "right": "台湾菜", "reason": "人工核验剔除"}, {"wrong": "哪哩", "right": "哪里", "reason": "人工核验剔除"}, {"wrong": "哪理", "right": "哪里", "reason": "人工核验剔除"}, {"wrong": "在加上", "right": "再加上", "reason": "人工核验剔除"}, {"wrong": "坐者", "right": "坐着", "reason": "人工核验剔除"}, {"wrong": "处里", "right": "处理", "reason": "人工核验剔除"}, {"wrong": "够猫", "right": "狗猫", "reason": "人工核验剔除"}, {"wrong": "奇给我", "right": "寄给我", "reason": "人工核验剔除"}, {"wrong": "她门", "right": "她们", "reason": "人工核验剔除"}, {"wrong": "学玩了", "right": "学完了", "reason": "人工核验剔除"}, {"wrong": "定车", "right": "停车", "reason": "人工核验剔除"}, {"wrong": "对们", "right": "对门", "reason": "人工核验剔除"}, {"wrong": "岗来", "right": "刚来", "reason": "人工核验剔除"}, {"wrong": "座公车", "right": "坐公车", "reason": "人工核验剔除"}, {"wrong": "座捷运", "right": "坐捷运", "reason": "人工核验剔除"}, {"wrong": "座火车", "right": "坐火车", "reason": "人工核验剔除"}, {"wrong": "座飞机", "right": "坐飞机", "reason": "人工核验剔除"}, {"wrong": "很哩", "right": "很累", "reason": "人工核验剔除"}, {"wrong": "很日", "right": "很热", "reason": "人工核验剔除"}, {"wrong": "很来", "right": "很累", "reason": "人工核验剔除"}, {"wrong": "恨高兴", "right": "很高兴", "reason": "人工核验剔除"}, {"wrong": "情你", "right": "请你", "reason": "人工核验剔除"}, {"wrong": "感在", "right": "改在", "reason": "人工核验剔除"}, {"wrong": "戴我", "right": "载我", "reason": "人工核验剔除"}, {"wrong": "招莫", "right": "招募", "reason": "人工核验剔除"}, {"wrong": "换给", "right": "还给", "reason": "人工核验剔除"}, {"wrong": "有孔", "right": "有空", "reason": "人工核验剔除"}, {"wrong": "有控", "right": "有空", "reason": "人工核验剔除"}, {"wrong": "未普边", "right": "未普遍", "reason": "人工核验剔除"}, {"wrong": "本份", "right": "本分", "reason": "人工核验剔除"}, {"wrong": "林美妹", "right": "林美美", "reason": "人工核验剔除"}, {"wrong": "根冒", "right": "感冒", "reason": "人工核验剔除"}, {"wrong": "棒他", "right": "帮他", "reason": "人工核验剔除"}, {"wrong": "歹去", "right": "带去", "reason": "人工核验剔除"}, {"wrong": "沾着", "right": "站着", "reason": "人工核验剔除"}, {"wrong": "沾起来", "right": "站起来", "reason": "人工核验剔除"}, {"wrong": "混身", "right": "浑身", "reason": "人工核验剔除"}, {"wrong": "湖涂", "right": "糊涂", "reason": "人工核验剔除"}, {"wrong": "爬上", "right": "爬山", "reason": "人工核验剔除"}, {"wrong": "理面", "right": "里面", "reason": "人工核验剔除"}, {"wrong": "生上", "right": "身上", "reason": "人工核验剔除"}, {"wrong": "生体", "right": "身体", "reason": "人工核验剔除"}, {"wrong": "痕累", "right": "很累", "reason": "人工核验剔除"}, {"wrong": "红虹", "right": "红红", "reason": "人工核验剔除"}, {"wrong": "纲来", "right": "刚来", "reason": "人工核验剔除"}, {"wrong": "结昏", "right": "结婚", "reason": "人工核验剔除"}, {"wrong": "腾她", "right": "等她", "reason": "人工核验剔除"}, {"wrong": "花着", "right": "花招", "reason": "人工核验剔除"}, {"wrong": "裁板", "right": "裁判", "reason": "人工核验剔除"}, {"wrong": "请办我", "right": "请帮我", "reason": "人工核验剔除"}, {"wrong": "请座", "right": "请坐", "reason": "人工核验剔除"}, {"wrong": "贰心", "right": "二心", "reason": "人工核验剔除"}, {"wrong": "跟美", "right": "很美", "reason": "人工核验剔除"}, {"wrong": "身提", "right": "身体", "reason": "人工核验剔除"}, {"wrong": "这哩", "right": "这里", "reason": "人工核验剔除"}, {"wrong": "那理", "right": "那里", "reason": "人工核验剔除"}, {"wrong": "长爱文", "right": "张爱文", "reason": "人工核验剔除"}, {"wrong": "间妈妈", "right": "见妈妈", "reason": "人工核验剔除"}, {"wrong": "障爱文", "right": "张爱文", "reason": "人工核验剔除"}, {"wrong": "难德", "right": "南德", "reason": "人工核验剔除"}, {"wrong": "题及", "right": "提及", "reason": "人工核验剔除"}, {"wrong": "风京", "right": "风景", "reason": "人工核验剔除"}, {"wrong": "风镜", "right": "风景", "reason": "人工核验剔除"}, {"wrong": "餐订", "right": "餐厅", "reason": "人工核验剔除"}, {"wrong": "高心", "right": "高兴", "reason": "人工核验剔除"}, {"wrong": "高现", "right": "高兴", "reason": "人工核验剔除"}, {"wrong": "黄历", "right": "皇历", "reason": "人工核验剔除"}, {"wrong": "座７１６号的公车", "right": "坐７１６号的公车", "reason": "含非汉字"}, {"wrong": "微·信", "right": "微信", "reason": "含非汉字"}, {"wrong": "３０份钟", "right": "３０分钟", "reason": "含非汉字"}, {"wrong": "不拘导", "right": "不知道", "reason": "形态不符(非单字替换)"}, {"wrong": "乐和和", "right": "乐呵呵", "reason": "形态不符(非单字替换)"}, {"wrong": "估停站", "right": "古亭站", "reason": "形态不符(非单字替换)"}, {"wrong": "修系", "right": "休息", "reason": "形态不符(非单字替换)"}, {"wrong": "做神马", "right": "做什么", "reason": "形态不符(非单字替换)"}, {"wrong": "单让", "right": "当然", "reason": "形态不符(非单字替换)"}, {"wrong": "吗吗", "right": "妈妈", "reason": "形态不符(非单字替换)"}, {"wrong": "太样兵", "right": "太阳饼", "reason": "形态不符(非单字替换)"}, {"wrong": "孤另另", "right": "孤零零", "reason": "形态不符(非单字替换)"}, {"wrong": "建慷", "right": "健康", "reason": "形态不符(非单字替换)"}, {"wrong": "式式看", "right": "试试看", "reason": "形态不符(非单字替换)"}, {"wrong": "恨情张", "right": "很紧张", "reason": "形态不符(非单字替换)"}, {"wrong": "恨票亮", "right": "很漂亮", "reason": "形态不符(非单字替换)"}, {"wrong": "息缓", "right": "喜欢", "reason": "形态不符(非单字替换)"}, {"wrong": "愿赖", "right": "原来", "reason": "形态不符(非单字替换)"}, {"wrong": "或着市", "right": "或者是", "reason": "形态不符(非单字替换)"}, {"wrong": "批具", "right": "啤酒", "reason": "形态不符(非单字替换)"}, {"wrong": "抱见阿", "right": "抱歉啊", "reason": "形态不符(非单字替换)"}, {"wrong": "搜已", "right": "所以", "reason": "形态不符(非单字替换)"}, {"wrong": "搭连", "right": "褡裢", "reason": "形态不符(非单字替换)"}, {"wrong": "新家波", "right": "新加坡", "reason": "形态不符(非单字替换)"}, {"wrong": "旁皇", "right": "彷徨", "reason": "形态不符(非单字替换)"}, {"wrong": "昭显机", "right": "照相机", "reason": "形态不符(非单字替换)"}, {"wrong": "枝捂", "right": "支吾", "reason": "形态不符(非单字替换)"}, {"wrong": "泰泰", "right": "太太", "reason": "形态不符(非单字替换)"}, {"wrong": "潮忽忽", "right": "潮乎乎", "reason": "形态不符(非单字替换)"}, {"wrong": "烤师", "right": "考试", "reason": "形态不符(非单字替换)"}, {"wrong": "票凉", "right": "漂亮", "reason": "形态不符(非单字替换)"}, {"wrong": "紧裤", "right": "辛苦", "reason": "形态不符(非单字替换)"}, {"wrong": "美邦法", "right": "没办法", "reason": "形态不符(非单字替换)"}, {"wrong": "苏嘉", "right": "暑假", "reason": "形态不符(非单字替换)"}, {"wrong": "蓝缕", "right": "褴褛", "reason": "形态不符(非单字替换)"}, {"wrong": "虎魄", "right": "琥珀", "reason": "形态不符(非单字替换)"}, {"wrong": "词反", "right": "吃饭", "reason": "形态不符(非单字替换)"}, {"wrong": "读哩", "right": "独立", "reason": "形态不符(非单字替换)"}, {"wrong": "还而", "right": "孩儿", "reason": "形态不符(非单字替换)"}, {"wrong": "钟就", "right": "终究", "reason": "形态不符(非单字替换)"}, {"wrong": "铛铛", "right": "当当", "reason": "形态不符(非单字替换)"}, {"wrong": "银董", "right": "运动", "reason": "形态不符(非单字替换)"}, {"wrong": "闹烘烘", "right": "闹哄哄", "reason": "形态不符(非单字替换)"}, {"wrong": "闹轰轰", "right": "闹哄哄", "reason": "形态不符(非单字替换)"}, {"wrong": "除去完", "right": "出去玩", "reason": "形态不符(非单字替换)"}, {"wrong": "雄纠纠", "right": "雄赳赳", "reason": "形态不符(非单字替换)"}, {"wrong": "雕弊", "right": "凋敝", "reason": "形态不符(非单字替换)"}, {"wrong": "零丁", "right": "伶仃", "reason": "形态不符(非单字替换)"}, {"wrong": "青跨", "right": "情况", "reason": "形态不符(非单字替换)"}, {"wrong": "靠事", "right": "考试", "reason": "形态不符(非单字替换)"}, {"wrong": "飘渺", "right": "缥缈", "reason": "形态不符(非单字替换)"}, {"wrong": "黑鸦鸦", "right": "黑压压", "reason": "形态不符(非单字替换)"}, {"wrong": "一把很大的化", "right": "一把很大的花", "reason": "的地得"}, {"wrong": "一间一间的关必", "right": "一间一间地关闭", "reason": "的地得"}, {"wrong": "一间一间的在建造", "right": "一间一间地在建造", "reason": "的地得"}, {"wrong": "上免得分析", "right": "上面的分析", "reason": "的地得"}, {"wrong": "不断的", "right": "不断地", "reason": "的地得"}, {"wrong": "不断的努力", "right": "不断地努力", "reason": "的地得"}, {"wrong": "不断的增加", "right": "不断地增加", "reason": "的地得"}, {"wrong": "不断的提高", "right": "不断地提高", "reason": "的地得"}, {"wrong": "不断的改变", "right": "不断地改变", "reason": "的地得"}, {"wrong": "不断的鼓励", "right": "不断地鼓励", "reason": "的地得"}, {"wrong": "乎很大的吸", "right": "呼很大的吸", "reason": "的地得"}, {"wrong": "事等我女朋友的", "right": "是等我女朋友的", "reason": "的地得"}, {"wrong": "交他的朋友", "right": "教他的朋友", "reason": "的地得"}, {"wrong": "亲爱的少年门", "right": "亲爱的少年们", "reason": "的地得"}, {"wrong": "今天得计画", "right": "今天的计画", "reason": "的地得"}, {"wrong": "仔细的观察", "right": "仔细地观察", "reason": "的地得"}, {"wrong": "他们得不负责任的态度", "right": "他们的不负责任的态度", "reason": "的地得"}, {"wrong": "他们的采", "right": "他们的菜", "reason": "的地得"}, {"wrong": "他得生活费", "right": "他的生活费", "reason": "的地得"}, {"wrong": "他的华", "right": "他的话", "reason": "的地得"}, {"wrong": "他的婉", "right": "他的腕", "reason": "的地得"}, {"wrong": "以开发地区", "right": "已开发地区", "reason": "的地得"}, {"wrong": "你道德地旁", "right": "你到的地方", "reason": "的地得"}, {"wrong": "做二九七的公车", "right": "坐二九七的公车", "reason": "的地得"}, {"wrong": "做八八的公车", "right": "坐八八的公车", "reason": "的地得"}, {"wrong": "全心全力的", "right": "全心全力地", "reason": "的地得"}, {"wrong": "全面的规划", "right": "全面地规划", "reason": "的地得"}, {"wrong": "兴奋得", "right": "兴奋地", "reason": "的地得"}, {"wrong": "再黑板写的东西", "right": "在黑板写的东西", "reason": "的地得"}, {"wrong": "出租得事", "right": "出租的事", "reason": "的地得"}, {"wrong": "勇敢得", "right": "勇敢地", "reason": "的地得"}, {"wrong": "单纯的说", "right": "单纯地说", "reason": "的地得"}, {"wrong": "又漂亮的衣服", "right": "有漂亮的衣服", "reason": "的地得"}, {"wrong": "变的困难", "right": "变得困难", "reason": "的地得"}, {"wrong": "变的很轻松", "right": "变得很轻松", "reason": "的地得"}, {"wrong": "变的更大", "right": "变得更大", "reason": "的地得"}, {"wrong": "变的更良好", "right": "变得更良好", "reason": "的地得"}, {"wrong": "台湾得风景", "right": "台湾的风景", "reason": "的地得"}, {"wrong": "回越南得时候", "right": "回越南的时候", "reason": "的地得"}, {"wrong": "坻里", "right": "地理", "reason": "的地得"}, {"wrong": "多付出地几十倍", "right": "多付出的几十倍", "reason": "的地得"}, {"wrong": "大幅度的提升", "right": "大幅度地提升", "reason": "的地得"}, {"wrong": "大的家", "right": "他的家", "reason": "的地得"}, {"wrong": "天地无垠", "right": "天地无限", "reason": "的地得"}, {"wrong": "好好地经验", "right": "好好的经验", "reason": "的地得"}, {"wrong": "好好的准备", "right": "好好地准备", "reason": "的地得"}, {"wrong": "学习地意愿", "right": "学习的意愿", "reason": "的地得"}, {"wrong": "学习的很愉快", "right": "学习得很愉快", "reason": "的地得"}, {"wrong": "带来得危机", "right": "带来的危机", "reason": "的地得"}, {"wrong": "帮别的学生的芒", "right": "帮别的学生的忙", "reason": "的地得"}, {"wrong": "年轻得夫妇", "right": "年轻的夫妇", "reason": "的地得"}, {"wrong": "幸福快乐的过", "right": "幸福快乐地过", "reason": "的地得"}, {"wrong": "庆祝地会", "right": "庆祝的会", "reason": "的地得"}, {"wrong": "开心得", "right": "开心地", "reason": "的地得"}, {"wrong": "弄多的很快", "right": "弄多得很快", "reason": "的地得"}, {"wrong": "录的", "right": "绿的", "reason": "的地得"}, {"wrong": "待你的国家", "right": "到你的国家", "reason": "的地得"}, {"wrong": "很好得一份工作", "right": "很好的一份工作", "reason": "的地得"}, {"wrong": "得意扬扬", "right": "得意洋洋", "reason": "的地得"}, {"wrong": "怎么形成地", "right": "怎么形成的", "reason": "的地得"}, {"wrong": "慎重的希望", "right": "慎重地希望", "reason": "的地得"}, {"wrong": "成功的制定", "right": "成功地制定", "reason": "的地得"}, {"wrong": "我要会我的国家", "right": "我要回我的国家", "reason": "的地得"}, {"wrong": "我要座得巴士", "right": "我要坐的巴士", "reason": "的地得"}, {"wrong": "所担任的是有限", "right": "所担任的事有限", "reason": "的地得"}, {"wrong": "找的时间", "right": "找个时间", "reason": "的地得"}, {"wrong": "持续的", "right": "持续地", "reason": "的地得"}, {"wrong": "持续的下降", "right": "持续地下降", "reason": "的地得"}, {"wrong": "控的时间", "right": "空的时间", "reason": "的地得"}, {"wrong": "握着我的朋友", "right": "我找我的朋友", "reason": "的地得"}, {"wrong": "放心地生活", "right": "放心的生活", "reason": "的地得"}, {"wrong": "时间一天一天的过去", "right": "时间一天一天地过去", "reason": "的地得"}, {"wrong": "最前的子", "right": "最前的字", "reason": "的地得"}, {"wrong": "最有名的采", "right": "最有名的菜", "reason": "的地得"}, {"wrong": "最难得课", "right": "最难的课", "reason": "的地得"}, {"wrong": "有效的规划", "right": "有效地规划", "reason": "的地得"}, {"wrong": "有趣的说到", "right": "有趣地说到", "reason": "的地得"}, {"wrong": "来我的家完", "right": "来我的家玩", "reason": "的地得"}, {"wrong": "来的这么快", "right": "来得这么快", "reason": "的地得"}, {"wrong": "死心踏地", "right": "死心塌地", "reason": "的地得"}, {"wrong": "比年长者来的多", "right": "比年长者来得多", "reason": "的地得"}, {"wrong": "渐渐的增加", "right": "渐渐地增加", "reason": "的地得"}, {"wrong": "渐渐的形成", "right": "渐渐地形成", "reason": "的地得"}, {"wrong": "漂亮的术", "right": "漂亮的树", "reason": "的地得"}, {"wrong": "漂漂亮亮地风景", "right": "漂漂亮亮的风景", "reason": "的地得"}, {"wrong": "热心的不得了", "right": "热心得不得了", "reason": "的地得"}, {"wrong": "玩的横高兴", "right": "玩得很高兴", "reason": "的地得"}, {"wrong": "由其固定的速度", "right": "有其固定的速度", "reason": "的地得"}, {"wrong": "直接的被感受", "right": "直接地被感受", "reason": "的地得"}, {"wrong": "相对得", "right": "相对地", "reason": "的地得"}, {"wrong": "相对得坏处", "right": "相对的坏处", "reason": "的地得"}, {"wrong": "相对的减少", "right": "相对地减少", "reason": "的地得"}, {"wrong": "相对的提高", "right": "相对地提高", "reason": "的地得"}, {"wrong": "看得是美国电影", "right": "看的是美国电影", "reason": "的地得"}, {"wrong": "真得", "right": "值得", "reason": "的地得"}, {"wrong": "真得是坏人", "right": "真的是坏人", "reason": "的地得"}, {"wrong": "真的事对", "right": "真的是对", "reason": "的地得"}, {"wrong": "组宠物的人", "right": "租宠物的人", "reason": "的地得"}, {"wrong": "耐心的教育", "right": "耐心地教育", "reason": "的地得"}, {"wrong": "自然而然的", "right": "自然而然地", "reason": "的地得"}, {"wrong": "表达的是", "right": "表达的事", "reason": "的地得"}, {"wrong": "表面的看", "right": "表面地看", "reason": "的地得"}, {"wrong": "觉得贰", "right": "觉得饿", "reason": "的地得"}, {"wrong": "解我的朋友", "right": "请我的朋友", "reason": "的地得"}, {"wrong": "负担地因素", "right": "负担的因素", "reason": "的地得"}, {"wrong": "过的不错", "right": "过得不错", "reason": "的地得"}, {"wrong": "过的很开心", "right": "过得很开心", "reason": "的地得"}, {"wrong": "适当的生育", "right": "适当地生育", "reason": "的地得"}, {"wrong": "邓的时候", "right": "等的时候", "reason": "的地得"}, {"wrong": "重要得东西", "right": "重要的东西", "reason": "的地得"}, {"wrong": "长远的看", "right": "长远地看", "reason": "的地得"}, {"wrong": "非常的宝贵", "right": "非常地宝贵", "reason": "的地得"}, {"wrong": "非常的珍贵", "right": "非常地珍贵", "reason": "的地得"}, {"wrong": "餲得不得了", "right": "渴得不得了", "reason": "的地得"}, {"wrong": "高兴得", "right": "高兴地", "reason": "的地得"}, {"wrong": "高兴的不得了", "right": "高兴得不得了", "reason": "的地得"}, {"wrong": "高高兴兴的", "right": "高高兴兴地", "reason": "的地得"}, {"wrong": "一揽子货币", "right": "一篮子货币", "reason": "超3字"}, {"wrong": "一整天水乐", "right": "一整天睡了", "reason": "超3字"}, {"wrong": "一毛不陪", "right": "一毛不赔", "reason": "超3字"}, {"wrong": "一落千仗", "right": "一落千丈", "reason": "超3字"}, {"wrong": "一起去把", "right": "一起去吧", "reason": "超3字"}, {"wrong": "一蹋糊涂", "right": "一塌糊涂", "reason": "超3字"}, {"wrong": "一长争段", "right": "一长争短", "reason": "超3字"}, {"wrong": "三个凑皮匠", "right": "三个臭皮匠", "reason": "超3字"}, {"wrong": "不好亿思", "right": "不好意思", "reason": "超3字"}, {"wrong": "不好以时", "right": "不好意思", "reason": "超3字"}, {"wrong": "不径而走", "right": "不胫而走", "reason": "超3字"}, {"wrong": "严惩不怠", "right": "严惩不贷", "reason": "超3字"}, {"wrong": "严谨公款吃喝", "right": "严禁公款吃喝", "reason": "超3字"}, {"wrong": "个中各样", "right": "各种各样", "reason": "超3字"}, {"wrong": "中华人名共和国", "right": "中华人民共和国", "reason": "超3字"}, {"wrong": "中国共产常", "right": "中国共产党", "reason": "超3字"}, {"wrong": "主在乡下", "right": "住在乡下", "reason": "超3字"}, {"wrong": "举足无措", "right": "手足无措", "reason": "超3字"}, {"wrong": "乐与减少", "right": "乐于减少", "reason": "超3字"}, {"wrong": "了所学校", "right": "各所学校", "reason": "超3字"}, {"wrong": "二零五龄年", "right": "二零五零年", "reason": "超3字"}, {"wrong": "五采缤纷", "right": "五彩缤纷", "reason": "超3字"}, {"wrong": "交马上停车", "right": "叫马上停车", "reason": "超3字"}, {"wrong": "从德国莱", "right": "从德国来", "reason": "超3字"}, {"wrong": "他清她吃饭", "right": "他请她吃饭", "reason": "超3字"}, {"wrong": "以开发国家", "right": "已开发国家", "reason": "超3字"}, {"wrong": "休息一点", "right": "休息一天", "reason": "超3字"}, {"wrong": "但靠一份收入", "right": "单靠一份收入", "reason": "超3字"}, {"wrong": "作为探讨", "right": "做为探讨", "reason": "超3字"}, {"wrong": "作些政策", "right": "做些政策", "reason": "超3字"}, {"wrong": "公司排我", "right": "公司派我", "reason": "超3字"}, {"wrong": "六根礼拜日", "right": "六跟礼拜日", "reason": "超3字"}, {"wrong": "兴亡周期率", "right": "兴亡周期律", "reason": "超3字"}, {"wrong": "兴起不好", "right": "心情不好", "reason": "超3字"}, {"wrong": "兴高彩列", "right": "兴高采烈", "reason": "超3字"}, {"wrong": "内容懂不清楚", "right": "内容都不清楚", "reason": "超3字"}, {"wrong": "再庆祝一次把", "right": "再庆祝一次吧", "reason": "超3字"}, {"wrong": "再开一个好把", "right": "再开一个好吧", "reason": "超3字"}, {"wrong": "再服务业", "right": "在服务业", "reason": "超3字"}, {"wrong": "再起床呢", "right": "在起床呢", "reason": "超3字"}, {"wrong": "化了半个小时", "right": "花了半个小时", "reason": "超3字"}, {"wrong": "化夏子孙", "right": "华夏子孙", "reason": "超3字"}, {"wrong": "化学成份", "right": "化学成分", "reason": "超3字"}, {"wrong": "北老师骂他", "right": "怕老师骂他", "reason": "超3字"}, {"wrong": "十五分种", "right": "十五分钟", "reason": "超3字"}, {"wrong": "十只路口", "right": "十字路口", "reason": "超3字"}, {"wrong": "十子路口", "right": "十字路口", "reason": "超3字"}, {"wrong": "华为泡影", "right": "化为泡影", "reason": "超3字"}, {"wrong": "单独二胎", "right": "单独二孩", "reason": "超3字"}, {"wrong": "厉害关系", "right": "利害关系", "reason": "超3字"}, {"wrong": "又高又受", "right": "又高又瘦", "reason": "超3字"}, {"wrong": "发人深醒", "right": "发人深省", "reason": "超3字"}, {"wrong": "发杨广大", "right": "发扬光大", "reason": "超3字"}, {"wrong": "台我无聊", "right": "太过无聊", "reason": "超3字"}, {"wrong": "台配种战", "right": "台北总站", "reason": "超3字"}, {"wrong": "各我妈妈", "right": "给我妈妈", "reason": "超3字"}, {"wrong": "合唱父系语法", "right": "和常复习语法", "reason": "超3字"}, {"wrong": "和一点饮料", "right": "喝一点饮料", "reason": "超3字"}, {"wrong": "唐僧帅徒", "right": "唐僧师徒", "reason": "超3字"}, {"wrong": "回来台湾", "right": "会来台湾", "reason": "超3字"}, {"wrong": "在过几十年", "right": "再过几十年", "reason": "超3字"}, {"wrong": "在马上去", "right": "再马上去", "reason": "超3字"}, {"wrong": "壤大众理解", "right": "让大众理解", "reason": "超3字"}, {"wrong": "多某些人来说", "right": "对某些人来说", "reason": "超3字"}, {"wrong": "大人常委会", "right": "人大常委会", "reason": "超3字"}, {"wrong": "她九打电话", "right": "她就打电话", "reason": "超3字"}, {"wrong": "好久没间", "right": "好久没见", "reason": "超3字"}, {"wrong": "岂有此里", "right": "岂有此理", "reason": "超3字"}, {"wrong": "已经再发生了", "right": "已经在发生了", "reason": "超3字"}, {"wrong": "师什么公车", "right": "是什么公车", "reason": "超3字"}, {"wrong": "常不一样", "right": "穿不一样", "reason": "超3字"}, {"wrong": "年少气胜", "right": "年少气盛", "reason": "超3字"}, {"wrong": "座呢个公车", "right": "坐那个公车", "reason": "超3字"}, {"wrong": "开发看经济", "right": "开发和经济", "reason": "超3字"}, {"wrong": "形像代言人", "right": "形象代言人", "reason": "超3字"}, {"wrong": "心力绞碎", "right": "心力交瘁", "reason": "超3字"}, {"wrong": "忠于等到了", "right": "终于等到了", "reason": "超3字"}, {"wrong": "恶讯循环", "right": "恶性循环", "reason": "超3字"}, {"wrong": "情你去吃饭", "right": "请你去吃饭", "reason": "超3字"}, {"wrong": "我借你们", "right": "我接你们", "reason": "超3字"}, {"wrong": "我想情你", "right": "我想请你", "reason": "超3字"}, {"wrong": "我票告诉您", "right": "我要告诉您", "reason": "超3字"}, {"wrong": "所以问题", "right": "所有问题", "reason": "超3字"}, {"wrong": "手医学治疗", "right": "受医学治疗", "reason": "超3字"}, {"wrong": "才陪吵醒", "right": "才被吵醒", "reason": "超3字"}, {"wrong": "把输给弄丢", "right": "把书给弄丢", "reason": "超3字"}, {"wrong": "拟越来越漂亮", "right": "妳越来越漂亮", "reason": "超3字"}, {"wrong": "推称出新", "right": "推陈出新", "reason": "超3字"}, {"wrong": "摸棱两可", "right": "模棱两可", "reason": "超3字"}, {"wrong": "改很多幼稚园", "right": "盖很多幼稚园", "reason": "超3字"}, {"wrong": "教育基精", "right": "教育基金", "reason": "超3字"}, {"wrong": "数为至少四个人", "right": "数位至少四个人", "reason": "超3字"}, {"wrong": "是天两夜", "right": "四天两夜", "reason": "超3字"}, {"wrong": "月来越好", "right": "越来越好", "reason": "超3字"}, {"wrong": "有没有控", "right": "有没有空", "reason": "超3字"}, {"wrong": "有疑点藤", "right": "有一点疼", "reason": "超3字"}, {"wrong": "朗朗称道", "right": "琅琅称道", "reason": "超3字"}, {"wrong": "未日来临", "right": "末日来临", "reason": "超3字"}, {"wrong": "杀一警百", "right": "杀一儆百", "reason": "超3字"}, {"wrong": "根她坐公共汽车", "right": "跟她坐公共汽车", "reason": "超3字"}, {"wrong": "根林美美去", "right": "跟林美美去", "reason": "超3字"}, {"wrong": "正经八摆", "right": "正经八百", "reason": "超3字"}, {"wrong": "死气白赖", "right": "死乞白赖", "reason": "超3字"}, {"wrong": "清卖给我", "right": "请买给我", "reason": "超3字"}, {"wrong": "游刀有余", "right": "游刃有余", "reason": "超3字"}, {"wrong": "满头大汉", "right": "满头大汗", "reason": "超3字"}, {"wrong": "玩着玩者", "right": "玩着玩着", "reason": "超3字"}, {"wrong": "百年家具", "right": "百年家居", "reason": "超3字"}, {"wrong": "睡过头把", "right": "睡过头吧", "reason": "超3字"}, {"wrong": "票漂亮亮", "right": "漂漂亮亮", "reason": "超3字"}, {"wrong": "秀外惠中", "right": "秀外慧中", "reason": "超3字"}, {"wrong": "科学发展现", "right": "科学发展观", "reason": "超3字"}, {"wrong": "秘密歪斜", "right": "秘密外泄", "reason": "超3字"}, {"wrong": "约来越晚", "right": "越来越晚", "reason": "超3字"}, {"wrong": "缠能拯救", "right": "才能拯救", "reason": "超3字"}, {"wrong": "缠能收割", "right": "才能收割", "reason": "超3字"}, {"wrong": "美仑美幻", "right": "美轮美奂", "reason": "超3字"}, {"wrong": "老师文学生", "right": "老师问学生", "reason": "超3字"}, {"wrong": "考利以下", "right": "考虑一下", "reason": "超3字"}, {"wrong": "花狸狐哨", "right": "花里胡哨", "reason": "超3字"}, {"wrong": "莫斯汉堡", "right": "摩斯汉堡", "reason": "超3字"}, {"wrong": "落腮胡子", "right": "络腮胡子", "reason": "超3字"}, {"wrong": "血浓与水", "right": "血浓于水", "reason": "超3字"}, {"wrong": "装聋做哑", "right": "装聋作哑", "reason": "超3字"}, {"wrong": "西办加话", "right": "西班牙话", "reason": "超3字"}, {"wrong": "要作塑胶袋", "right": "要做塑胶袋", "reason": "超3字"}, {"wrong": "言不由中", "right": "言不由衷", "reason": "超3字"}, {"wrong": "讨润以下", "right": "讨论一下", "reason": "超3字"}, {"wrong": "谈着谈者", "right": "谈着谈着", "reason": "超3字"}, {"wrong": "谈笑风声", "right": "谈笑风生", "reason": "超3字"}, {"wrong": "赛翁失马", "right": "塞翁失马", "reason": "超3字"}, {"wrong": "越来越底", "right": "越来越低", "reason": "超3字"}, {"wrong": "踏青我们", "right": "他请我们", "reason": "超3字"}, {"wrong": "轰堂大笑", "right": "哄堂大笑", "reason": "超3字"}, {"wrong": "辕动比赛", "right": "运动比赛", "reason": "超3字"}, {"wrong": "这样以来", "right": "这样一来", "reason": "超3字"}, {"wrong": "进一份力", "right": "尽一份力", "reason": "超3字"}, {"wrong": "迫不急待", "right": "迫不及待", "reason": "超3字"}, {"wrong": "通货膨涨", "right": "通货膨胀", "reason": "超3字"}, {"wrong": "里学校很近", "right": "离学校很近", "reason": "超3字"}, {"wrong": "闪烁其辞", "right": "闪烁其词", "reason": "超3字"}, {"wrong": "青少年门", "right": "青少年们", "reason": "超3字"}, {"wrong": "骨瘦如豺", "right": "骨瘦如柴", "reason": "超3字"}, {"wrong": "黑古龙冬", "right": "黑咕隆咚", "reason": "超3字"}, {"wrong": "覆信", "right": "复信", "reason": "错词含繁体"}, {"wrong": "一阙", "right": "一阕", "reason": "错词含非常用字"}, {"wrong": "七点锺", "right": "七点钟", "reason": "错词含非常用字"}, {"wrong": "三十分锺", "right": "三十分钟", "reason": "错词含非常用字"}, {"wrong": "不咀导", "right": "不知道", "reason": "错词含非常用字"}, {"wrong": "不彷", "right": "不妨", "reason": "错词含非常用字"}, {"wrong": "个纾", "right": "个数", "reason": "错词含非常用字"}, {"wrong": "乐孜孜", "right": "乐滋滋", "reason": "错词含非常用字"}, {"wrong": "五痨七伤", "right": "五劳七伤", "reason": "错词含非常用字"}, {"wrong": "亘多医疗费用", "right": "更多医疗费用", "reason": "错词含非常用字"}, {"wrong": "交弮", "right": "交卷", "reason": "错词含非常用字"}, {"wrong": "仓遑", "right": "仓皇", "reason": "错词含非常用字"}, {"wrong": "令人發指", "right": "令人髮指", "reason": "错词含非常用字"}, {"wrong": "休葸", "right": "休息", "reason": "错词含非常用字"}, {"wrong": "保镳", "right": "保镖", "reason": "错词含非常用字"}, {"wrong": "俶傥", "right": "倜傥", "reason": "错词含非常用字"}, {"wrong": "僱佣", "right": "僱用", "reason": "错词含非常用字"}, {"wrong": "公车佔", "right": "公车站", "reason": "错词含非常用字"}, {"wrong": "再接再砺", "right": "再接再厉", "reason": "错词含非常用字"}, {"wrong": "刬除", "right": "铲除", "reason": "错词含非常用字"}, {"wrong": "卸傤", "right": "卸载", "reason": "错词含非常用字"}, {"wrong": "只有妳", "right": "只有你", "reason": "错词含非常用字"}, {"wrong": "号咷", "right": "号啕", "reason": "错词含非常用字"}, {"wrong": "吃葚么", "right": "吃什么", "reason": "错词含非常用字"}, {"wrong": "呼蚩", "right": "呼哧", "reason": "错词含非常用字"}, {"wrong": "哒哒", "right": "嗒嗒", "reason": "错词含非常用字"}, {"wrong": "唷意思", "right": "有意思", "reason": "错词含非常用字"}, {"wrong": "嘹喨", "right": "嘹亮", "reason": "错词含非常用字"}, {"wrong": "噏动", "right": "翕动", "reason": "错词含非常用字"}, {"wrong": "嚎咷", "right": "号啕", "reason": "错词含非常用字"}, {"wrong": "囹圉", "right": "囹圄", "reason": "错词含非常用字"}, {"wrong": "坚帧不移", "right": "坚贞不移", "reason": "错词含非常用字"}, {"wrong": "埤酒", "right": "啤酒", "reason": "错词含非常用字"}, {"wrong": "夙儒", "right": "宿儒", "reason": "错词含非常用字"}, {"wrong": "夙来", "right": "素来", "reason": "错词含非常用字"}, {"wrong": "多馀", "right": "多于", "reason": "错词含非常用字"}, {"wrong": "大明哏他朋友", "right": "大明跟他朋友", "reason": "错词含非常用字"}, {"wrong": "妳会时后", "right": "妳回时候", "reason": "错词含非常用字"}, {"wrong": "妳怎么了", "right": "你怎么了", "reason": "错词含非常用字"}, {"wrong": "学姣", "right": "学校", "reason": "错词含非常用字"}, {"wrong": "寮解", "right": "了解", "reason": "错词含非常用字"}, {"wrong": "寰麟", "right": "婚礼", "reason": "错词含非常用字"}, {"wrong": "岑么样", "right": "怎么样", "reason": "错词含非常用字"}, {"wrong": "弘旨", "right": "宏旨", "reason": "错词含非常用字"}, {"wrong": "弘论", "right": "宏论", "reason": "错词含非常用字"}, {"wrong": "微亅信", "right": "微信", "reason": "错词含非常用字"}, {"wrong": "怎嚜", "right": "怎么", "reason": "错词含非常用字"}, {"wrong": "怎嚜走", "right": "怎么走", "reason": "错词含非常用字"}, {"wrong": "恭惟", "right": "恭维", "reason": "错词含非常用字"}, {"wrong": "悾怕", "right": "恐怕", "reason": "错词含非常用字"}, {"wrong": "情怳", "right": "情况", "reason": "错词含非常用字"}, {"wrong": "惓惓", "right": "拳拳", "reason": "错词含非常用字"}, {"wrong": "惨澹", "right": "惨淡", "reason": "错词含非常用字"}, {"wrong": "慓悍", "right": "剽悍", "reason": "错词含非常用字"}, {"wrong": "懹人民自己选择", "right": "让人民自己选择", "reason": "错词含非常用字"}, {"wrong": "我回想妳们", "right": "我会想你们", "reason": "错词含非常用字"}, {"wrong": "手摽", "right": "手表", "reason": "错词含非常用字"}, {"wrong": "打篹", "right": "打算", "reason": "错词含非常用字"}, {"wrong": "掱手", "right": "扒手", "reason": "错词含非常用字"}, {"wrong": "搭赸", "right": "搭讪", "reason": "错词含非常用字"}, {"wrong": "搳拳", "right": "划拳", "reason": "错词含非常用字"}, {"wrong": "撘公车", "right": "搭公车", "reason": "错词含非常用字"}, {"wrong": "日本蔡", "right": "日本菜", "reason": "错词含非常用字"}, {"wrong": "暱友打算", "right": "你有打算", "reason": "错词含非常用字"}, {"wrong": "杂遝", "right": "杂沓", "reason": "错词含非常用字"}, {"wrong": "李佬时", "right": "李老师", "reason": "错词含非常用字"}, {"wrong": "枓拱", "right": "斗拱", "reason": "错词含非常用字"}, {"wrong": "枓栱", "right": "斗拱", "reason": "错词含非常用字"}, {"wrong": "欷歔", "right": "唏嘘", "reason": "错词含非常用字"}, {"wrong": "没人琣他", "right": "没人陪他", "reason": "错词含非常用字"}, {"wrong": "浅溥", "right": "浅薄", "reason": "错词含非常用字"}, {"wrong": "溟溟", "right": "冥冥", "reason": "错词含非常用字"}, {"wrong": "澹泊", "right": "淡泊", "reason": "错词含非常用字"}, {"wrong": "澹然", "right": "淡然", "reason": "错词含非常用字"}, {"wrong": "点蔡", "right": "点菜", "reason": "错词含非常用字"}, {"wrong": "炽爱", "right": "挚爱", "reason": "错词含非常用字"}, {"wrong": "烂缦", "right": "烂漫", "reason": "错词含非常用字"}, {"wrong": "热剌剌", "right": "热辣辣", "reason": "错词含非常用字"}, {"wrong": "牛崽裤", "right": "牛仔裤", "reason": "错词含非常用字"}, {"wrong": "痲疹", "right": "麻疹", "reason": "错词含非常用字"}, {"wrong": "痲痹", "right": "麻痹", "reason": "错词含非常用字"}, {"wrong": "痲风", "right": "麻风", "reason": "错词含非常用字"}, {"wrong": "瘜肉", "right": "息肉", "reason": "错词含非常用字"}, {"wrong": "皮簧", "right": "皮黄", "reason": "错词含非常用字"}, {"wrong": "盘跚", "right": "蹒跚", "reason": "错词含非常用字"}, {"wrong": "盘陁", "right": "盘陀", "reason": "错词含非常用字"}, {"wrong": "真恭喜妳阿", "right": "真恭喜妳啊", "reason": "错词含非常用字"}, {"wrong": "眼靓", "right": "眼睛", "reason": "错词含非常用字"}, {"wrong": "眽眽", "right": "脉脉", "reason": "错词含非常用字"}, {"wrong": "瞅天", "right": "秋天", "reason": "错词含非常用字"}, {"wrong": "秣马利兵", "right": "秣马厉兵", "reason": "错词含非常用字"}, {"wrong": "秣马砺兵", "right": "秣马厉兵", "reason": "错词含非常用字"}, {"wrong": "稨豆", "right": "扁豆", "reason": "错词含非常用字"}, {"wrong": "答讪", "right": "搭讪", "reason": "错词含非常用字"}, {"wrong": "絣干", "right": "饼干", "reason": "错词含非常用字"}, {"wrong": "纾缓", "right": "舒缓", "reason": "错词含非常用字"}, {"wrong": "绅仕", "right": "绅士", "reason": "错词含非常用字"}, {"wrong": "羊羯子", "right": "羊蝎子", "reason": "错词含非常用字"}, {"wrong": "舢舨", "right": "舢板", "reason": "错词含非常用字"}, {"wrong": "荜路蓝缕", "right": "筚路蓝缕", "reason": "错词含非常用字"}, {"wrong": "菁华", "right": "精华", "reason": "错词含非常用字"}, {"wrong": "菾菜", "right": "甜菜", "reason": "错词含非常用字"}, {"wrong": "萹豆", "right": "扁豆", "reason": "错词含非常用字"}, {"wrong": "蔘加", "right": "参加", "reason": "错词含非常用字"}, {"wrong": "蕃衍", "right": "繁衍", "reason": "错词含非常用字"}, {"wrong": "蕉萃", "right": "憔悴", "reason": "错词含非常用字"}, {"wrong": "薰陶", "right": "熏陶", "reason": "错词含非常用字"}, {"wrong": "藊豆", "right": "扁豆", "reason": "错词含非常用字"}, {"wrong": "蛰人", "right": "蜇人", "reason": "错词含非常用字"}, {"wrong": "蟠据", "right": "盘踞", "reason": "错词含非常用字"}, {"wrong": "蟠曲", "right": "盘曲", "reason": "错词含非常用字"}, {"wrong": "蟠根错节", "right": "盘根错节", "reason": "错词含非常用字"}, {"wrong": "蟠石", "right": "磐石", "reason": "错词含非常用字"}, {"wrong": "蟠踞", "right": "盘踞", "reason": "错词含非常用字"}, {"wrong": "衣衿", "right": "衣襟", "reason": "错词含非常用字"}, {"wrong": "补靪", "right": "补丁", "reason": "错词含非常用字"}, {"wrong": "装璜", "right": "装潢", "reason": "错词含非常用字"}, {"wrong": "褓姆", "right": "保姆", "reason": "错词含非常用字"}, {"wrong": "褡联", "right": "褡裢", "reason": "错词含非常用字"}, {"wrong": "褡连", "right": "褡裢", "reason": "错词含非常用字"}, {"wrong": "视阈", "right": "视域", "reason": "错词含非常用字"}, {"wrong": "証明", "right": "证明", "reason": "错词含非常用字"}, {"wrong": "负嵎顽抗", "right": "负隅顽抗", "reason": "错词含非常用字"}, {"wrong": "赒济", "right": "周济", "reason": "错词含非常用字"}, {"wrong": "趼子", "right": "茧子", "reason": "错词含非常用字"}, {"wrong": "踉蹡", "right": "踉跄", "reason": "错词含非常用字"}, {"wrong": "踌蹰", "right": "踌躇", "reason": "错词含非常用字"}, {"wrong": "踟躇", "right": "踟蹰", "reason": "错词含非常用字"}, {"wrong": "蹀血", "right": "喋血", "reason": "错词含非常用字"}, {"wrong": "蹓弯儿", "right": "遛弯儿", "reason": "错词含非常用字"}, {"wrong": "蹓跶", "right": "溜达", "reason": "错词含非常用字"}, {"wrong": "轱轳", "right": "轱辘", "reason": "错词含非常用字"}, {"wrong": "连袂", "right": "联袂", "reason": "错词含非常用字"}, {"wrong": "逗遛", "right": "逗留", "reason": "错词含非常用字"}, {"wrong": "遁辞", "right": "遁词", "reason": "错词含非常用字"}, {"wrong": "锋铓", "right": "锋芒", "reason": "错词含非常用字"}, {"wrong": "锢疾", "right": "痼疾", "reason": "错词含非常用字"}, {"wrong": "雀瘢", "right": "雀斑", "reason": "错词含非常用字"}, {"wrong": "雕敝", "right": "凋敝", "reason": "错词含非常用字"}, {"wrong": "霪雨", "right": "淫雨", "reason": "错词含非常用字"}, {"wrong": "音龠", "right": "音乐", "reason": "错词含非常用字"}, {"wrong": "飘眇", "right": "缥缈", "reason": "错词含非常用字"}, {"wrong": "飘邈", "right": "缥缈", "reason": "错词含非常用字"}, {"wrong": "飘飖", "right": "飘摇", "reason": "错词含非常用字"}, {"wrong": "餵了", "right": "为了", "reason": "错词含非常用字"}, {"wrong": "馔衣服", "right": "穿衣服", "reason": "错词含非常用字"}, {"wrong": "香菰", "right": "香菇", "reason": "错词含非常用字"}, {"wrong": "骄奢淫佚", "right": "骄奢淫逸", "reason": "错词含非常用字"}, {"wrong": "骠了", "right": "漂亮", "reason": "错词含非常用字"}, {"wrong": "鬼哭狼嗥", "right": "鬼哭狼嚎", "reason": "错词含非常用字"}, {"wrong": "鲠直", "right": "耿直", "reason": "错词含非常用字"}, {"wrong": "黑鼓隆咚", "right": "黑咕隆咚", "reason": "错词含非常用字"}, {"wrong": "一倡百和", "right": "一唱百和", "reason": "错词是合法词"}, {"wrong": "一前", "right": "以前", "reason": "错词是合法词"}, {"wrong": "一古脑儿", "right": "一股脑儿", "reason": "错词是合法词"}, {"wrong": "一后", "right": "以后", "reason": "错词是合法词"}, {"wrong": "一榻糊涂", "right": "一塌糊涂", "reason": "错词是合法词"}, {"wrong": "一槌定音", "right": "一锤定音", "reason": "错词是合法词"}, {"wrong": "一相情愿", "right": "一厢情愿", "reason": "错词是合法词"}, {"wrong": "丁宁", "right": "叮咛", "reason": "错词是合法词"}, {"wrong": "上方宝剑", "right": "尚方宝剑", "reason": "错词是合法词"}, {"wrong": "下起", "right": "下去", "reason": "错词是合法词"}, {"wrong": "不单", "right": "不但", "reason": "错词是合法词"}, {"wrong": "不啻", "right": "不是", "reason": "错词是合法词"}, {"wrong": "东不拉", "right": "冬不拉", "reason": "错词是合法词"}, {"wrong": "东四", "right": "东西", "reason": "错词是合法词"}, {"wrong": "丢三拉四", "right": "丢三落四", "reason": "错词是合法词"}, {"wrong": "丫鬟", "right": "丫环", "reason": "错词是合法词"}, {"wrong": "丰富多采", "right": "丰富多彩", "reason": "错词是合法词"}, {"wrong": "串连", "right": "串联", "reason": "错词是合法词"}, {"wrong": "义无返顾", "right": "义无反顾", "reason": "错词是合法词"}, {"wrong": "乱烘烘", "right": "乱哄哄", "reason": "错词是合法词"}, {"wrong": "二簧", "right": "二黄", "reason": "错词是合法词"}, {"wrong": "云豆", "right": "芸豆", "reason": "错词是合法词"}, {"wrong": "交待", "right": "交代", "reason": "错词是合法词"}, {"wrong": "人材", "right": "人才", "reason": "错词是合法词"}, {"wrong": "仓惶", "right": "仓皇", "reason": "错词是合法词"}, {"wrong": "份量", "right": "分量", "reason": "错词是合法词"}, {"wrong": "伏侍", "right": "服侍", "reason": "错词是合法词"}, {"wrong": "伏法", "right": "服法", "reason": "错词是合法词"}, {"wrong": "伏罪", "right": "服罪", "reason": "错词是合法词"}, {"wrong": "伶牙利齿", "right": "伶牙俐齿", "reason": "错词是合法词"}, {"wrong": "位于", "right": "为于", "reason": "错词是合法词"}, {"wrong": "低徊", "right": "低回", "reason": "错词是合法词"}, {"wrong": "余辉", "right": "余晖", "reason": "错词是合法词"}, {"wrong": "佳宾", "right": "嘉宾", "reason": "错词是合法词"}, {"wrong": "信口开合", "right": "信口开河", "reason": "错词是合法词"}, {"wrong": "俩个", "right": "两个", "reason": "错词是合法词"}, {"wrong": "俯首贴耳", "right": "俯首帖耳", "reason": "错词是合法词"}, {"wrong": "倒楣", "right": "倒霉", "reason": "错词是合法词"}, {"wrong": "倔犟", "right": "倔强", "reason": "错词是合法词"}, {"wrong": "倘佯", "right": "徜徉", "reason": "错词是合法词"}, {"wrong": "做秀", "right": "作秀", "reason": "错词是合法词"}, {"wrong": "傍边", "right": "旁边", "reason": "错词是合法词"}, {"wrong": "像貌", "right": "相貌", "reason": "错词是合法词"}, {"wrong": "元元本本", "right": "原原本本", "reason": "错词是合法词"}, {"wrong": "元煤", "right": "原煤", "reason": "错词是合法词"}, {"wrong": "光采", "right": "光彩", "reason": "错词是合法词"}, {"wrong": "公克", "right": "功课", "reason": "错词是合法词"}, {"wrong": "关连", "right": "关联", "reason": "错词是合法词"}, {"wrong": "兴高彩烈", "right": "兴高采烈", "reason": "错词是合法词"}, {"wrong": "内哄", "right": "内讧", "reason": "错词是合法词"}, {"wrong": "冒然", "right": "贸然", "reason": "错词是合法词"}, {"wrong": "凝炼", "right": "凝练", "reason": "错词是合法词"}, {"wrong": "几希", "right": "继续", "reason": "错词是合法词"}, {"wrong": "凭白无故", "right": "平白无故", "reason": "错词是合法词"}, {"wrong": "凭藉", "right": "凭借", "reason": "错词是合法词"}, {"wrong": "出谋画策", "right": "出谋划策", "reason": "错词是合法词"}, {"wrong": "分付", "right": "吩咐", "reason": "错词是合法词"}, {"wrong": "列子", "right": "例子", "reason": "错词是合法词"}, {"wrong": "利害", "right": "厉害", "reason": "错词是合法词"}, {"wrong": "刮刮叫", "right": "呱呱叫", "reason": "错词是合法词"}, {"wrong": "刹时", "right": "霎时", "reason": "错词是合法词"}, {"wrong": "刻划", "right": "刻画", "reason": "错词是合法词"}, {"wrong": "劝戒", "right": "劝诫", "reason": "错词是合法词"}, {"wrong": "办发", "right": "办法", "reason": "错词是合法词"}, {"wrong": "勾划", "right": "勾画", "reason": "错词是合法词"}, {"wrong": "勾针", "right": "钩针", "reason": "错词是合法词"}, {"wrong": "匍伏", "right": "匍匐", "reason": "错词是合法词"}, {"wrong": "化钱", "right": "花钱", "reason": "错词是合法词"}, {"wrong": "卤莽", "right": "鲁莽", "reason": "错词是合法词"}, {"wrong": "压宝", "right": "押宝", "reason": "错词是合法词"}, {"wrong": "压韵", "right": "押韵", "reason": "错词是合法词"}, {"wrong": "原意", "right": "愿意", "reason": "错词是合法词"}, {"wrong": "原故", "right": "缘故", "reason": "错词是合法词"}, {"wrong": "原由", "right": "缘由", "reason": "错词是合法词"}, {"wrong": "参预", "right": "参与", "reason": "错词是合法词"}, {"wrong": "反覆", "right": "反复", "reason": "错词是合法词"}, {"wrong": "发楞", "right": "发愣", "reason": "错词是合法词"}, {"wrong": "叙文", "right": "序文", "reason": "错词是合法词"}, {"wrong": "叙言", "right": "序言", "reason": "错词是合法词"}, {"wrong": "叫化子", "right": "叫花子", "reason": "错词是合法词"}, {"wrong": "可使", "right": "可是", "reason": "错词是合法词"}, {"wrong": "吃里扒外", "right": "吃里爬外", "reason": "错词是合法词"}, {"wrong": "名子", "right": "名字", "reason": "错词是合法词"}, {"wrong": "含胡", "right": "含糊", "reason": "错词是合法词"}, {"wrong": "启锚", "right": "起锚", "reason": "错词是合法词"}, {"wrong": "告戒", "right": "告诫", "reason": "错词是合法词"}, {"wrong": "和事老", "right": "和事佬", "reason": "错词是合法词"}, {"wrong": "哄动", "right": "轰动", "reason": "错词是合法词"}, {"wrong": "哑吧", "right": "哑巴", "reason": "错词是合法词"}, {"wrong": "唱工", "right": "唱功", "reason": "错词是合法词"}, {"wrong": "喘嘘嘘", "right": "喘吁吁", "reason": "错词是合法词"}, {"wrong": "喜孜孜", "right": "喜滋滋", "reason": "错词是合法词"}, {"wrong": "喝采", "right": "喝彩", "reason": "错词是合法词"}, {"wrong": "喽罗", "right": "喽啰", "reason": "错词是合法词"}, {"wrong": "嚎啕", "right": "号啕", "reason": "错词是合法词"}, {"wrong": "固步自封", "right": "故步自封", "reason": "错词是合法词"}, {"wrong": "固疾", "right": "痼疾", "reason": "错词是合法词"}, {"wrong": "图象", "right": "图像", "reason": "错词是合法词"}, {"wrong": "坐位", "right": "座位", "reason": "错词是合法词"}, {"wrong": "坐次", "right": "座次", "reason": "错词是合法词"}, {"wrong": "塌实", "right": "踏实", "reason": "错词是合法词"}, {"wrong": "夙怨", "right": "宿怨", "reason": "错词是合法词"}, {"wrong": "夙敌", "right": "宿敌", "reason": "错词是合法词"}, {"wrong": "够戗", "right": "够呛", "reason": "错词是合法词"}, {"wrong": "大放厥辞", "right": "大放厥词", "reason": "错词是合法词"}, {"wrong": "夫倡妇随", "right": "夫唱妇随", "reason": "错词是合法词"}, {"wrong": "夸大其辞", "right": "夸大其词", "reason": "错词是合法词"}, {"wrong": "夹肢窝", "right": "胳肢窝", "reason": "错词是合法词"}, {"wrong": "好高务远", "right": "好高骛远", "reason": "错词是合法词"}, {"wrong": "如雷灌耳", "right": "如雷贯耳", "reason": "错词是合法词"}, {"wrong": "妳们", "right": "你们", "reason": "错词是合法词"}, {"wrong": "委罪", "right": "诿罪", "reason": "错词是合法词"}, {"wrong": "委靡", "right": "萎靡", "reason": "错词是合法词"}, {"wrong": "姿式", "right": "姿势", "reason": "错词是合法词"}, {"wrong": "子实", "right": "籽实", "reason": "错词是合法词"}, {"wrong": "子棉", "right": "籽棉", "reason": "错词是合法词"}, {"wrong": "子畜", "right": "仔畜", "reason": "错词是合法词"}, {"wrong": "子粒", "right": "籽粒", "reason": "错词是合法词"}, {"wrong": "孤伶伶", "right": "孤零零", "reason": "错词是合法词"}, {"wrong": "孤苦零丁", "right": "孤苦伶仃", "reason": "错词是合法词"}, {"wrong": "孤负", "right": "辜负", "reason": "错词是合法词"}, {"wrong": "学子", "right": "学字", "reason": "错词是合法词"}, {"wrong": "安份守己", "right": "安分守己", "reason": "错词是合法词"}, {"wrong": "宏亮", "right": "洪亮", "reason": "错词是合法词"}, {"wrong": "宏扬", "right": "弘扬", "reason": "错词是合法词"}, {"wrong": "定单", "right": "订单", "reason": "错词是合法词"}, {"wrong": "定婚", "right": "订婚", "reason": "错词是合法词"}, {"wrong": "定货", "right": "订货", "reason": "错词是合法词"}, {"wrong": "宫庭", "right": "宫廷", "reason": "错词是合法词"}, {"wrong": "家俱", "right": "家具", "reason": "错词是合法词"}, {"wrong": "宽洪大量", "right": "宽宏大量", "reason": "错词是合法词"}, {"wrong": "宿愿", "right": "夙愿", "reason": "错词是合法词"}, {"wrong": "寒伧", "right": "寒碜", "reason": "错词是合法词"}, {"wrong": "寒颤", "right": "寒战", "reason": "错词是合法词"}, {"wrong": "小题大作", "right": "小题大做", "reason": "错词是合法词"}, {"wrong": "展转", "right": "辗转", "reason": "错词是合法词"}, {"wrong": "山查", "right": "山楂", "reason": "错词是合法词"}, {"wrong": "山颠", "right": "山巅", "reason": "错词是合法词"}, {"wrong": "峨嵋山", "right": "峨眉山", "reason": "错词是合法词"}, {"wrong": "工课", "right": "功课", "reason": "错词是合法词"}, {"wrong": "左证", "right": "佐证", "reason": "错词是合法词"}, {"wrong": "已定", "right": "一定", "reason": "错词是合法词"}, {"wrong": "希奇", "right": "稀奇", "reason": "错词是合法词"}, {"wrong": "希少", "right": "稀少", "reason": "错词是合法词"}, {"wrong": "希有", "right": "稀有", "reason": "错词是合法词"}, {"wrong": "希罕", "right": "稀罕", "reason": "错词是合法词"}, {"wrong": "带孝", "right": "戴孝", "reason": "错词是合法词"}, {"wrong": "常年累月", "right": "长年累月", "reason": "错词是合法词"}, {"wrong": "平空", "right": "凭空", "reason": "错词是合法词"}, {"wrong": "应为", "right": "因为", "reason": "错词是合法词"}, {"wrong": "座落", "right": "坐落", "reason": "错词是合法词"}, {"wrong": "延后", "right": "然后", "reason": "错词是合法词"}, {"wrong": "建在", "right": "现在", "reason": "错词是合法词"}, {"wrong": "开方", "right": "开放", "reason": "错词是合法词"}, {"wrong": "开时", "right": "开始", "reason": "错词是合法词"}, {"wrong": "开消", "right": "开销", "reason": "错词是合法词"}, {"wrong": "引伸", "right": "引申", "reason": "错词是合法词"}, {"wrong": "弘图", "right": "宏图", "reason": "错词是合法词"}, {"wrong": "弘愿", "right": "宏愿", "reason": "错词是合法词"}, {"wrong": "归根结柢", "right": "归根结底", "reason": "错词是合法词"}, {"wrong": "当做", "right": "当作", "reason": "错词是合法词"}, {"wrong": "录相", "right": "录像", "reason": "错词是合法词"}, {"wrong": "录象", "right": "录像", "reason": "错词是合法词"}, {"wrong": "影象", "right": "影像", "reason": "错词是合法词"}, {"wrong": "御手", "right": "驭手", "reason": "错词是合法词"}, {"wrong": "必恭必敬", "right": "毕恭毕敬", "reason": "错词是合法词"}, {"wrong": "念道", "right": "念叨", "reason": "错词是合法词"}, {"wrong": "忿忿", "right": "愤愤", "reason": "错词是合法词"}, {"wrong": "忿怒", "right": "愤怒", "reason": "错词是合法词"}, {"wrong": "忿恨", "right": "愤恨", "reason": "错词是合法词"}, {"wrong": "思惟", "right": "思维", "reason": "错词是合法词"}, {"wrong": "思辩", "right": "思辨", "reason": "错词是合法词"}, {"wrong": "恍忽", "right": "恍惚", "reason": "错词是合法词"}, {"wrong": "悼辞", "right": "悼词", "reason": "错词是合法词"}, {"wrong": "情份", "right": "情分", "reason": "错词是合法词"}, {"wrong": "惟一", "right": "唯一", "reason": "错词是合法词"}, {"wrong": "惟其", "right": "唯其", "reason": "错词是合法词"}, {"wrong": "惟利是图", "right": "唯利是图", "reason": "错词是合法词"}, {"wrong": "惟命是从", "right": "唯命是从", "reason": "错词是合法词"}, {"wrong": "惟恐", "right": "唯恐", "reason": "错词是合法词"}, {"wrong": "惟我独尊", "right": "唯我独尊", "reason": "错词是合法词"}, {"wrong": "惟独", "right": "唯独", "reason": "错词是合法词"}, {"wrong": "想望", "right": "向往", "reason": "错词是合法词"}, {"wrong": "惺松", "right": "惺忪", "reason": "错词是合法词"}, {"wrong": "慢说", "right": "漫说", "reason": "错词是合法词"}, {"wrong": "成份", "right": "成分", "reason": "错词是合法词"}, {"wrong": "戮力同心", "right": "勠力同心", "reason": "错词是合法词"}, {"wrong": "扇风点火", "right": "煽风点火", "reason": "错词是合法词"}, {"wrong": "扒犁", "right": "爬犁", "reason": "错词是合法词"}, {"wrong": "打冷颤", "right": "打冷战", "reason": "错词是合法词"}, {"wrong": "承上起下", "right": "承上启下", "reason": "错词是合法词"}, {"wrong": "折衷", "right": "折中", "reason": "错词是合法词"}, {"wrong": "报导", "right": "报道", "reason": "错词是合法词"}, {"wrong": "披星带月", "right": "披星戴月", "reason": "错词是合法词"}, {"wrong": "担搁", "right": "耽搁", "reason": "错词是合法词"}, {"wrong": "拾遗补阙", "right": "拾遗补缺", "reason": "错词是合法词"}, {"wrong": "指手划脚", "right": "指手画脚", "reason": "错词是合法词"}, {"wrong": "指摘", "right": "指责", "reason": "错词是合法词"}, {"wrong": "按部就班", "right": "按步就班", "reason": "错词是合法词"}, {"wrong": "挺而走险", "right": "铤而走险", "reason": "错词是合法词"}, {"wrong": "捣腾", "right": "倒腾", "reason": "错词是合法词"}, {"wrong": "授与", "right": "授予", "reason": "错词是合法词"}, {"wrong": "掉包", "right": "调包", "reason": "错词是合法词"}, {"wrong": "掉换", "right": "调换", "reason": "错词是合法词"}, {"wrong": "推委", "right": "推诿", "reason": "错词是合法词"}, {"wrong": "搀假", "right": "掺假", "reason": "错词是合法词"}, {"wrong": "搀和", "right": "掺和", "reason": "错词是合法词"}, {"wrong": "搀杂", "right": "掺杂", "reason": "错词是合法词"}, {"wrong": "搭拉", "right": "耷拉", "reason": "错词是合法词"}, {"wrong": "搭裢", "right": "褡裢", "reason": "错词是合法词"}, {"wrong": "摔交", "right": "摔跤", "reason": "错词是合法词"}, {"wrong": "摹仿", "right": "模仿", "reason": "错词是合法词"}, {"wrong": "摹拟", "right": "模拟", "reason": "错词是合法词"}, {"wrong": "撤消", "right": "撤销", "reason": "错词是合法词"}, {"wrong": "撩乱", "right": "缭乱", "reason": "错词是合法词"}, {"wrong": "支解", "right": "肢解", "reason": "错词是合法词"}, {"wrong": "收伏", "right": "收服", "reason": "错词是合法词"}, {"wrong": "故技", "right": "故伎", "reason": "错词是合法词"}, {"wrong": "散逸", "right": "散佚", "reason": "错词是合法词"}, {"wrong": "文彩", "right": "文采", "reason": "错词是合法词"}, {"wrong": "旁证博引", "right": "旁征博引", "reason": "错词是合法词"}, {"wrong": "旋涡", "right": "漩涡", "reason": "错词是合法词"}, {"wrong": "无动于中", "right": "无动于衷", "reason": "错词是合法词"}, {"wrong": "无宁", "right": "毋宁", "reason": "错词是合法词"}, {"wrong": "无尚", "right": "无上", "reason": "错词是合法词"}, {"wrong": "无庸", "right": "毋庸", "reason": "错词是合法词"}, {"wrong": "无精打彩", "right": "无精打采", "reason": "错词是合法词"}, {"wrong": "日蚀", "right": "日食", "reason": "错词是合法词"}, {"wrong": "晖映", "right": "辉映", "reason": "错词是合法词"}, {"wrong": "智识", "right": "知识", "reason": "错词是合法词"}, {"wrong": "暖呼呼", "right": "暖乎乎", "reason": "错词是合法词"}, {"wrong": "暗度陈仓", "right": "暗渡陈仓", "reason": "错词是合法词"}, {"wrong": "暴光", "right": "曝光", "reason": "错词是合法词"}, {"wrong": "月蚀", "right": "月食", "reason": "错词是合法词"}, {"wrong": "木犀", "right": "木樨", "reason": "错词是合法词"}, {"wrong": "机伶", "right": "机灵", "reason": "错词是合法词"}, {"wrong": "杀风景", "right": "煞风景", "reason": "错词是合法词"}, {"wrong": "板球", "right": "棒球", "reason": "错词是合法词"}, {"wrong": "枝梧", "right": "支吾", "reason": "错词是合法词"}, {"wrong": "枪枝", "right": "枪支", "reason": "错词是合法词"}, {"wrong": "架式", "right": "架势", "reason": "错词是合法词"}, {"wrong": "标识", "right": "标志", "reason": "错词是合法词"}, {"wrong": "根柢", "right": "根底", "reason": "错词是合法词"}, {"wrong": "格登", "right": "咯噔", "reason": "错词是合法词"}, {"wrong": "案语", "right": "按语", "reason": "错词是合法词"}, {"wrong": "梗直", "right": "耿直", "reason": "错词是合法词"}, {"wrong": "梢公", "right": "艄公", "reason": "错词是合法词"}, {"wrong": "棒棰", "right": "棒槌", "reason": "错词是合法词"}, {"wrong": "模写", "right": "摹写", "reason": "错词是合法词"}, {"wrong": "殒落", "right": "陨落", "reason": "错词是合法词"}, {"wrong": "毂辘", "right": "轱辘", "reason": "错词是合法词"}, {"wrong": "比画", "right": "比划", "reason": "错词是合法词"}, {"wrong": "毛骨竦然", "right": "毛骨悚然", "reason": "错词是合法词"}, {"wrong": "毛骨耸然", "right": "毛骨悚然", "reason": "错词是合法词"}, {"wrong": "气门心", "right": "气门芯", "reason": "错词是合法词"}, {"wrong": "水份", "right": "水分", "reason": "错词是合法词"}, {"wrong": "水长船高", "right": "水涨船高", "reason": "错词是合法词"}, {"wrong": "污七八糟", "right": "乌七八糟", "reason": "错词是合法词"}, {"wrong": "沈思", "right": "沉思", "reason": "错词是合法词"}, {"wrong": "沙浆", "right": "砂浆", "reason": "错词是合法词"}, {"wrong": "沙糖", "right": "砂糖", "reason": "错词是合法词"}, {"wrong": "沙锅", "right": "砂锅", "reason": "错词是合法词"}, {"wrong": "沙鱼", "right": "鲨鱼", "reason": "错词是合法词"}, {"wrong": "波浪鼓", "right": "拨浪鼓", "reason": "错词是合法词"}, {"wrong": "波澜", "right": "波兰", "reason": "错词是合法词"}, {"wrong": "泻湖", "right": "潟湖", "reason": "错词是合法词"}, {"wrong": "洋琴", "right": "扬琴", "reason": "错词是合法词"}, {"wrong": "洗炼", "right": "洗练", "reason": "错词是合法词"}, {"wrong": "洗碗", "right": "希望", "reason": "错词是合法词"}, {"wrong": "流言飞语", "right": "流言蜚语", "reason": "错词是合法词"}, {"wrong": "浑沌", "right": "混沌", "reason": "错词是合法词"}, {"wrong": "浮图", "right": "浮屠", "reason": "错词是合法词"}, {"wrong": "消魂", "right": "销魂", "reason": "错词是合法词"}, {"wrong": "涵蓄", "right": "含蓄", "reason": "错词是合法词"}, {"wrong": "深醒", "right": "深省", "reason": "错词是合法词"}, {"wrong": "混水摸鱼", "right": "浑水摸鱼", "reason": "错词是合法词"}, {"wrong": "清流", "right": "请留", "reason": "错词是合法词"}, {"wrong": "渔汛", "right": "鱼汛", "reason": "错词是合法词"}, {"wrong": "渺视", "right": "藐视", "reason": "错词是合法词"}, {"wrong": "渺远", "right": "邈远", "reason": "错词是合法词"}, {"wrong": "湿渌渌", "right": "湿漉漉", "reason": "错词是合法词"}, {"wrong": "源源本本", "right": "原原本本", "reason": "错词是合法词"}, {"wrong": "滴里嘟噜", "right": "嘀里嘟噜", "reason": "错词是合法词"}, {"wrong": "漂渺", "right": "缥缈", "reason": "错词是合法词"}, {"wrong": "漂零", "right": "飘零", "reason": "错词是合法词"}, {"wrong": "潮呼呼", "right": "潮乎乎", "reason": "错词是合法词"}, {"wrong": "澈底", "right": "彻底", "reason": "错词是合法词"}, {"wrong": "火伴", "right": "伙伴", "reason": "错词是合法词"}, {"wrong": "灯心", "right": "灯芯", "reason": "错词是合法词"}, {"wrong": "烂熳", "right": "烂漫", "reason": "错词是合法词"}, {"wrong": "热呼", "right": "热乎", "reason": "错词是合法词"}, {"wrong": "热呼呼", "right": "热乎乎", "reason": "错词是合法词"}, {"wrong": "热恼", "right": "热闹", "reason": "错词是合法词"}, {"wrong": "照像", "right": "照相", "reason": "错词是合法词"}, {"wrong": "狡滑", "right": "狡猾", "reason": "错词是合法词"}, {"wrong": "独脚戏", "right": "独角戏", "reason": "错词是合法词"}, {"wrong": "狼头", "right": "榔头", "reason": "错词是合法词"}, {"wrong": "狼籍", "right": "狼藉", "reason": "错词是合法词"}, {"wrong": "玩皮", "right": "顽皮", "reason": "错词是合法词"}, {"wrong": "玩艺儿", "right": "玩意儿", "reason": "错词是合法词"}, {"wrong": "珍羞", "right": "珍馐", "reason": "错词是合法词"}, {"wrong": "班驳", "right": "斑驳", "reason": "错词是合法词"}, {"wrong": "甚么", "right": "什么", "reason": "错词是合法词"}, {"wrong": "留连", "right": "流连", "reason": "错词是合法词"}, {"wrong": "疯疯颠颠", "right": "疯疯癫癫", "reason": "错词是合法词"}, {"wrong": "疯瘫", "right": "风瘫", "reason": "错词是合法词"}, {"wrong": "疲塌", "right": "疲沓", "reason": "错词是合法词"}, {"wrong": "百废具兴", "right": "百废俱兴", "reason": "错词是合法词"}, {"wrong": "百页窗", "right": "百叶窗", "reason": "错词是合法词"}, {"wrong": "盘据", "right": "盘踞", "reason": "错词是合法词"}, {"wrong": "盘石", "right": "磐石", "reason": "错词是合法词"}, {"wrong": "直捷了当", "right": "直截了当", "reason": "错词是合法词"}, {"wrong": "直接了当", "right": "直截了当", "reason": "错词是合法词"}, {"wrong": "相像", "right": "现象", "reason": "错词是合法词"}, {"wrong": "省分", "right": "省份", "reason": "错词是合法词"}, {"wrong": "看做", "right": "看作", "reason": "错词是合法词"}, {"wrong": "真象", "right": "真相", "reason": "错词是合法词"}, {"wrong": "瞳人", "right": "瞳仁", "reason": "错词是合法词"}, {"wrong": "硬帮帮", "right": "硬邦邦", "reason": "错词是合法词"}, {"wrong": "硬梆梆", "right": "硬邦邦", "reason": "错词是合法词"}, {"wrong": "磁器", "right": "瓷器", "reason": "错词是合法词"}, {"wrong": "磨拳擦掌", "right": "摩拳擦掌", "reason": "错词是合法词"}, {"wrong": "磨擦", "right": "摩擦", "reason": "错词是合法词"}, {"wrong": "磬竹难书", "right": "罄竹难书", "reason": "错词是合法词"}, {"wrong": "神甫", "right": "神父", "reason": "错词是合法词"}, {"wrong": "禀承", "right": "秉承", "reason": "错词是合法词"}, {"wrong": "福份", "right": "福分", "reason": "错词是合法词"}, {"wrong": "称做", "right": "称作", "reason": "错词是合法词"}, {"wrong": "笔划", "right": "笔画", "reason": "错词是合法词"}, {"wrong": "笔心", "right": "笔芯", "reason": "错词是合法词"}, {"wrong": "答理", "right": "搭理", "reason": "错词是合法词"}, {"wrong": "答覆", "right": "答复", "reason": "错词是合法词"}, {"wrong": "策画", "right": "策划", "reason": "错词是合法词"}, {"wrong": "简炼", "right": "简练", "reason": "错词是合法词"}, {"wrong": "粘土", "right": "黏土", "reason": "错词是合法词"}, {"wrong": "粘性", "right": "黏性", "reason": "错词是合法词"}, {"wrong": "粘液", "right": "黏液", "reason": "错词是合法词"}, {"wrong": "粘稠", "right": "黏稠", "reason": "错词是合法词"}, {"wrong": "粘糊", "right": "黏糊", "reason": "错词是合法词"}, {"wrong": "精萃", "right": "精粹", "reason": "错词是合法词"}, {"wrong": "精采", "right": "精彩", "reason": "错词是合法词"}, {"wrong": "糜费", "right": "靡费", "reason": "错词是合法词"}, {"wrong": "糟塌", "right": "糟蹋", "reason": "错词是合法词"}, {"wrong": "糟踏", "right": "糟蹋", "reason": "错词是合法词"}, {"wrong": "红通通", "right": "红彤彤", "reason": "错词是合法词"}, {"wrong": "约莫", "right": "约摸", "reason": "错词是合法词"}, {"wrong": "给与", "right": "给予", "reason": "错词是合法词"}, {"wrong": "综合症", "right": "综合征", "reason": "错词是合法词"}, {"wrong": "编者案", "right": "编者按", "reason": "错词是合法词"}, {"wrong": "罗纹", "right": "螺纹", "reason": "错词是合法词"}, {"wrong": "翻然醒悟", "right": "幡然醒悟", "reason": "错词是合法词"}, {"wrong": "老趼", "right": "老茧", "reason": "错词是合法词"}, {"wrong": "而以", "right": "而已", "reason": "错词是合法词"}, {"wrong": "耽心", "right": "担心", "reason": "错词是合法词"}, {"wrong": "耽忧", "right": "担忧", "reason": "错词是合法词"}, {"wrong": "联接", "right": "连接", "reason": "错词是合法词"}, {"wrong": "联缀", "right": "连缀", "reason": "错词是合法词"}, {"wrong": "联贯", "right": "连贯", "reason": "错词是合法词"}, {"wrong": "股分", "right": "股份", "reason": "错词是合法词"}, {"wrong": "背理", "right": "悖理", "reason": "错词是合法词"}, {"wrong": "胡涂", "right": "糊涂", "reason": "错词是合法词"}, {"wrong": "胡蝶", "right": "蝴蝶", "reason": "错词是合法词"}, {"wrong": "脚色", "right": "角色", "reason": "错词是合法词"}, {"wrong": "脚门", "right": "角门", "reason": "错词是合法词"}, {"wrong": "自各儿", "right": "自个儿", "reason": "错词是合法词"}, {"wrong": "花消", "right": "花销", "reason": "错词是合法词"}, {"wrong": "茄克", "right": "夹克", "reason": "错词是合法词"}]}]}</script>
+<script>
+const $ = id => document.getElementById(id)
+const escapeText = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const icon = glyph => '<i aria-hidden="true">&#x'+glyph+';</i>'
+const nav = [['e721','搜索'],['e8f1','书源'],['e896','下载'],['e72e','登录头'],['e9d5','校验'],['e945','AI 联动'],['e9d9','进程'],['e9f9','日志'],['e713','设置']]
+$('nav').innerHTML='<button class="hamburger" aria-label="展开或折叠导航" aria-expanded="false">'+icon('e700')+'</button>'+nav.map(([glyph,name],i)=>
+  (i===6?'<div class="grow"></div>':'')+'<div title="'+name+'" class="nav '+(i===8?'active':'')+'">'+icon(glyph)+'<span>'+name+'</span></div>').join('')
+const hamburger=$('nav').querySelector('.hamburger')
+hamburger.onclick=()=>hamburger.setAttribute('aria-expanded',document.body.classList.toggle('nav-open'))
+const seed=JSON.parse($('seed').textContent)
+const types=['全部','分章','查词','纠错','AI 审校']
+const colors=['','#307cde','#139c88','#8361cb','#ea8844']
+const symbols=['','e8fd','e82d','e70f','e945']
+const createPack=(name,type,items,source,book='')=>({name,type,items,source,book,enabled:true})
+const chapterItems=data=>data.map(r=>({name:r.name,example:r.example,rule:r.rule,enabled:r.enable}))
+const dictItems=data=>data.map(r=>({name:r.name,example:r.urlRule,showRule:r.showRule,enabled:r.enabled}))
+function splitDictionaryPack(pack){
+ return pack.items.map(item=>({...pack,name:item.name,items:[{...item,enabled:true}],enabled:!!pack.enabled&&!!item.enabled}))
+}
+function pairs(data){
+  return data.pairs.map(r=>({name:(r.wrong??r[0])+' → '+(r.right??r[1]),example:r.reason||'',raw:r,enabled:true}))
+}
+const initial=[
+ createPack('阅读 · TXT 分章',1,chapterItems(seed.toc),'阅读导入'),
+ createPack('原生分章',1,[{name:'章节与乐章',example:'第一章 初见 / 第一乐章 序奏',rule:seed.native,enabled:true}],'bookdl 内置'),
+ ...splitDictionaryPack(createPack('',2,dictItems(seed.dict),'阅读导入')),
+ ...seed.layers.map((data,i)=>createPack(['错别字 · 自动替换','错别字 · 疑似提示','错别字 · 排除词'][i],3,pairs(data),'bookdl 内置')),
+ createPack('长安夜话',4,[
+  {name:'沈青河 → 沈清河',example:'第三章 · 人名统一',before:'沈青河',after:'沈清河',pending:true},
+  {name:'青云观 → 清云观',example:'第七章 · 地名统一',before:'青云观',after:'清云观',pending:true}
+ ],'示例记录','长安夜话')
+]
+const storageKey='bookdl.rules.demo.v1'
+let state={packs:initial,defaultRule:'1:0',overrides:{}}
+try{state=JSON.parse(localStorage.getItem(storageKey))||state}catch{}
+const packs=state.packs
+for(let index=packs.length-1;index>=0;index--){
+ const pack=packs[index]
+ if(pack.type!==2||pack.items.length<2)continue
+ const dictionaries=splitDictionaryPack(pack)
+ packs.splice(index,1,...dictionaries)
+ function moveRule(key){
+  if(!key)return key
+  const [row,item]=key.split(':').map(Number)
+  return row>index?(row+dictionaries.length-1)+':'+item:key
+ }
+ state.defaultRule=moveRule(state.defaultRule)
+ state.overrides=Object.fromEntries(Object.entries(state.overrides).map(([name,key])=>[name,moveRule(key)]))
+}
+let active=0,category=0,timer,reviewFilter='pending'
+const collator=new Intl.Collator('zh-CN',{numeric:true})
+const pendingCount=p=>p.items.reduce((n,r)=>n+Number(!!r.pending),0)
+function toast(message){
+ clearTimeout(timer)
+ $('notice').textContent=message
+ timer=setTimeout(()=>$('notice').textContent='',3500)
+}
+function available(key){
+ const [index,n]=key.split(':').map(Number)
+ return packs[index]?.enabled && packs[index].type===1 && packs[index].items[n]?.enabled
+}
+function save(message){
+ if(!available(state.defaultRule))state.defaultRule=''
+ try{localStorage.setItem(storageKey,JSON.stringify(state))}catch{message='浏览器存储不可用，本次改动仅在当前页面有效'}
+ render()
+ if(message)toast(message)
+}
+function cover(type){
+ return '<div class="cover" style="--c:'+colors[type]+'">'+icon(symbols[type])+'</div>'
+}
+function toggle(on,label,action){
+ return '<button role="switch" aria-checked="'+!!on+'" aria-label="'+escapeText(label)+'" class="switch '+(on?'on':'')+'" onclick="event.stopPropagation();'+action+'"></button>'
+}
+function changeCategory(n){
+ category=n
+ $('query').value=''
+ $('status').selectedIndex=0
+ render()
+}
+function selectPack(i){active=i;render()}
+function render(){
+ $('reviewSync').style.display=category===4?'flex':'none'
+ $('count').textContent=packs.length+' 个规则包'
+ $('tabs').innerHTML=types.map((name,i)=>'<button class="'+(i===category?'selected':'')+'" onclick="changeCategory('+i+')">'+name+'</button>').join('')
+ const status=$('status').selectedIndex
+ const visible=packs.map((p,i)=>i).filter(i=>{
+  const p=packs[i]
+  return (!category||category===p.type)&&(!status||p.enabled===(status===1))&&(p.name+p.book).toLowerCase().includes($('query').value.trim().toLowerCase())
+ })
+ const order=$('order').value
+ const pending=new Map(visible.map(i=>[i,pendingCount(packs[i])]))
+ visible.sort((a,b)=>{
+  const first=packs[a],second=packs[b]
+  if(order==='name')return collator.compare(first.name,second.name)
+  if(order==='pending')return pending.get(b)-pending.get(a)||collator.compare(first.name,second.name)
+  if(order==='latest')return (second.importedAt||0)-(first.importedAt||0)||b-a
+  return first.type-second.type||(first.type===4?pending.get(b)-pending.get(a)||collator.compare(first.name,second.name):a-b)
+ })
+ $('listLabel').textContent=category===4?'书籍 · '+visible.length+' 本':'规则包 · '+visible.length+' 个'
+ if(!visible.includes(active))active=visible[0]
+ $('packs').innerHTML=visible.map(i=>{
+  const p=packs[i]
+  return '<div class="pack row '+(active===i?'chosen':'')+'" onclick="selectPack('+i+')" tabindex="0" onkeydown="if(event.key===\'Enter\'&&event.target===this)selectPack('+i+')">'+cover(p.type)+
+    '<div class="grow"><b>'+escapeText(p.name)+'</b><small>'+types[p.type]+' · '+p.items.length+' 条'+(p.type===4?' · '+pending.get(i)+' 条待确认':' · '+escapeText(p.source))+'</small></div>'+
+    toggle(p.enabled,p.name,'packs['+i+'].enabled=!packs['+i+'].enabled;save()')+'</div>'
+ }).join('')||'<div class="empty">没有匹配的规则包</div>'
+ $('summary').textContent='已启用 '+packs.filter(p=>p.enabled).length+' / '+packs.length+' 个包'
+ showDetail()
+}
+function options(key){
+ return '<option value="">未指定</option>'+packs.map((p,i)=>{
+  if(!p.enabled||p.type!==1)return ''
+  return '<optgroup label="'+escapeText(p.name)+'">'+p.items.map((r,j)=>{
+   const id=i+':'+j
+   return r.enabled?'<option value="'+id+'" '+(id===key?'selected':'')+'>'+escapeText(r.name)+'</option>':''
+  }).join('')+'</optgroup>'
+ }).join('')
+}
+function showDetail(){
+ const p=packs[active]
+ if(!p){$('detail').innerHTML='<div class="empty">选择规则包查看详情</div>';return}
+ const config=p.type===1?'<div class="config row">'+icon('e734')+'<b class="grow">全局默认分章</b><select aria-label="全局默认分章" onchange="state.defaultRule=this.value;save(\'默认分章已更新\')">'+options(state.defaultRule)+'</select></div>':''
+ const enabled=p.enabled?p.items.filter(r=>r.enabled).length:0
+ const pending=p.items.filter(r=>r.pending).length
+ const reviewControls=p.type===4?'<select id="reviewFilter" aria-label="筛选审校记录" onchange="reviewFilter=this.value;showDetail()"><option value="pending">待确认</option><option value="confirmed">已确认</option><option value="all">全部记录</option></select>':''
+ $('detail').innerHTML='<div class="row detailHead">'+cover(p.type)+'<div class="grow"><h2>'+escapeText(p.name)+'</h2><small>'+escapeText(p.source)+' · '+(p.enabled?'已启用':'已停用')+(p.book?' · 仅用于《'+escapeText(p.book)+'》':'')+'</small></div><button onclick="exportPack()">'+icon('e74e')+'导出</button><button class="danger" onclick="removePack()">'+icon('e74d')+'删除</button></div>'+config+
+ '<div class="row section"><b class="grow">'+(p.type===4?'审校记录':p.type===2?'包内查词规则':'规则明细')+'</b><small>'+(pending?pending+' 条待确认 · ':'')+'已启用 '+enabled+' / '+p.items.length+'</small>'+reviewControls+'</div><div class="scroll" id="items"></div>'+
+ '<footer class="row"><small class="grow">'+['','按书选择优先于全局默认','在校验报告中选词查释义','适用于书籍内容校验','确认后可用于本书校验'][p.type]+'</small>'+
+ (p.type===1?'<button class="link" onclick="preview()">预览分章</button>':'')+'</footer>'
+ if(p.type===4)$('reviewFilter').value=reviewFilter
+ $('items').innerHTML=p.items.map((r,j)=>{
+  if(p.type===4 && reviewFilter!=='all' && !!r.pending!==(reviewFilter==='pending'))return ''
+  const id=active+':'+j
+  const action=p.type===2?'':r.pending?'<button class="link" onclick="confirmRule('+j+')">确认并存为规则</button>':toggle(r.enabled,r.name,'toggleItem('+j+')')
+  const description=p.type===2
+    ?'<details><summary>查看规则</summary><small>查询地址 '+escapeText(r.example)+'</small><pre>'+escapeText(r.showRule)+'</pre></details>'
+    :'<small>'+escapeText(r.example)+'</small>'
+  return '<div class="row item"><div class="grow">'+escapeText(r.name)+description+'</div>'+
+  (id===state.defaultRule?'<span class="tag">默认</span>':'')+action+'</div>'
+ }).join('')||'<div class="empty">没有符合当前筛选的记录</div>'
+}
+function removePack(){
+ const index=active
+ modal('删除规则包','<p>删除「'+escapeText(packs[index].name)+'」及包内规则。引用该包的分章设置会清除。</p>',()=>{
+  function remap(key){
+   if(!key)return ''
+   const [pack,rule]=key.split(':').map(Number)
+   if(pack===index)return ''
+   return pack>index?(pack-1)+':'+rule:key
+  }
+  state.defaultRule=remap(state.defaultRule)
+  state.overrides=Object.fromEntries(Object.entries(state.overrides).map(([name,key])=>[name,remap(key)]).filter(([,key])=>key))
+  packs.splice(index,1)
+  $('modal').close()
+  save('已删除规则包')
+ },'删除规则包')
+ $('apply').className='danger'
+}
+function toggleItem(j){
+ const pos=$('items').scrollTop
+ const item=packs[active].items[j]
+ item.enabled=!item.enabled
+ save()
+ $('items').scrollTop=pos
+}
+function modal(title,body,action,label){
+ $('modal').innerHTML='<h2>'+title+'</h2>'+body+'<div class="row"><button onclick="$(\'modal\').close()">关闭</button>'+(action?'<button class="primary" id="apply">'+label+'</button>':'')+'</div>'
+ if(action)$('apply').onclick=action
+ $('modal').showModal()
+}
+function books(){
+ const names=new Set([...packs.map(p=>p.book).filter(Boolean),...Object.keys(state.overrides)])
+ modal('按书设置分章','<label>书名<input id="book" list="titles" placeholder="选择或输入书名"></label><datalist id="titles">'+Array.from(names,n=>'<option value="'+escapeText(n)+'"></option>').join('')+'</datalist><label>本书使用<select id="choice">'+options('').replace('未指定','跟随全局默认')+'</select></label><div id="assigned"></div>',()=>{
+  const name=$('book').value.trim()
+  if(!name)return $('book').focus()
+  if($('choice').value)Object.defineProperty(state.overrides,name,{value:$('choice').value,enumerable:true,configurable:true,writable:true})
+  else delete state.overrides[name]
+  $('modal').close()
+  save('已保存《'+name+'》的分章设置')
+ },'保存')
+ $('assigned').innerHTML=Object.entries(state.overrides).map(([name,key])=>{
+  const [i,j]=key.split(':')
+  return '<p>'+escapeText(name)+' · '+escapeText(available(key)?packs[i].items[j].name:'规则已停用，跟随默认')+'</p>'
+ }).join('')
+ $('book').oninput=()=>{
+  const key=state.overrides[$('book').value.trim()]
+  $('choice').value=typeof key==='string'&&available(key)?key:''
+ }
+}
+function preview(){
+ const p=packs[active]
+ modal('分章预览','<label>预览规则<select id="rule">'+p.items.map((r,j)=>'<option value="'+j+'">'+escapeText(r.name)+'</option>').join('')+'</select></label><textarea id="sample" aria-label="示例文本"></textarea><div id="matches"></div>')
+ function test(){
+  const r=p.items[$('rule').value]
+  try{
+   if(!r.rule){$('matches').textContent='此项为兜底规则，无正则表达式';return}
+   const regex=new RegExp(r.rule.replace(/^\(\?[im]+\)/,''),r.rule.startsWith('(?im)')?'gim':'gm')
+   const hits=Array.from($('sample').value.matchAll(regex),m=>m[0]).filter(Boolean)
+   $('matches').innerHTML='<b>识别出 '+hits.length+' 个标题</b>'+hits.map(t=>'<p>'+escapeText(t)+'</p>').join('')
+  }catch{$('matches').textContent='浏览器无法解析这条正则'}
+ }
+ $('rule').onchange=()=>{
+  $('sample').value='书名\n'+(p.items[$('rule').value].example||'')+'\n这里是正文。'
+  test()
+ }
+ $('rule').onchange()
+ $('sample').oninput=test
+}
+function confirmRule(j){
+ const r=packs[active].items[j]
+ modal('确认本书纠错规则','<p>仅应用于《'+escapeText(packs[active].book)+'》</p><label>原文<textarea id="before">'+escapeText(r.before)+'</textarea></label><label>改为<textarea id="after">'+escapeText(r.after)+'</textarea></label><small id="error"></small>',()=>{
+  const before=$('before').value,after=$('after').value
+  if(!before.trim()||!after.trim()||before===after){$('error').textContent='请填写有差异的原文和改法';return}
+  Object.assign(r,{name:before+' → '+after,before,after,pending:false,enabled:true})
+  $('modal').close()
+  save('已存为本书规则')
+ },'确认并启用')
+}
+function exportPack(){
+ const pack=packs[active]
+ const url=URL.createObjectURL(new Blob([JSON.stringify({format:'bookdl-demo-1',pack},null,2)],{type:'application/json'}))
+ const a=document.createElement('a')
+ a.href=url
+ a.download=pack.name+'.json'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(url),5000)
+}
+function pick(){$('file').click()}
+function archiveReview(report){
+ const records=report.issues.filter(it=>!it.local&&it.decision&&/AI/.test(it.decision.note||'')).map(it=>{
+   const d=it.decision
+   const before=d.versions?.find(v=>v.is_skeleton)?.text||it.pair?.[0]||''
+   const after=d.text||''
+   return {name:d.ch||it.ch||d.note,example:d.note+' · '+before.slice(0,45),before,after,pending:true,record:d}
+  })
+ if(!records.length)return
+ active=storePack(createPack(report.title,4,records,'AI 审校 · 自动归档',report.title))
+ reviewFilter='pending'
+ save('《'+report.title+'》的审校记录已自动归档')
+}
+window.addEventListener('bookdl-review-completed',event=>archiveReview(event.detail))
+function simulateReview(){
+ window.dispatchEvent(new CustomEvent('bookdl-review-completed',{detail:{
+  title:'长安夜话',issues:[{decision:{
+   ch:'第十二章', note:'AI 自写', text:'南屏巷',
+   versions:[{is_skeleton:true,text:'南平巷'}]
+  }}]
+ }}))
+}
+function parse(data,name){
+ if(data.format==='bookdl-demo-1'){
+  const p=data.pack
+  if(typeof p?.name==='string'&&[1,2,3,4].includes(p.type)&&Array.isArray(p.items)&&p.items.every(r=>typeof r?.name==='string'))return p
+ }
+ if(Array.isArray(data)&&data.length){
+  if(data.every(r=>typeof r.rule==='string'))return createPack(name,1,chapterItems(data),'阅读导入')
+  if(data.every(r=>typeof r.urlRule==='string'))return createPack(name,2,dictItems(data),'阅读导入')
+ }
+ if(Array.isArray(data.pairs))return createPack(name,3,pairs(data).concat((data.context||[]).map(r=>({name:r[0],example:r[1]||'仅提示',raw:r,enabled:true}))),'用户词典')
+ throw Error('无法识别规则包格式')
+}
+function storePack(pack){
+ const index=pack.type===4?packs.findIndex(existing=>existing.type===4&&existing.book===pack.book):-1
+ if(index<0){
+  pack.importedAt=Date.now()
+  return packs.push(pack)-1
+ }
+ const existing=packs[index]
+ const keys=new Set(existing.items.map(row=>JSON.stringify(row.record||row)))
+ for(const row of pack.items){
+  const key=JSON.stringify(row.record||row)
+  if(!keys.has(key)){
+   existing.items.push(row)
+   existing.importedAt=Date.now()
+   keys.add(key)
+  }
+ }
+ return index
+}
+$('file').onchange=async event=>{
+ const files=Array.from(event.target.files)
+ event.target.value=''
+ const errors=[]
+ for(const file of files){
+  try{
+   const p=parse(JSON.parse(await file.text()),file.name.replace(/\.json$/i,''))
+   const imported=p.type===2&&p.items.length>1?splitDictionaryPack(p):[p]
+   for(const pack of imported)active=storePack(pack)
+  }catch(err){errors.push(file.name+' · '+err.message)}
+ }
+ changeCategory(0)
+ save(errors.length?errors.join(' / '):'已导入 '+files.length+' 份文件')
+ $('packs').querySelector('.chosen')?.scrollIntoView({block:'nearest'})
+}
+render()
+</script>
+</html>

@@ -30,7 +30,14 @@ if errorlevel 1 (echo   [X] 缺 dotnet SDK, 请先安装 .NET 8 SDK。 & exit /b
 if not exist "%VENV%\Scripts\pyinstaller.exe" (
     echo   [X] 缺打包 venv。先创建 ^(Python 3.12, 3.14 与 py_mini_racer 不兼容^):
     echo       py -3.12 -m venv .build-venv
-    echo       .build-venv\Scripts\pip install requests curl_cffi websocket-client beautifulsoup4 mini-racer ftfy opencc pyinstaller
+    echo       .build-venv\Scripts\pip install requests curl_cffi websocket-client beautifulsoup4 mini-racer ftfy opencc regex pyinstaller
+    exit /b 1
+)
+
+"%VENV%\Scripts\python.exe" -c "import regex" >nul 2>nul
+if errorlevel 1 (
+    echo   [X] 缺内置分章和广告规则所需的 regex。
+    echo       "%VENV%\Scripts\python.exe" -m pip install regex
     exit /b 1
 )
 

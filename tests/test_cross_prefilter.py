@@ -104,6 +104,7 @@ class DuplicateParagraphTests(unittest.TestCase):
         issues = review.cross_scan(group, ai_enabled=True)
         dups = [i for i in issues if i["kind"] == "duplicate"]
         self.assertEqual(len(dups), 1, "应报 1 处复读段: %s" % issues)
+        self.assertTrue(dups[0]["local"])
         d = dups[0]["decision"]
         self.assertEqual(d["action"], "replace")
         self.assertEqual(d["text"], "", "复读段应删除")

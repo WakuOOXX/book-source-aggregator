@@ -270,6 +270,13 @@ def _leaf(el, name):
     return el.get(name, "") or ""
 
 
+def _node_text(nodes, leaf, preserve_breaks):
+    tags = [node for node in nodes if isinstance(node, Tag)]
+    if preserve_breaks and (leaf or "text").lower() in ("text", "textnodes"):
+        return fragment_to_text("".join(str(tag) for tag in tags))
+    return "".join(_leaf(tag, leaf or "text") for tag in tags)
+
+
 # ======================================================== XPath 简化子集 ====
 def _convert_xpath(xp: str):
     """'//tag[@a='v'][2]/@attr' / '//meta[@property="x"]/@content' 等常见形态。
@@ -567,7 +574,7 @@ def _split_leaf(rule_body: str):
     return toks, None
 
 
-def extract_chain(root, rule: str, want="str"):
+def extract_chain(root, rule: str, want="str", *, preserve_breaks=False):
     """统一入口。root: BeautifulSoup/Tag/字典/列表。want='str'|'nodes'|'values'。"""
     rule = (rule or "").strip()
     # @css: 前缀(Legado JSoup 惯用): 剥前缀后按 CSS 子集解析(v1.44)
@@ -578,7 +585,7 @@ def extract_chain(root, rule: str, want="str"):
         rule = rule[m_css.end():].strip()
     # 规则内 JS(<js>/@js:):引擎可用时交给 JS,失败归约为空(见 _apply_js_rule)
     if _has_js(rule) and _js() is not None:
-        return _apply_js_rule(root, rule, want)
+        return _apply_js_rule(root, rule, want, preserve_breaks=preserve_breaks)
     # 定位第一个 '##'(括号外)
     hp = _first_hash_hash(rule)
     base, tail = (rule[:hp], rule[hp:]) if hp >= 0 else (rule, "")
@@ -600,13 +607,11 @@ def extract_chain(root, rule: str, want="str"):
         nodes = _run_chain(root, steps2, leaf)
         if want == "nodes":
             return [n for n in nodes if isinstance(n, Tag)]
-        if leaf:
-            return apply_replaces("".join(_leaf(n, leaf) for n in nodes if isinstance(n, Tag)), tail)
-        return apply_replaces("".join("".join(n.stripped_strings) for n in nodes if isinstance(n, Tag)), tail)
+        return apply_replaces(_node_text(nodes, leaf, preserve_breaks), tail)
     # 元素链 / 叶子自取 / 文字
     if base in ("text", "textNodes", "ownText") or base.lower() in ("textnodes", "owntext"):
         if isinstance(root, Tag):
-            out = _leaf(root, base)
+            out = _node_text([root], base, preserve_breaks)
         else:
             out = ""
         return apply_replaces(out, tail)
@@ -614,7 +619,7 @@ def extract_chain(root, rule: str, want="str"):
     m = re.match(r"^@([\w\-]+)$", base)
     if m:
         if isinstance(root, Tag):
-            return apply_replaces(_leaf(root, m.group(1)), tail)
+            return apply_replaces(_node_text([root], m.group(1), preserve_breaks), tail)
         return ""
     if base == "":
         return apply_replaces("", tail)
@@ -624,7 +629,7 @@ def extract_chain(root, rule: str, want="str"):
     toks_css, leaf_css = _split_leaf(base)
     sel_text = "@".join(toks_css) if toks_css else ""
     if css_forced or _looks_css(sel_text):
-        return _css_extract(root, sel_text, leaf_css, tail, want)
+        return _css_extract(root, sel_text, leaf_css, tail, want, preserve_breaks=preserve_breaks)
     # CSS 简单后代组合器(空格分隔,如 ".catalog_ls li a"):拆成 @ 链。
     # 仅当每段都是无空白的类/tag/id 简写(ASCII 词)时才拆,避免误伤
     # text.含空格文本/字面量;旧版此类规则必空(类名带空格永不匹配),
@@ -640,7 +645,7 @@ def extract_chain(root, rule: str, want="str"):
     if not toks:
         if leaf:
             if isinstance(root, Tag):
-                return apply_replaces(_leaf(root, leaf), tail)
+                return apply_replaces(_node_text([root], leaf, preserve_breaks), tail)
         return ""
     # 后代组合器再补一刀:@ 叶子已摘除后,token 内的空格(".sumchapter a")
     # 同样拆为多步(条件同上:每段都是无空白的 ASCII 简写)
@@ -655,11 +660,7 @@ def extract_chain(root, rule: str, want="str"):
     nodes = _run_chain(root, steps, leaf)
     if want == "nodes":
         return [n for n in nodes if isinstance(n, Tag)]
-    if leaf:
-        out = "".join(_leaf(n, leaf) for n in nodes if isinstance(n, Tag))
-    else:
-        out = "".join("".join(n.stripped_strings) for n in nodes if isinstance(n, Tag))
-    return apply_replaces(out, tail)
+    return apply_replaces(_node_text(nodes, leaf, preserve_breaks), tail)
 
 
 def _fill_vars(rule: str, root) -> str:
@@ -681,14 +682,14 @@ def _fill_vars(rule: str, root) -> str:
     return re.sub(r"\{\{([^{}]+)\}\}", rep, rule)
 
 
-def extract_value(root, rule: str) -> str:
+def extract_value(root, rule: str, *, preserve_breaks=False) -> str:
     """单值:支持 || 备选 与 && 拼接;dict/list 根支持 {{$.x}} 变量。
     v1.44:@put:{k:v,...} 变量入库 + @get:{key} 变量回填(参照 Legado
     AnalyzeRule 的 put/get; 作用域 = 当前书源执行上下文, 跨阶段跨线程)。"""
     rule = (rule or "").strip()
     # 规则内 JS:优先于 ||/&& 切分(脚本里可能出现这些分隔符)
     if _has_js(rule) and _js() is not None:
-        return _apply_js_rule(root, rule, "str")
+        return _apply_js_rule(root, rule, "str", preserve_breaks=preserve_breaks)
     rule = _apply_put(root, rule)
     # 整条规则就是一次取值(@get:{key} [##替换尾]): 直接返回变量值, 不再当
     # 规则解析 —— 回填值常以 / 或 $ 开头(如目录 URL), 二次解析会被误判成
@@ -716,7 +717,10 @@ def extract_value(root, rule: str) -> str:
             continue
         parts = _split_outside(alt, ["&&"])
         try:
-            seg = "".join(extract_chain(root, p, "str") for p in parts if p.strip())
+            seg = "".join(
+                extract_chain(root, p, "str", preserve_breaks=preserve_breaks)
+                for p in parts if p.strip()
+            )
         except RuleError:
             continue
         if seg:
@@ -818,7 +822,7 @@ def _root_from_text(text: str):
     return parse_dom(text)
 
 
-def _apply_js_rule(root, rule: str, want="str"):
+def _apply_js_rule(root, rule: str, want="str", *, preserve_breaks=False):
     """规则内 JS:<js>…</js> 内嵌 与 @js: 前缀(参照 Legado)。
 
     * 前段规则先跑得 result(如 $.value@js:java.base64Decode(result)),
@@ -838,7 +842,7 @@ def _apply_js_rule(root, rule: str, want="str"):
             post = ""
         else:
             break
-        result = extract_chain(root, pre, "str") if pre.strip() else ""
+        result = extract_chain(root, pre, "str", preserve_breaks=preserve_breaks) if pre.strip() else ""
         out = _js_run(script, result)
         if not out:
             return [] if want == "nodes" else ""
@@ -848,7 +852,7 @@ def _apply_js_rule(root, rule: str, want="str"):
                 return r if isinstance(r, list) else ([r] if r else [])
             return out
         root, rule = _root_from_text(out), post.strip()
-    return extract_chain(root, rule, want)
+    return extract_chain(root, rule, want, preserve_breaks=preserve_breaks)
 
 
 def js_fill_expressions(text: str) -> str:
@@ -1344,7 +1348,7 @@ def _css_select(root, sel: str):
     return out
 
 
-def _css_extract(root, sel: str, leaf, tail: str, want="str"):
+def _css_extract(root, sel: str, leaf, tail: str, want="str", *, preserve_breaks=False):
     """CSS 子集提取入口。旧式 tag./class./id. 前缀 + 多类链(tag.div.bg-x)先
     转纯 CSS(纯数字下标结尾的 tag.a.1 不在此列, 仍走通用链)。"""
     s = sel.strip()
@@ -1355,11 +1359,7 @@ def _css_extract(root, sel: str, leaf, tail: str, want="str"):
     nodes = _css_select(root, s)
     if want == "nodes":
         return [n for n in nodes if isinstance(n, Tag)]
-    if leaf:
-        out = "".join(_leaf(n, leaf) for n in nodes if isinstance(n, Tag))
-    else:
-        out = "".join("".join(n.stripped_strings) for n in nodes if isinstance(n, Tag))
-    return apply_replaces(out, tail)
+    return apply_replaces(_node_text(nodes, leaf, preserve_breaks), tail)
 
 
 # ========================================================== 正文 HTML→文本 ==

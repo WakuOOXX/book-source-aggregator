@@ -51,7 +51,7 @@ public sealed class ReviewViewModel : ObservableObject
         ("typo", "错别字"),
         ("duplicate", "重复段落"),
         ("gap", "缺章断号"),
-        ("watermark", "水印残留"),
+        ("watermark", "广告"),
         ("quote", "引号异常"),
         ("empty", "短章空壳"),
         ("short", "短章空壳"),
@@ -187,7 +187,7 @@ public sealed class ReviewViewModel : ObservableObject
     /// <summary>方式说明文字 (随选项切换)。</summary>
     public string ModeDescription => _mode == "cross"
         ? "先按规则对齐章节，再逐章交叉比对；勾选「AI 审校定夺」可将差异交 AI 判定，否则按类型分组交人工处理。单版本书的章号或页数差异不报告。"
-        : "水印残留、引号配对、错别字候选对、章号断档、异常短章、乱码与重复段落。";
+        : "广告、引号配对、错别字候选对、章号断档、异常短章、乱码与重复段落。";
 
     private bool _aiJudge;
 
@@ -552,7 +552,8 @@ public sealed class ReviewViewModel : ObservableObject
     /// <summary>修复时用的归一化口径: 报告里记录优先 (offset 是按它算出来的)。</summary>
     public Dictionary<string, object?> RepairNormPayload()
         => ReportNorm is { } n
-            ? new Dictionary<string, object?> { ["enabled"] = n.Enabled, ["digits"] = n.Digits }
+            ? new Dictionary<string, object?> { ["enabled"] = n.Enabled, ["digits"] = n.Digits,
+                ["chapter_rules"] = n.ChapterRules }
             : NormPayload();
 
     // ---------------------------------------------------------- 报告区 --

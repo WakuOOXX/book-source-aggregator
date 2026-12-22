@@ -195,6 +195,17 @@ class FormatChoiceTests(unittest.TestCase):
 
 
 class NotesIsolationTests(unittest.TestCase):
+    def test_epub_soft_line_break_survives_repair(self):
+        chapter = "第1章"
+        body = "第一行有 空格。\n第二行。"
+        with tempfile.TemporaryDirectory() as td:
+            path = export_epub(_model("书", [(chapter, body)]), td)
+            self.assertEqual(review.read_book(path)["chapters"], [(chapter, body)])
+            result = repair.build_repair_variant([path], [], out_dir=Path(td) / "r")
+            with zipfile.ZipFile(result["book"]) as epub:
+                xhtml = epub.read("OEBPS/chap0001.xhtml").decode("utf-8")
+            self.assertIn("<p>第一行有 空格。<br/>第二行。</p>", xhtml)
+
     def test_txt_body_has_no_notes(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)

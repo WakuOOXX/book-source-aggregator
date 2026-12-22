@@ -5,7 +5,7 @@
 - 空正文判失败(占位/空白页不再静默写进成品);
 - 全部成功/部分失败时的 ok 计数口径不变。
 
-不联网: _fetch_chapter 整体 patch。"""
+不联网: 容错测试替换 _fetch_chapter，TXT 导出测试替换 HTTP 响应。"""
 import sys
 import tempfile
 import unittest
@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from legado import engine
+from legado import engine, rules
+from legado.export import export_txt
 
 
 def _hit():
@@ -28,6 +29,24 @@ class LoadBookRetryTests(unittest.TestCase):
         self._p = patch.object(engine, "CHAPTER_RETRY_DELAY", 0.0)
         self._p.start()
         self.addCleanup(self._p.stop)
+
+    def test_txt_export_keeps_html_chapter_breaks(self):
+        page = '<div id="body"><p>第一行 <em>加粗</em><br>第二行</p><p>下一段</p></div>'
+        expected = "第一行 加粗\n第二行\n\n下一段"
+        url = "https://x/1.html"
+        hit = _hit()
+        dom = rules.parse_dom(page)
+        for rule in ("id.body@text", "@css:#body@textNodes", "/html/body/div", "id.body@html"):
+            with self.subTest(rule=rule), tempfile.TemporaryDirectory() as td:
+                hit["source"]["ruleContent"] = {"content": rule}
+                with patch.object(engine, "fetch", return_value=(url, page)):
+                    book = engine.load_book(hit, toc=[("第一章", url)])
+                self.assertEqual(book["ok"], 1, book["chapters"])
+                path = export_txt(book, td)
+                exported = Path(path).read_text(encoding="utf-8-sig")
+                self.assertEqual(exported.split("第一章\n\n\n", 1)[-1], expected)
+
+        self.assertEqual(rules.extract_value(dom, "id.body@text"), "第一行加粗第二行下一段")
 
     def test_retry_recovers_flaky_chapter(self):
         """第 1 次失败、第 2 次成功 → 章节救回, 每章共尝试 2 次。"""

@@ -955,7 +955,7 @@ class Server:
                 pass
             failed = []
             for name in ("shuyuan", "downloads", "auth_profile",
-                         "sel_state.json"):
+                         "sel_state.json", "ad_rules.json", "chapter_rules.json"):
                 src = old / name
                 if not src.exists():
                     continue
@@ -1526,6 +1526,52 @@ class Server:
             self.reply("event", scope=_scope_of(kind) or "review", kind=kind,
                        payload=_project_payload(kind, payload), task_id=tid)
         review_run(paths, mode, emit2, stop=stop, gate=gate, ai=ai, norm=norm)
+
+    def _cmd_reading_rules(self, msg):
+        from core import reading_rules, review
+
+        request_id = msg.get("request_id")
+        action = msg.get("action")
+
+        def run():
+            try:
+                scope, pattern = msg.get("scope"), msg.get("pattern")
+                sample = msg.get("sample")
+                if action == "list":
+                    builtins = reading_rules.reading_rules()
+                    result = {"ads": review.ad_rows(), "chapters": builtins["chapters"],
+                              "chapter_settings": reading_rules.chapter_settings()}
+                elif action == "chapter":
+                    result = {"chapter_settings": reading_rules.save_chapter_choice(
+                        msg.get("book"), msg.get("chapter_rule"))}
+                elif action == "preview":
+                    result = review.preview_ad_rule(scope, pattern, sample)
+                elif action == "suggest":
+                    result = review.suggest_ad_rule(scope, sample, pattern or "")
+                elif action == "save":
+                    preview = review.preview_ad_rule(scope, pattern, sample)
+                    if not preview["count"]:
+                        raise ValueError("样例没有可清理的匹配")
+                    rule_id = msg.get("id")
+                    if rule_id and not any(row["id"] == rule_id for row in review.ad_rows()):
+                        raise ValueError("规则已变更，请重新载入")
+                    reading_rules.save_ad(rule_id, scope, pattern)
+                    result = {"ads": review.ad_rows()}
+                elif action == "lookup":
+                    term = msg.get("term")
+                    if not isinstance(term, str) or not term.strip() or len(term.strip()) > 80:
+                        raise ValueError("请输入不超过 80 字的查询词")
+                    result = {"definitions": reading_rules.lookup(term.strip())}
+                else:
+                    raise ValueError("未知的书籍校验设置操作")
+                self.ack("reading.rules", request_id=request_id, **result)
+            except Exception as exc:
+                self.ack("reading.rules", request_id=request_id, error=str(exc))
+
+        if action in ("suggest", "lookup"):
+            threading.Thread(target=run, daemon=True).start()
+        else:
+            run()
 
     def _cmd_ai_config(self, msg):
         """AI 服务配置: 无参=读取; save=true=保存(url/model/key/provider/

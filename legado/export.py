@@ -45,7 +45,10 @@ def export_epub(book, out_dir, suffix=""):
     for i, ch in enumerate(book["chapters"]):
         fn = "chap%04d.xhtml" % (i + 1)
         t = html.escape(ch["name"] or "")
-        body = "".join("<p>%s</p>" % html.escape(p) for p in _paras(ch.get("text") or ""))
+        body = "".join(
+            "<p>%s</p>" % html.escape(p).replace("\n", "<br/>")
+            for p in _paras(ch.get("text") or "")
+        )
         if not body:
             body = "<p>[抓取失败]</p>"
         x = ('<?xml version="1.0" encoding="utf-8"?>\n'
