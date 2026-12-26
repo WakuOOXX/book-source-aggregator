@@ -334,7 +334,8 @@ public sealed partial class ProcessesPage : Page
             return;
         }
 
-        var keyword = row.TitleDisplay.Split(" 等 ", 2)[0];
+        var keyword = row.TitleDisplay.StartsWith("搜索 ", StringComparison.Ordinal)
+            ? row.TitleDisplay[3..] : row.TitleDisplay;
         (App.Window as MainWindow)?.NavigateToSearchWithKeyword(keyword);
     }
 

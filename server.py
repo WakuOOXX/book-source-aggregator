@@ -148,7 +148,7 @@ class _DownloadBatch:
         # 子任务线程在 spawn 后立刻就可能跑完, 所以 pending 必须在**拉起线程
         # 之前**一次性预置为总数, 不能每 spawn 一个 +1 —— 否则先跑完的那个
         # 会把 pending 减到 0 并提前发终态(实测只记到 1 本)。
-        self._pending = len(self.hits)
+        self._pending = 1 if mode == "single" else len(self.hits)
         self._canceled = False
         self._emitted = False
         self._seen_ok = set()          # 防同一本重复记成功
@@ -187,8 +187,7 @@ class _DownloadBatch:
             pass
 
     # ------------------------------------------------------------ 记账 --
-    def record_result(self, ok, book, path, name, srcname, err):
-        bi = self._index_of(name, srcname)
+    def record_result(self, bi, ok, book, path, name, srcname, err):
         with self._lock:
             if ok and bi not in self._seen_ok:
                 self._seen_ok.add(bi)
@@ -211,18 +210,15 @@ class _DownloadBatch:
         with self._lock:
             self._canceled = True
 
-    def _index_of(self, name, srcname):
-        for i, h in enumerate(self.hits):
-            sn = ((h.get("source") or {}).get("bookSourceName", "?")
-                  if isinstance(h.get("source"), dict) else "?")
-            if h.get("name") == name and sn == srcname:
-                return i
-        return 0
-
     # ---------------------------------------------------------- 事件改写 --
     def remap(self, kind, payload):
         """子任务事件 → 整批口径。返回 None 表示这条事件不该由子任务发。"""
         if kind in ("dldone", "dlcancel"):
+            # 万里挑一由内核顺序换源，终态已包含每个尝试过的候选的真实序号。
+            if self.mode == "single":
+                with self._lock:
+                    self.ok_list, self.fail_list = payload[-2:]
+                    self._canceled = self._canceled or kind == "dlcancel"
             return None                # 终态由协调器统一发
         if kind == "dlbook" and isinstance(payload, tuple) and len(payload) >= 2:
             # (book_idx, n, name, srcname, msg) → 保留全局序号, n 换成整批本数
@@ -640,7 +636,8 @@ class Server:
     # 下载与校验审查(v1.42): 每个任务一条线程 + 独立 stop/pause Event,
     # 事件全部带 task_id, 前端「进程」页按 task_id 归行。并发上限用信号量
     # 控制(下载 2 / 审查 2), 超出的任务排队等槽位。
-    def _spawn_task(self, kind, title, meta, run_fn, batch_id=None):
+    def _spawn_task(self, kind, title, meta, run_fn, batch_id=None, *,
+                    on_skip=None, keyword=None):
         """登记并启动一个任务。run_fn(stop, pause) 在工作线程里执行。
         返回 task_id; kind: "download" | "review"。
         batch_id: 下载批次号(同一次 download 命令拆出的 N 个任务共用),
@@ -652,6 +649,8 @@ class Server:
                     "status": "queued", "done": 0, "total": 0, "note": "",
                     "stop": threading.Event(), "pause": threading.Event(),
                     "batch_id": batch_id, "_thread": None}
+            if keyword is not None:
+                task["keyword"] = keyword
             self._tasks[tid] = task
 
         def run():
@@ -659,10 +658,16 @@ class Server:
                    "search": self._sr_sem, "verify": self._vf_sem,
                    "auth": self._au_sem}.get(kind, self._dl_sem)
             self._current_task_id.v = tid
-            with sem:
+            # 排队下载被取消后也要及时结算，不能一直等其他批次让出槽位。
+            acquired = False
+            while not acquired and not task["stop"].is_set():
+                acquired = sem.acquire(timeout=0.2 if on_skip else None)
+            try:
                 if task["stop"].is_set():
                     with self._task_lock:
                         task["status"] = "cancel"
+                    if on_skip:
+                        on_skip()
                     return
                 # 排队期间被暂停的任务: 进槽后保持 pause 态, 不覆盖为 run
                 # (status 写入统一走 _task_lock, 与 task.pause 命令互斥)。
@@ -682,6 +687,9 @@ class Server:
                             task["status"] = "cancel"
                         elif task["status"] != "pause":
                             task["status"] = "done"
+            finally:
+                if acquired:
+                    sem.release()
 
         th = threading.Thread(target=run, daemon=True)
         task["_thread"] = th
@@ -699,7 +707,8 @@ class Server:
         return {"id": task["id"], "kind": task["kind"], "title": task["title"],
                 "meta": task["meta"], "status": task["status"],
                 "done": task["done"], "total": task["total"],
-                "note": task["note"], "batch_id": task.get("batch_id")}
+                "note": task["note"], "batch_id": task.get("batch_id"),
+                "keyword": task.get("keyword")}
 
     def _cmd_tasks_list(self, msg):
         with self._task_lock:
@@ -730,10 +739,10 @@ class Server:
             with self._task_lock:
                 targets = [t for t in self._tasks.values()
                            if t.get("batch_id") == batch_id]
+            self._mark_batch_canceled(batch_id)
             for t in targets:
                 t["stop"].set()
                 t["pause"].clear()
-            self._mark_batch_canceled(batch_id)
             self.ack("task.stop", batch_id=batch_id, stopping=True,
                      count=len(targets))
             return
@@ -1117,6 +1126,7 @@ class Server:
         # repaired=true → 列 修复版(repaired/)子目录; 默认只列下载目录本身
         # (repaired 是子目录, 靠 is_file() 天然不进默认列表)。
         repaired = bool(msg.get("repaired"))
+        request_id = msg.get("request_id")
         root = self._repaired_root() if repaired else self._downloads_root()
         items = []
         try:
@@ -1131,11 +1141,31 @@ class Server:
                             "size": st.st_size, "mtime": st.st_mtime,
                             "has_notes": notes.is_file()})
         except Exception as e:
-            self.error("downloads.list 读取失败: %s" % e, cmd="downloads.list")
+            self.reply("error", message="downloads.list 读取失败: %s" % e,
+                       cmd="downloads.list", request_id=request_id)
             return
         items.sort(key=lambda d: -d["mtime"])
+        if msg.get("group_books"):
+            from core.review import group_downloads
+
+            def group():
+                try:
+                    with self._rv_sem:
+                        groups = group_downloads([item for item in items
+                                                  if self._safe_download_path(item["path"], repaired)])
+                    self.ack("downloads.list", request_id=request_id, groups=groups)
+                except Exception as exc:
+                    self.reply("error", message="书籍分组失败: %s" % exc,
+                               cmd="downloads.list", request_id=request_id)
+
+            # 桌面端在后台读取正文，联动桥需在当前线程收集回复。
+            if getattr(self._bridge_local, "reply", None) is not None:
+                group()
+            else:
+                threading.Thread(target=group, daemon=True).start()
+            return
         self.ack("downloads.list", dir=str(root), repaired=repaired,
-                 items=items)
+                 items=items, request_id=request_id)
 
     def _cmd_downloads_open(self, msg):
         p = self._safe_download_path(msg.get("path"),
@@ -1210,7 +1240,7 @@ class Server:
             "search", "搜索 " + key, ("模糊搜索 · " if fuzzy else "精确 · ") + group,
             lambda stop, pause: self._run_search(
                 key, fuzzy, rel, domain, deep_only, group, stop,
-                workers=_clamp_workers(msg.get("workers"))))
+                workers=_clamp_workers(msg.get("workers"))), keyword=key)
 
     def _run_search(self, key, fuzzy, rel, domain, deep_only, group, stop,
                     workers=None):
@@ -1222,7 +1252,8 @@ class Server:
             if task is not None and kind == "sres":
                 task["done"] = task["total"]
             self.reply("event", scope=_scope_of(kind), kind=kind,
-                       payload=_project_payload(kind, payload), task_id=tid)
+                       payload=_project_payload(kind, payload), task_id=tid,
+                       **({"stopped": stop.is_set()} if kind == "sres" else {}))
 
         srcs = _merge_sources(self.source_dir, self._checked(),
                               log=lambda m: self.emit_log(m, scope="search"),
@@ -1240,7 +1271,7 @@ class Server:
                               scope="search")
         if not srcs:
             self.emit_log("没有可用书源,无法搜索。", scope="search")
-            self.emit(("sres", (0, fuzzy, [])), scope="search")  # 收尾信号给前端解锁
+            emit2(("sres", (0, fuzzy, [])))
             return
         keep = (lambda h: relevant(h, key, domain)) if rel else None
         progress_cb = (lambda d, t, m: task.update(done=d, total=t)) \
@@ -1337,30 +1368,32 @@ class Server:
             return
         workers = _clamp_workers(msg.get("workers"))
 
-        # v1.45.0: 每本一个独立任务(可单本取消), 由一个批次协调器收口
-        # dldone/dlcancel —— 事件契约不变, 前端仍收到一次整批结果。
+        # 全部下载每本独立调度，万里挑一共用一个任务，按用户选择顺序试源。
         with self._task_lock:
             self._batch_seq += 1
             batch_id = self._batch_seq
         coord = _DownloadBatch(self, batch_id, hits, mode, fmt)
         self._batches[batch_id] = coord
-        for bi, h in enumerate(hits):
+        for bi, h in enumerate(hits if mode == "batch" else hits[:1]):
             srcname = (h.get("source") or {}).get("bookSourceName", "?") \
                 if isinstance(h.get("source"), dict) else "?"
             name = h.get("name") or "下载"
-            title = "《%s》· %s" % (name, srcname) if len(hits) > 1 else name
+            if mode == "single" and len(hits) > 1:
+                title = "万里挑一 · %d 个候选" % len(hits)
+            else:
+                title = "《%s》· %s" % (name, srcname) if len(hits) > 1 else name
             tid = self._spawn_task(
                 "download", title,
                 {"mode": mode, "fmt": fmt, "n": len(hits), "batch_id": batch_id,
                  "book_index": bi, "book_count": len(hits)},
                 lambda stop, pause, _bi=bi, _h=h: self._run_download_single(
                     coord, _bi, _h, out, mode, fmt, stop, pause, workers),
-                batch_id=batch_id)
+                batch_id=batch_id, on_skip=coord.task_finished)
             coord.add_task(tid)
 
     def _run_download_single(self, coord, bi, h, out, mode, fmt, stop, pause,
                              workers=None):
-        """单本书的下载任务体(每本一条线程, 可单独 stop)。
+        """一次下载任务，负责一本书或一组顺序尝试的候选。
 
         结果统一交给批次协调器: 成功/失败都记进批次, 最后一位到达时由
         协调器 emit 一次 dldone/dlcancel。本函数抛出的异常同样交给协调器
@@ -1392,10 +1425,14 @@ class Server:
                        payload=_project_payload(kind, payload), task_id=tid)
 
         try:
-            download_run([h], out, mode, fmt, emit=emit2, stop=stop,
-                         workers=workers, gate=gate, book_index=bi,
-                         book_count=len(coord.hits),
-                         on_result=coord.record_result)
+            if mode == "single":
+                download_run(coord.hits, out, mode, fmt, emit=emit2, stop=stop,
+                             workers=workers, gate=gate)
+            else:
+                download_run([h], out, mode, fmt, emit=emit2, stop=stop,
+                             workers=workers, gate=gate, book_index=bi,
+                             book_count=len(coord.hits),
+                             on_result=lambda *result: coord.record_result(bi, *result))
         except Exception as e:
             coord.record_fail(bi, h, str(e))
             raise
@@ -1949,14 +1986,19 @@ class Server:
         except (TypeError, ValueError):
             k = _config.AUTO_PARA_TABS
         k = max(2, min(20, k))
+        if "urls" in msg:
+            if not isinstance(msg["urls"], list):
+                self.error("urls 必须是列表", cmd="auth.batch.start")
+                return
+            urls = [u.strip() for u in msg["urls"] if isinstance(u, str) and u.strip()]
+            if not urls:
+                self.ack("auth.batch.start", hosts=0, skipped=0, n_all=0)
+                return
         skip = bool(msg.get("skip_configured", False))
         srcs = _merge_sources(self.source_dir, self._checked(),
                               log=self.emit_log, state_file=self._state_file)
-        # 前端传了 urls(用户勾选的源) → 只抓这些; 否则 = 工作源全集。
-        urls_msg = msg.get("urls")
-        if isinstance(urls_msg, list) and urls_msg:
-            urls = [str(u) for u in urls_msg if u]
-        else:
+        # 只有省略 urls 才使用工作源全集。
+        if "urls" not in msg:
             urls = [s["bookSourceUrl"] for s in srcs if s.get("bookSourceUrl")]
         auth = load_auth_state()
         targets, skipped, n_all = core_auth.collect_targets(urls, auth, skip)

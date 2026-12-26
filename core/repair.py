@@ -517,7 +517,7 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
     for i, (n, _t) in enumerate(chapters):
         by_name.setdefault(n, i)
 
-    warnings = []
+    warnings = list(skel.get("warnings", []))
     applied, rejected = 0, 0
 
     # refetch: 从其它版本补章(组装前并入章节序, 不进决策表)
@@ -640,8 +640,13 @@ def build_repair_variant(paths, decisions, out_dir=None, refetch=None,
         from legado.export import export_epub
         written = export_epub(model, str(out_root), suffix=suffix)
     else:
-        from legado.export import export_txt
-        written = export_txt(model, str(out_root), suffix=suffix)
+        if "header" in skel:
+            book_path.write_text(_txt_content({**skel, "chapters": chapters}),
+                                 encoding="utf-8-sig")
+            written = book_path
+        else:
+            from legado.export import export_txt
+            written = export_txt(model, str(out_root), suffix=suffix)
     book_path = Path(written)
     notes_path = book_path.with_suffix(".notes.json")
 

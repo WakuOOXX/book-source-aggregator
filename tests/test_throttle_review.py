@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -478,6 +479,17 @@ class TestReviewFixesV1441(unittest.TestCase):
             {"title": "X", "path": "A.txt", "chapters": a},
             {"title": "X", "path": "B.txt", "chapters": b}])
         self.assertFalse([i for i in issues if i["kind"] == "gap"], issues)
+
+    def test_review_list_matches_by_body_and_isolates_bad_files(self):
+        items = [{"path": name, "file": name, "mtime": 4 - i}
+                 for i, name in enumerate(("书_甲.txt", "927.epub", "书_乙.txt", "坏.epub"))]
+        body = "".join(chr(0x4e00 + i) for i in range(4000))
+        versions = [{"title": title, "chapters": [("第一章", text)]}
+                    for title, text in (("书", body), ("927", body[:1000]), ("书", "不同" * 2000))]
+        with patch.object(review, "read_book", side_effect=versions + [ValueError("损坏")]):
+            groups = review.group_downloads(items)
+        self.assertEqual([g["files"] for g in groups], [items[:2], items[2:3], items[3:]])
+        self.assertEqual(groups[2]["error"], "损坏")
 
     def test_group_books_merges_same_book_different_names(self):
         """同书不同文件名(书名.txt / 数字ID.txt)要归到一组, 否则交叉失效。"""

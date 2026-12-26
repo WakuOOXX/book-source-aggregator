@@ -49,10 +49,46 @@ class BatchSpawnTests(unittest.TestCase):
                               "/x/%s.txt" % h["name"], h["name"], "源A", "")
 
             with patch.object(server, "download_run", side_effect=fake):
-                feed(srv, {"cmd": "download", "hits": hits,
+                feed(srv, {"cmd": "download", "hits": hits, "mode": "merge",
                            "out": str(Path(td) / "o")})
                 self.assertTrue(srv.join(10))
             return objs(buf)
+
+    def test_single_retries_in_order_until_first_success(self):
+        hits = [_hit("同书", "http://a.com/b/%d" % i) for i in range(3)]
+        with tempfile.TemporaryDirectory() as td:
+            srv, buf = make_server(td)
+            with patch.object(core_download, "try_one", side_effect=[
+                    RuntimeError("目录为空"), ({"title": "同书"}, "book.txt")]) as attempt:
+                feed(srv, {"cmd": "download", "hits": hits, "mode": "single",
+                           "out": td})
+                self.assertTrue(srv.join(5))
+            self.assertEqual([call.args[0] for call in attempt.call_args_list], hits[:2])
+            rows = objs(buf)
+            self.assertEqual(len([r for r in rows if r.get("cmd") == "task"]), 1)
+            done = [r["payload"] for r in rows if r.get("kind") == "dldone"]
+            self.assertEqual(len(done), 1)
+            self.assertEqual(len(done[0][2]), 1)
+            self.assertEqual(done[0][3], [[0, "同书", "源A", "目录为空"]])
+
+    def test_same_name_and_source_different_urls(self):
+        rows = self._run(2, [_hit("同书", "http://a.com/b/%d" % i) for i in range(2)])
+        done = [row["payload"] for row in rows if row.get("kind") == "dldone"]
+        self.assertEqual(len(done[0][2]), 2)
+
+    def test_cancel_queued_batch_finishes_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            srv, buf = make_server(td)
+            srv._dl_sem = threading.Semaphore(0)
+            with patch.object(server, "download_run") as run:
+                feed(srv, {"cmd": "download", "hits": [_hit("甲"), _hit("乙")],
+                           "mode": "merge", "out": td})
+                batch_id = next(r["batch_id"] for r in objs(buf) if r.get("cmd") == "task")
+                feed(srv, {"cmd": "task.stop", "batch_id": batch_id})
+                self.assertTrue(srv.join(5))
+                run.assert_not_called()
+            events = [r["kind"] for r in objs(buf) if r.get("kind") in ("dlcancel", "dldone")]
+            self.assertEqual(events, ["dlcancel"])
 
     def test_three_books_three_tasks_same_batch(self):
         rows = self._run(3)
@@ -96,7 +132,7 @@ class BatchSpawnTests(unittest.TestCase):
                     on_result(False, None, None, h["name"], "源A", "已取消")
 
             with patch.object(server, "download_run", side_effect=fake):
-                feed(srv, {"cmd": "download", "hits": hits,
+                feed(srv, {"cmd": "download", "hits": hits, "mode": "merge",
                            "out": str(Path(td) / "o")})
                 batch_id = [o for o in objs(buf) if o.get("cmd") == "task"
                             ][0]["batch_id"]
@@ -135,7 +171,7 @@ class BatchSpawnTests(unittest.TestCase):
                               "/x/%s.txt" % h["name"], h["name"], "源A", "")
 
             with patch.object(server, "download_run", side_effect=fake):
-                feed(srv, {"cmd": "download", "hits": hits,
+                feed(srv, {"cmd": "download", "hits": hits, "mode": "merge",
                            "out": str(Path(td) / "o")})
                 for _ in range(200):
                     if len(started) == 2:

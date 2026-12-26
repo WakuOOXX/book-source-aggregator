@@ -145,6 +145,10 @@ def _traditional_checker():
     return lambda s: cc.convert(s) != s
 
 
+# 小说正文中常跨词命中（“家里拜访”“让后面”），词频不能证明可直接替换。
+_AMBIGUOUS = set("作天 情素 一让 里拜 有处 狂大 颤栗 夜消 元来 一但 普便 让后 家重 子细 自即 号吗 正加 而接 路行 开是 自起 成现 现再 成工 间直 候天 现进 言前 在坐 班配 至到".split())
+
+
 def classify(pairs, freq, common):
     """分层。返回 (auto, suspect, deny, why)。"""
     auto, suspect, deny = {}, {}, {}
@@ -198,7 +202,7 @@ def classify(pairs, freq, common):
 
         # ---- 分层 ----
         fr = freq.get(r, 0)
-        if fr >= _MIN_RIGHT_FREQ:
+        if fr >= _MIN_RIGHT_FREQ and w not in _AMBIGUOUS:
             auto[(w, r)] = fr
         else:
             suspect[(w, r)] = fr

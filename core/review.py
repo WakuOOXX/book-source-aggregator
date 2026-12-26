@@ -24,9 +24,12 @@ import ipaddress
 import json
 import re
 import socket
+import struct
 import threading
 import time
 import zipfile
+import zlib
+from xml.etree import ElementTree
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.parse import urlparse
@@ -154,6 +157,60 @@ def _strip_tags(fragment):
     return re.sub(r"<[^>]+>", "", t)
 
 
+def _recover_epub(path):
+    """目录被截断时只读连续、有明确大小且 CRC 正确的本地记录。"""
+    entries = {}
+    remaining = 128 * 1024 * 1024
+    with open(path, "rb") as stream:
+        while stream.read(4) == b"PK\x03\x04":
+            header = stream.read(26)
+            if len(header) != 26:
+                break
+            _, flags, method, _, _, crc, size, length, n, extra = struct.unpack(
+                "<5H3I2H", header)
+            if flags & 9 or size == 0xffffffff:
+                break
+            name = stream.read(n).decode("utf-8" if flags & 2048 else "cp437")
+            stream.seek(extra, 1)
+            if not name.endswith((".opf", ".xhtml")):
+                stream.seek(size, 1)
+                continue
+            if length > remaining or method not in (0, 8) or max(size, length) > 32 * 1024 * 1024:
+                break
+            data = stream.read(size)
+            if len(data) != size:
+                break
+            if method == 8:
+                inflater = zlib.decompressobj(-15)
+                data = inflater.decompress(data, length + 1)
+                if not inflater.eof:
+                    break
+            if len(data) != length or zlib.crc32(data) != crc:
+                break
+            entries[name] = data
+            remaining -= length
+
+    opf = ElementTree.fromstring(entries["OEBPS/content.opf"])
+    files = {item.get("id"): item.get("href") for item in opf.findall(".//{*}item")}
+    chapters = []
+    for ref in opf.findall(".//{*}itemref"):
+        href = files[ref.attrib["idref"]]
+        if not re.fullmatch(r"(?:Text/chapter|chap)\d+\.xhtml", href or ""):
+            continue
+        doc = ElementTree.fromstring(entries["OEBPS/" + href])
+        heading = doc.find(".//{*}h1")
+        if heading is None:
+            heading = doc.find(".//{*}h2")
+        paragraphs = ["".join(p.itertext()).strip() for p in doc.findall(".//{*}p")]
+        if not any(paragraphs):
+            continue
+        title = "".join(heading.itertext()).strip() if heading is not None else href
+        chapters.append((title, "\n".join(filter(None, paragraphs))))
+    if not chapters:
+        raise ValueError("未找到可恢复的正文")
+    return chapters, opf.findtext(".//{*}creator", "").strip()
+
+
 def _epub_chapters(path):
     """EPUB → [(章节名, 正文)]。正文 = h2 后所有 <p> 拼接; 失败章 = '[抓取失败]'。"""
     out = []
@@ -192,11 +249,33 @@ def _epub_author(path):
 _TXT_ENCODINGS = ("utf-8-sig", "gb18030", "utf-16")
 
 
-def _read_txt(path):
+def _read_txt(path, warnings=None):
     """读出 TXT 文本, 自动探测编码; 全部失败时抛异常而不是静默丢字节。"""
     raw = Path(path).read_bytes()
     if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
         return raw.decode("utf-16")            # 有 BOM 直接按 UTF-16
+    # 分卷切在 UTF-8 字符中间时, 其余字节必须全部严格解码通过。
+    start = 0
+    while start < len(raw) and start < 3 and 0x80 <= raw[start] <= 0xbf:
+        start += 1
+    if len(raw) >= 1024 and b"\x00" not in raw:
+        body = raw[start:]
+        try:
+            text = body.decode("utf-8-sig")
+            tail = 0
+        except UnicodeDecodeError as exc:
+            if exc.reason != "unexpected end of data":
+                text = None
+            else:
+                tail = len(body) - exc.start
+                text = body[:exc.start].decode("utf-8-sig")
+        if text is not None:
+            if not start and not tail:
+                return text
+            if re.search(r"[\u4e00-\u9fff]", text):
+                if warnings is not None:
+                    warnings.append("UTF-8 残缺字节（开头 %d，末尾 %d），以 � 标记" % (start, tail))
+                return ("�" if start else "") + text + ("�" if tail else "")
     problems = []
     for enc in _TXT_ENCODINGS:
         try:
@@ -250,12 +329,38 @@ def _txt_chapters(path):
 def _txt_heading_rows(lines, choice=0):
     separator = next((i for i, line in enumerate(lines) if set(line.strip()) == {"="}), -1)
     start = separator + 1
-    native = {i for i in range(start, len(lines)) if is_chapter_head(lines[i])}
     if choice:
         return reading_rules.chapter_rows(lines, start, choice)
+    native = {i for i in range(start, len(lines)) if is_chapter_head(lines[i])}
+    # 同一本书可能从“1、标题”切换到“第73章 标题”，中途也可能缺章。
+    numbered = []
+    last = 0
+    for i in range(start, min(native, default=len(lines))):
+        match = re.match(r"^(\d{1,6})、.{1,76}$", lines[i].rstrip())
+        if match and last < int(match[1]) <= last + 2:
+            numbered.append(i)
+            last = int(match[1])
+    if len(numbered) >= 3 and native and re.match(
+            rf"^第{last + 1}章", lines[min(native)].strip()):
+        native.update(numbered)
     if native:
         return native
     return reading_rules.chapter_rows(lines, start)
+
+
+def _repeated_heading(title, line):
+    if norm_text(title) == norm_text(line):
+        return True
+    if line == line.lstrip():
+        return False
+    # 正文首行缩进复述章名，有时编号偏一、标题被截短或有异体字。
+    first = re.fullmatch(r"第(\d+)章\s*(.+)", title)
+    second = re.fullmatch(r"第(\d+)章\s*(.+)", line.strip())
+    if not first or not second:
+        return False
+    if abs(int(first[1]) - int(second[1])) > 1:
+        return False
+    return difflib.SequenceMatcher(None, first[2], second[2]).ratio() >= .85
 
 
 def _txt_chapters_from_lines(lines, start, headings=None):
@@ -265,7 +370,7 @@ def _txt_chapters_from_lines(lines, start, headings=None):
         t = ln.strip()
         heading = i in headings if headings is not None else is_chapter_head(t)
         if heading:
-            if cur_title and norm_text(cur_title) == norm_text(t):
+            if cur_title and not any(row.strip() for row in buf) and _repeated_heading(cur_title, ln):
                 continue            # 同一章的重复章头, 丢掉, 正文继续累
             if cur_title or buf:
                 out.append((cur_title, "\n".join(buf).strip()))
@@ -288,10 +393,19 @@ def read_book(path, *, chapter_rule=None):
     suf = p.suffix.lower()
     title = re.sub(r"_[^_]{1,30}$", "", p.stem) or p.stem
     if suf == ".epub":
-        chapters = _epub_chapters(p)
-        extra = {"author": _epub_author(p), "source": ""}
+        try:
+            chapters = _epub_chapters(p)
+            extra = {"author": _epub_author(p), "source": ""}
+        except zipfile.BadZipFile as error:
+            try:
+                chapters, author = _recover_epub(p)
+            except (KeyError, ValueError, ElementTree.ParseError, zlib.error):
+                raise error
+            extra = {"author": author, "source": "", "warnings": [
+                "EPUB 结构损坏，仅恢复通过校验的正文（%d 章），插图和附件未恢复" % len(chapters)]}
     elif suf == ".txt":
-        lines = _read_txt(p).splitlines()
+        warnings = []
+        lines = _read_txt(p, warnings).splitlines()
         if chapter_rule is None:
             settings = reading_rules.chapter_settings()
             chapter_rule = settings["books"].get(title.casefold(), settings["default"])
@@ -301,6 +415,8 @@ def read_book(path, *, chapter_rule=None):
         extra = {"header": header, "chapter_rule": chapter_rule,
                  "author": _txt_header_field(header, "作者"),
                  "source": _txt_header_field(header, "来源书源")}
+        if warnings:
+            extra["warnings"] = warnings
     else:
         raise ValueError("不支持的文件类型: %s(仅 EPUB/TXT)" % p.name)
     book = {"title": title, "path": str(p), "chapters": chapters}
@@ -317,6 +433,7 @@ def read_book(path, *, chapter_rule=None):
 # 就命中, 实测把"他免费阅读了这本书"删成"他了这本书"(不可逆丢字), 已改为
 # 必须跟着域名/协议头才触发。
 INLINE_JUNK = [
+    # 只匹配完整的站点推广行，避免删掉网址却把前后宣传语留在正文。
     re.compile(r"[（(]\s*本章未完[！!]?\s*[）)]"),
     re.compile(r"[（(]\s*未完待续[！!]?\s*[）)]"),
     re.compile(r"[（(]\s*看完记得[^）)]*[）)]"),
@@ -334,6 +451,16 @@ INLINE_JUNK = [
                r"(?:com|info|net|cc|la|xyz|cn|org|top|biz|me|vip|co|io|tv|app|"
                r"site|shop|club|tw|hk)(?::\d+)?(?:/[^\s\u4e00-\u9fff]*)?", re.I),
 ]
+# 站点有时用问号或圈号隐藏域名，必须同时匹配完整宣传语。
+_URL_JUNK = frozenset(INLINE_JUNK[-3:])
+_SITE_TOKEN = r"[\w?？①-⑨]{3,24}\.[\w?？]{2,10}"
+_PROMO_LINE = re.compile(
+    rf"^\s*(?:{_SITE_TOKEN}全手打无错站|"
+    rf"【写到这里我希望读者记一下我们域名{_SITE_TOKEN}】|"
+    rf"本书首发{_SITE_TOKEN}[,，]提供给你无错章节，无乱序章节的阅读体验|"
+    rf"（请记住{_SITE_TOKEN}网站，观看最快的章节更新）|"
+    r"(?:更多精彩小说，请访问：\S{1,12}\s+|网址：)https?://[a-z0-9.-]+\.[a-z]{2,10}/?)\s*$", re.I)
+INLINE_JUNK.append(_PROMO_LINE)
 # 整行广告: 整行除了推广语没有正文, 可以整行删。
 # v1.45.0: 一律要求整行语义 —— `^...$` 加在每条上, 且真正判"能不能删整行"
 # 由 _is_ad_line 二次校验(删完还剩正文的不删)。原来第 3 条 `*` 能匹配空串、
@@ -369,7 +496,6 @@ AD_PATTERNS = [
 # 整行只有引号括号的行本身就是广告。
 _SENTENCE_END = "。！？…\"”"
 # INLINE_JUNK 里属于"网址本身"的两条(供 _is_ad_line 判断行内是否带网址)。
-_URL_JUNK = frozenset(INLINE_JUNK[-2:])
 # 与网址同现时可以把整行判成广告的推广词(去掉网址后仍只剩这些 → 推广行)。
 _PROMO_WORDS = ("免费阅读", "免费", "最新网址", "最新域名", "牢记", "记住",
                 "请访问", "请收藏", "请加入", "书签", "发布页", "首发",
@@ -411,13 +537,22 @@ def _inline_ad_spans(text, patterns):
     offset = 0
     for line in text.splitlines(keepends=True):
         content = line.rstrip("\r\n")
-        seen = set()
+        spans = []
         for pattern in patterns:
             for match in pattern.finditer(content):
                 span = match.span()
-                if span[0] < span[1] and span not in seen:
-                    seen.add(span)
-                    yield offset + span[0], offset + span[1]
+                if span[0] < span[1]:
+                    spans.append(span)
+        # 协议、www 和裸域名规则可能覆盖同一个网址，只提交一次原文切片。
+        begin = end = 0
+        for left, right in sorted(spans):
+            if left >= end:
+                if end:
+                    yield offset + begin, offset + end
+                begin = left
+            end = max(end, right)
+        if end:
+            yield offset + begin, offset + end
         offset += len(line)
 
 
@@ -475,7 +610,7 @@ def _is_ad_line(line, patterns=None):
                 hit_url = True
             stripped = pat.sub("", stripped)
     if not norm_text(stripped):
-        return True
+        return stripped != s or s in ("『』", "「」") or bool(re.fullmatch(r"[-=_]{4,}", s))
     saw_end = any(ch in s for ch in _SENTENCE_END)
     # 3) 整行推广语
     if not saw_end and any(
@@ -730,7 +865,7 @@ def local_scan(title, chapters, on_progress=None, stop=None,
         if n < _config.EMPTY_CHAPTER:
             issues.append(_is("local", "empty", name,
                               "正文仅 %d 字, 疑似空壳/缺页" % n, "换源补齐该章"))
-        elif n < _config.SHORT_CHAPTER:
+        elif n < _config.SHORT_CHAPTER and not re.search(r"(?:上架|完本|完结)感言$", name):
             issues.append(_is("local", "short", name,
                               "正文仅 %d 字, 疑似请假条/短章, 建议核对" % n, None))
         # 水印/推广: 一处一条。INLINE_JUNK 是纯片段(网址、"本章未完"括注),
@@ -746,7 +881,8 @@ def local_scan(title, chapters, on_progress=None, stop=None,
             it["local"] = True
             issues.append(it)
         ad_hits = list(dict.fromkeys(line.strip()[:30] for line in text.splitlines()
-                                     if _is_ad_line(line, ad_patterns)))
+                                     if _is_ad_line(line, ad_patterns)
+                                     and not any(p.fullmatch(line.strip()) for p in ad_patterns[0])))
         if ad_hits:
             issues.append(_is("local", "watermark", name,
                               "检测到整行推广语: %s" % "、".join(ad_hits[:3]),
@@ -754,9 +890,9 @@ def local_scan(title, chapters, on_progress=None, stop=None,
         dq, cq = text.count("“"), text.count("”")
         if abs(dq - cq) > _config.QUOTE_DIFF:
             issues.append(_is("local", "quote", name,
-                              "中文引号不配对(“ %d 处 / ” %d 处, 差 %+d)"
+                              "中文引号数量有差异，可能是跨段引语(“ %d 处 / ” %d 处, 差 %+d)"
                               % (dq, cq, dq - cq), None))
-        if text.count("�") >= 3:
+        if "�" in text:
             issues.append(_is("local", "garbled", name,
                               "乱码字符 � ×%d, 疑似编码错误" % text.count("�"),
                               "换源重下该章"))
@@ -2420,10 +2556,19 @@ def _same_book(feat_a, feat_b, ratio=0.5):
     return hit >= need
 
 
-def book_fingerprint(book, chars=3000):
-    """书名归一 —— 仅在采样不可用(正文过短)时作为分组兜底。"""
-    body = norm_text("".join(t for _, t in book["chapters"]))[:chars]
-    return "fp:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+def group_downloads(items):
+    """按校验时的正文规则生成书目。逐本释放章节，只保留比对特征。"""
+    books, feats, unreadable = [], [], []
+    for item in items:
+        try:
+            book = read_book(item["path"])
+            feats.append(_sampled_shingles(book))
+            books.append({"title": book["title"], "item": item})
+        except Exception as exc:
+            unreadable.append({"name": item["file"], "files": [item], "error": str(exc)})
+    groups = [{"name": name, "files": [b["item"] for b in group]}
+              for name, group in _group_by_features(books, feats)]
+    return sorted(groups + unreadable, key=lambda g: -g["files"][0]["mtime"])
 
 
 def _group_books(books):
@@ -2432,7 +2577,12 @@ def _group_books(books):
     下载成品按"书名_源名"命名(旧日音乐家.txt / 283725.txt), 用书名分组会把
     同一本书拆成两本, 交叉校验直接失效。这里用正文相似度连通聚类。
     """
-    feats = [_sampled_shingles(b) for b in books]
+    return _group_by_features(books, [_sampled_shingles(b) for b in books])
+
+
+def _group_by_features(books, feats):
+    # 复用采样时已归一的正文，避免每比较一对文件就重新处理两遍全文。
+    prefixes = [body[:3000] for _, body in feats]
     parent = list(range(len(books)))
 
     def find(x):
@@ -2448,8 +2598,7 @@ def _group_books(books):
 
     for i in range(len(books)):
         for j in range(i + 1, len(books)):
-            if _same_book(feats[i], feats[j]) or \
-                    book_fingerprint(books[i]) == book_fingerprint(books[j]):
+            if (prefixes[i] and prefixes[i] == prefixes[j]) or _same_book(feats[i], feats[j]):
                 union(i, j)
 
     buckets = {}
@@ -2536,7 +2685,10 @@ def review_run(paths, mode, emit, stop=None, report_dir=None, gate=None,
     books = []
     for raw in paths:
         try:
-            books.append(read_book(raw))
+            book = read_book(raw)
+            books.append(book)
+            for warning in book.get("warnings", []):
+                emit(("log", "[注意] %s: %s" % (Path(raw).name, warning)))
         except Exception as e:
             emit(("log", "[失败] 无法读取 %s: %s" % (raw, e)))
     if not books:

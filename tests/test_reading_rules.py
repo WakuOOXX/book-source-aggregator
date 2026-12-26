@@ -1,10 +1,55 @@
 import io
 import json
+import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from core import reading_rules, review
 from server import Server
+
+
+def test_cut_txt_keeps_preamble_and_mixed_chapters(tmp_path):
+    from core import repair
+
+    path = tmp_path / "分卷.txt"
+    text = "卷首残文\n1、开始\n甲\n2、中间\n乙\n4、继续\n丙\n第5章 结尾\n　　第6章 结尾\n" + "正文" * 200
+    path.write_bytes(b"\x87\x8f" + text.encode() + b"\xe5")
+    book = review.read_book(path)
+    assert book["warnings"] and book["header"] == ["�卷首残文"]
+    assert len(book["chapters"]) == 4
+    assert book["chapters"][-1][1] == "正文" * 200 + "�"
+    output = repair.build_repair_variant([path], [], out_dir=tmp_path / "out")
+    fixed = review.read_book(output["book"])
+    assert fixed["header"] == book["header"]
+    assert fixed["chapters"] == book["chapters"]
+
+
+def test_truncated_epub_requires_intact_chapter(tmp_path):
+    path = tmp_path / "截断.epub"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("OEBPS/content.opf", '<package><manifest><item id="a" '
+                         'href="Text/chapter1.xhtml"/></manifest><spine>'
+                         '<itemref idref="a"/></spine></package>')
+        archive.writestr("OEBPS/Text/chapter1.xhtml", "<body><h1>序章</h1><p>文字</p></body>")
+        directory = archive.start_dir
+    data = path.read_bytes()[:directory]
+    path.write_bytes(data)
+    book = review.read_book(path)
+    assert book["warnings"] and book["chapters"] == [("序章", "文字")]
+    path.write_bytes(data[:-5])
+    import pytest
+    with pytest.raises(zipfile.BadZipFile):
+        review.read_book(path)
+
+
+def test_only_one_edit_for_overlapping_urls_and_no_cross_word_replacements():
+    text = "她去家里拜访，装作天真，性情素来温和。\n……\n————\nhttps://www.example.com"
+    issues = review.local_scan("书", [("第一章", text)])
+    ads = [i for i in issues if i["kind"] == "watermark"]
+    assert len(ads) == 1
+    edit = ads[0]["decision"]
+    assert text[edit["offset"]:edit["offset_end"]] == "https://www.example.com"
+    assert not any(i["kind"] == "typo" for i in issues)
 
 
 def test_inner_ad_line_reported_without_deleting_surrounding_lines():

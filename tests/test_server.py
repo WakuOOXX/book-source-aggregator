@@ -269,10 +269,16 @@ class TestBusyAndStop(unittest.TestCase):
             stop_ack = [o for o in rows
                         if o.get("type") == "ack" and o.get("cmd") == "task.stop"]
             self.assertTrue(stop_ack and stop_ack[0]["stopping"])
+            results = [o for o in rows if o.get("kind") == "sres"]
+            self.assertEqual({o["task_id"] for o in results if o["stopped"]},
+                             {t["id"] for t in tasks})
             with srv._task_lock:
                 statuses = {t["id"]: t["status"] for t in
                             map(srv._task_payload, srv._tasks.values())}
             self.assertEqual(statuses[tasks[0]["id"]], "cancel")
+            feed(srv, {"cmd": "tasks.list"})
+            self.assertEqual({t["keyword"] for t in objs(buf)[-1]["items"]},
+                             {"剑来", "诡秘之主"})
 
     def test_stop_interrupts_and_acks(self):
         with tempfile.TemporaryDirectory() as td:
@@ -542,6 +548,15 @@ class TestGroupFunctions(unittest.TestCase):
 
 # ------------------------------------------------------------ auth ----------
 class TestAuthCommands(unittest.TestCase):
+    def test_empty_urls_never_expand_to_all_sources(self):
+        srv, buf = make_server()
+        with patch.object(server, "_merge_sources") as merge, \
+             patch.object(server.core_auth, "AuthManager") as manager:
+            feed(srv, {"cmd": "auth.batch.start", "urls": []})
+            merge.assert_not_called()
+            manager.assert_not_called()
+            self.assertEqual(objs(buf)[-1]["hosts"], 0)
+
     def test_auth_list_entries(self):
         srv, buf = make_server()
         with patch.object(server, "load_auth_state",
