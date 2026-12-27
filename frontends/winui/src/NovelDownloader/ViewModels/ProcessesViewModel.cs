@@ -92,6 +92,8 @@ public sealed class ProcessesViewModel : ObservableObject
     /// <summary>按 batch_id 重建分组视图 (保持 Tasks 的原顺序)。</summary>
     public void RebuildGroups()
     {
+        // 刷新或新增任务会替换组对象，沿用还在列表中的批次折叠状态。
+        var collapsed = Groups.Where(g => g.IsBatch && !g.IsExpanded).Select(g => g.BatchId).ToHashSet();
         var ordered = new List<TaskGroup>();
         var byBatch = new Dictionary<int, TaskGroup>();
         foreach (var row in Tasks)
@@ -100,7 +102,7 @@ public sealed class ProcessesViewModel : ObservableObject
             {
                 if (!byBatch.TryGetValue(b, out var g))
                 {
-                    g = new TaskGroup(b);
+                    g = new TaskGroup(b) { IsExpanded = !collapsed.Contains(b) };
                     byBatch[b] = g;
                     ordered.Add(g);
                 }
@@ -199,7 +201,7 @@ public sealed class ProcessesViewModel : ObservableObject
             });
         }
 
-        Status = Tasks.Count == 0 ? "还没有进程" : $"已加载 {Tasks.Count} 个进程";
+        Status = Tasks.Count == 0 ? "还没有后台任务" : $"已加载 {Tasks.Count} 个后台任务";
         RebuildGroups();
         RefreshCounts();
     }
@@ -244,7 +246,7 @@ public sealed class ProcessesViewModel : ObservableObject
         }
 
         RebuildGroups();
-        Status = $"已清空 {removedIds.Count} 个已完结进程";
+        Status = $"已清空 {removedIds.Count} 个已完结的后台任务";
     }
 
     /// <summary>
@@ -858,6 +860,8 @@ public sealed class TaskGroup : ObservableObject
 
     /// <summary>是否为真正的批次组 (≥2 个子任务才显示组头)。</summary>
     public bool IsBatch => BatchId is not null && Children.Count > 1;
+
+    public bool IsExpanded { get; set; } = true;
 
     /// <summary>组标题: 批次用「下载 N 本」, 独立任务用首行标题。</summary>
     public string Title

@@ -106,7 +106,8 @@ public sealed class MarqueeSelection : IDisposable
     {
         while (node is not null)
         {
-            if (node is Microsoft.UI.Xaml.Controls.Primitives.ScrollBar ||
+            if (node is WinUI.TableView.TableViewColumnHeader ||
+                node is Microsoft.UI.Xaml.Controls.Primitives.ScrollBar ||
                 node is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase or ComboBox or
                     TextBox or Slider or Microsoft.UI.Xaml.Controls.Primitives.Thumb)
             {

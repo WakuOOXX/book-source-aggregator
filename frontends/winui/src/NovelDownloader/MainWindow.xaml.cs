@@ -1,33 +1,21 @@
 using System;
-using System.Collections.Specialized;
 using System.Linq;
 using System.Reflection;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Windowing;
-using NovelDownloader.ViewModels;
 using NovelDownloader.Views;
 
 namespace NovelDownloader;
 
 /// <summary>
-/// 主窗口壳: 自定义 TitleBar (内容延伸, 左上汉堡) + Frame + 全局日志 + 右侧滑入导航面板。
-/// Mica 背景在 Win11 生效, Win10 1809+ 自动退化为主题纯色 (#f3f6fa / #202020)。
-/// 导航入口全部收进滑入面板 (搜索/书源/下载/登录头/日志与设置)。
-/// 全局日志面板固定在 Frame 下方, 任何页面切换时可见。
-/// 首启引导 (SettingsStore.SeenOnboarding 标记) 用 ContentDialog 展示三连提示。
+/// NavigationView 管理侧栏和选中状态，Frame 承载内容页。
 /// </summary>
 public sealed partial class MainWindow : Window
 {
-    private bool _paneExpanded = false;                 // 启动默认折叠 (窄条), 用户点汉堡再展开
-    private bool _suppressNavEvent;
-    private Storyboard? _paneAnim;
-
     public MainWindow()
     {
         InitializeComponent();
@@ -37,18 +25,6 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleDrag);
         ApplyCaptionColors();
 
-        // 窗格裁剪: 宽度动画期间把子元素始终裁在窗格内 (Border 不裁子元素, 不裁则文字溢出到内容区),
-        // 文字因此可以全程可见, 随宽度动画擦入/擦出。初始按折叠宽度占位, 首次布局后 SizeChanged 校正。
-        var paneClip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, PaneCompactWidth, 2000) };
-        NavPane.Clip = paneClip;
-        NavPane.SizeChanged += (s, e) =>
-            paneClip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
-
-        // 启动默认折叠: 藏文字 (窄条只留图标, 残边由裁剪吃掉), 与 XAML 的 Width=48 配对。
-        SetNavTexts(visible: false);
-
-        // 默认落在搜索页。
-        SelectNavItem("search");
         NavigateTo("search");
 
         // 内容加载完成后再弹首启引导 (此时 XamlRoot 已可用)。
@@ -181,19 +157,19 @@ public sealed partial class MainWindow : Window
         ("sources", "AddSourceButton", "第一步：导入书源文件",
          "软件不内置书源，先导入才有内容。点击「添加书源文件」，选择「阅读」（Legado）导出的 JSON 书源文件，可以一次选中多个批量导入。"),
         ("sources", "VerifyButton", "第二步：校验书源",
-         "导入后点「校验书源」：自动测试每个源能否搜索，打不开的失效源会标红。书源很多时勾选「深度校验」，给有效源标注质量等级。"),
+         "导入后点「校验书源」检查可用性。勾选「深度校验」后还会对有效源试搜和探测分类。"),
         ("search", "SearchButton", "第三步：搜索",
-         "书源就绪了。输入书名或作者，点击「搜索」，结果会逐条实时出现。一次搜不完？再点一次「搜索」——新搜索立刻可用，刚才那次会转入进程页继续跑。"),
+         "书源就绪了。输入书名或作者，点击「搜索」，结果会逐条实时出现。一次搜不完？再点一次「搜索」——新搜索立刻可用，刚才那次会转入后台任务页继续跑。"),
         ("search", "DownloadButton", "第四步：选择并下载",
          "同一个书常有多个来源。点选想要的版本（按住 Ctrl 可多选），然后点「下载选中」。导出格式默认 TXT，想收 EPUB 就去「设置」里改。"),
-        ("processes", "TasksView", "第五步：进程页盯着进度",
-         "所有耗时的操作都在这里：搜索、下载、校验、批量抓取，进度条实时刷新。任何任务都能暂停、停止；搜索任务还能一键返回当时的搜索界面。"),
+        ("processes", "TasksView", "第五步：查看后台任务进度",
+         "这里实时显示搜索、下载、校验和批量抓取进度。可用操作随任务状态变化，搜索任务可返回搜索页。"),
         ("logs", "LogList", "第六步：出问题看日志",
          "搜索没结果、下载失败时，来这里查原因。顶部按来源筛选：校验、搜索、下载、登录头、AI 联动；右上角可一键导出日志文件。"),
         ("review", "ModeCombo", "第七步：校验下载好的书",
          "下载的书可能有错字、缺章、乱码。选「多源交叉」：先对齐章节，再逐章比对多个版本。报告按类型分组，勾选后可直接应用修复。"),
         ("bridge", "BridgeSwitch", "第八步：让 AI 替你操作",
-         "打开这个开关，复制下方「安装提示词」发给 AI 助手——之后一句话就能让它帮你搜书、批量下载、盯进度。"),
+         "打开开关，把下方「Skill 安装提示词」完整发给 AI 助手，即可搜书、批量下载和跟踪进度。"),
         ("settings", "rdLight", "第九步：按习惯调一调",
          "深浅色主题、默认导出格式（TXT / EPUB）、日志详细程度、并发档位都在这里设置。点「完成」结束导引。"),
     };
@@ -317,156 +293,14 @@ public sealed partial class MainWindow : Window
 
     // ------------------------------------------------------------ 导航窗格 --
 
-    private void Hamburger_Click(object sender, RoutedEventArgs e)
+    private void NavPane_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (_paneExpanded)
+        // 设置子页仍选中「设置」，再次点击该项也要能返回设置首页。
+        if (args.InvokedItemContainer?.Tag is string tag)
         {
-            CollapsePane();
-        }
-        else
-        {
-            ExpandPane();
-        }
-    }
-
-    /// <summary>窗格展开宽度 (DIP): 图标 + 文字完整态。</summary>
-    private const double PaneExpandedWidth = 300;
-
-    /// <summary>窗格折叠宽度 (DIP): 窄条只留图标 (资源管理器导航栏式)。</summary>
-    private const double PaneCompactWidth = 48;
-
-    private void ExpandPane()
-    {
-        if (_paneExpanded)
-        {
-            return;
-        }
-
-        _paneExpanded = true;
-        // 文字立即显示: 窗格裁剪把它压在宽度内, 随动画逐步"擦出", 无先消失再出现
-        SetNavTexts(visible: true);
-        AnimatePane(NavPane.ActualWidth, PaneExpandedWidth, 300, EasingMode.EaseOut, null);
-    }
-
-    private void CollapsePane()
-    {
-        if (!_paneExpanded)
-        {
-            return;
-        }
-
-        _paneExpanded = false;
-        // 文字保持可见, 被裁剪随动画逐步"擦掉", 到位后才置 Collapsed
-        AnimatePane(NavPane.ActualWidth, PaneCompactWidth, 200, EasingMode.EaseIn,
-            () => SetNavTexts(visible: false));
-    }
-
-    /// <summary>折叠/展开时只切换导航文字显隐; 图标原地不动, 不做居中切换。</summary>
-    private void SetNavTexts(bool visible)
-    {
-        var textVis = visible ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var row in new[] { NavRowSearch, NavRowSources, NavRowDownloads, NavRowAuth, NavRowReview, NavRowBridge, NavRowProcesses, NavRowLogs, NavRowSettings })
-        {
-            ((TextBlock)row.Children[1]).Visibility = textVis;
-        }
-    }
-
-    /// <summary>
-    /// 窗格宽度动画 (资源管理器式折叠/展开, Auto 列随动推开内容)。
-    /// EasingFunction 必须显式赋值: 只加 EasingDoubleKeyFrame 而不给 EasingFunction,
-    /// 关键帧就按线性插值跑, 看着像没有动画。
-    /// </summary>
-    private void AnimatePane(double widthFrom, double widthTo,
-        int durationMs, EasingMode mode, Action? onCompleted)
-    {
-        _paneAnim?.Stop();
-        NavPane.Width = widthFrom;
-
-        var easing = new CubicEase { EasingMode = mode };
-        var span = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs));
-
-        var anim = new DoubleAnimationUsingKeyFrames();
-        // Width 是影响布局的"依赖动画"(UI 线程逐帧重排), WinUI 默认静默不跑,
-        // 必须显式开启 —— 否则窗格永远停在初始宽度, 按钮看起来点了没反应。
-        anim.EnableDependentAnimation = true;
-        anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = widthFrom, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), EasingFunction = easing });
-        anim.KeyFrames.Add(new EasingDoubleKeyFrame { Value = widthTo, KeyTime = span, EasingFunction = easing });
-        Storyboard.SetTarget(anim, NavPane);
-        Storyboard.SetTargetProperty(anim, "Width");
-
-        var sb = new Storyboard();
-        sb.Children.Add(anim);
-        if (onCompleted is not null)
-        {
-            sb.Completed += (_, _) => onCompleted();
-        }
-
-        _paneAnim = sb;
-        sb.Begin();
-    }
-
-    private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressNavEvent)
-        {
-            return;
-        }
-
-        // 上下两个导航列表选中互斥: 一方选中就清空另一方 (设置项固定底部, 同属一 nav)
-        var changed = (ListBox)sender;
-        var other = changed == NavList ? NavListBottom : NavList;
-        if (changed.SelectedItem is ListBoxItem item && item.Tag is string tag)
-        {
-            _suppressNavEvent = true;
-            other.SelectedItem = null;
-            _suppressNavEvent = false;
             NavigateTo(tag);
         }
     }
-
-    /// <summary>把导航选中项同步到指定 Tag (不触发导航回调); 上下两个列表按 tag 落位。</summary>
-    private void SelectNavItem(string tag)
-    {
-        _suppressNavEvent = true;
-        NavList.SelectedItem = null;
-        NavListBottom.SelectedItem = null;
-        foreach (var list in new[] { NavList, NavListBottom })
-        {
-            foreach (object? obj in list.Items)
-            {
-                if (obj is ListBoxItem item && item.Tag as string == tag)
-                {
-                    list.SelectedItem = item;
-                    break;
-                }
-            }
-        }
-
-        _suppressNavEvent = false;
-        SyncNavPills();
-    }
-
-    /// <summary>
-    /// 选中项左侧的 3×16 指示条, 只亮当前页那一条。
-    /// 按 Tag 匹配而非下标: 面板收起时容器还没 realized, 但条目内容元素随 XAML 一次性建好,
-    /// 直接置 Visibility 就行, 不需要等布局。
-    /// </summary>
-    private void SyncNavPills()
-    {
-        var current = (NavList.SelectedItem as ListBoxItem)?.Tag as string;
-        NavPillSearch.Visibility = PillOn(current, "search");
-        NavPillSources.Visibility = PillOn(current, "sources");
-        NavPillDownloads.Visibility = PillOn(current, "downloads");
-        NavPillAuth.Visibility = PillOn(current, "auth");
-        NavPillReview.Visibility = PillOn(current, "review");
-        NavPillBridge.Visibility = PillOn(current, "bridge");
-        NavPillProcesses.Visibility = PillOn(current, "processes");
-        NavPillLogs.Visibility = PillOn(current, "logs");
-        NavPillSettings.Visibility = PillOn(current, "settings");
-    }
-
-    private static Visibility PillOn(string? tag, string self)
-        => tag == self ? Visibility.Visible : Visibility.Collapsed;
 
     private void NavigateTo(string tag)
     {
@@ -484,7 +318,9 @@ public sealed partial class MainWindow : Window
             _ => typeof(MainPage),
         };
 
-        SelectNavItem(tag);
+        NavPane.SelectedItem = NavPane.MenuItems.Concat(NavPane.FooterMenuItems)
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(item => item.Tag as string == tag);
 
         if (ContentFrame.CurrentSourcePageType != pageType)
         {
@@ -525,64 +361,9 @@ public sealed partial class MainWindow : Window
         NavigateTo("search");
     }
 
-    // ------------------------------------------------- 界面异常提示条 (v1.44.3) --
-
-    private Storyboard? _errorHintAnim;
-
-    /// <summary>
-    /// 界面异常提示 (UiGuard 报告的界面出口): 内容区底部居中淡入 → 停留 ~4s →
-    /// 淡出收起。动效写法同搜索页「下载完成」徽章 (只动 Opacity/TranslateTransform,
-    /// 不碰布局属性); 连发时后一条覆盖前一条, 收尾只认当前这轮动画。
-    /// </summary>
     public void ShowErrorHint(string message)
     {
-        ErrorHintText.Text = message;
-        _errorHintAnim?.Stop();
-
-        var tt = ErrorHint.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        ErrorHint.RenderTransform = tt;
-
-        var sb = new Storyboard();
-
-        var opacity = new DoubleAnimationUsingKeyFrames();
-        Storyboard.SetTarget(opacity, ErrorHint);
-        Storyboard.SetTargetProperty(opacity, "Opacity");
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 0, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
-            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)) });
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
-            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(4200)) });
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
-        {
-            Value = 0,
-            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(4600)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
-        });
-        sb.Children.Add(opacity);
-
-        var rise = new DoubleAnimationUsingKeyFrames();
-        Storyboard.SetTarget(rise, tt);
-        Storyboard.SetTargetProperty(rise, "Y");
-        rise.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 8, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
-        rise.KeyFrames.Add(new EasingDoubleKeyFrame
-        {
-            Value = 0,
-            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        });
-        sb.Children.Add(rise);
-
-        sb.Completed += (_, _) =>
-        {
-            if (ReferenceEquals(_errorHintAnim, sb))
-            {
-                ErrorHint.Visibility = Visibility.Collapsed;
-            }
-        };
-
-        _errorHintAnim = sb;
-        ErrorHint.Opacity = 0;
-        ErrorHint.Visibility = Visibility.Visible;
-        sb.Begin();
+        ErrorHint.Message = message;
+        ErrorHint.IsOpen = true;
     }
 }

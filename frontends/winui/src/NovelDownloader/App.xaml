@@ -53,62 +53,6 @@
             <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource DangerBrush}" />
             </Style>
-
-            <!-- 导航面板选中指示条 (Win11 式 3×16 圆角竖条), 负 Margin 让它贴面板左缘 -->
-            <Style x:Key="NavPillStyle" TargetType="Border">
-                <Setter Property="Width" Value="3" />
-                <Setter Property="Height" Value="16" />
-                <Setter Property="CornerRadius" Value="1.5" />
-                <Setter Property="HorizontalAlignment" Value="Left" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Margin" Value="0,0,0,0" />
-                <Setter Property="Background" Value="{ThemeResource AccentBrush}" />
-            </Style>
-
-            <!-- 导航项容器: 去掉系统默认的按压缩放/位移动画 (PointerDown/UpThemeAnimation,
-                 即"按下还会跳动"的来源), 只保留 hover/选中底色反馈 (用自有设计令牌)。 -->
-            <Style x:Key="NavItemContainerStyle" TargetType="ListBoxItem">
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="MinWidth" Value="0" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Root" Background="Transparent" CornerRadius="6">
-                                <VisualStateManager.VisualStateGroups>
-                                    <VisualStateGroup x:Name="CommonStates">
-                                        <VisualState x:Name="Normal" />
-                                        <VisualState x:Name="PointerOver">
-                                            <VisualState.Setters>
-                                                <Setter Target="Root.Background" Value="{ThemeResource CardSoftBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Pressed">
-                                            <VisualState.Setters>
-                                                <Setter Target="Root.Background" Value="{ThemeResource CardSoftBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Disabled" />
-                                    </VisualStateGroup>
-                                    <VisualStateGroup x:Name="SelectionStates">
-                                        <VisualState x:Name="Selected">
-                                            <VisualState.Setters>
-                                                <Setter Target="Root.Background" Value="{ThemeResource AccentLightBrush}" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Unselected" />
-                                    </VisualStateGroup>
-                                </VisualStateManager.VisualStateGroups>
-                                <ContentPresenter Content="{TemplateBinding Content}"
-                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                                  Padding="{TemplateBinding Padding}" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -1,0 +1,32 @@
+[project]
+name = "bookdl"
+version = "0.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "beautifulsoup4",
+    "curl-cffi",
+    "ftfy",
+    "lxml",
+    "opencc",
+    "regex",
+    "requests",
+    "websocket-client",
+]
+
+[project.optional-dependencies]
+js = ["mini-racer>=0.9"]
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff"]
+build = ["pyinstaller"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+include = ["cli.py", "server.py", "core/**/*.py", "legado/**/*.py", "tests/**/*.py"]
+extend-exclude = ["_data", "_local", "_ref", "installer", "frontends"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]

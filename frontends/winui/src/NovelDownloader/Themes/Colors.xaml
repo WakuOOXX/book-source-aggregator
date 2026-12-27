@@ -74,6 +74,8 @@
             <Color x:Key="PillIdleFgColor">#616161</Color>
             <!-- 导航面板毛玻璃 (Win11 采桌面背景, 不支持时落 FallbackColor) -->
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#f9fbfd" TintOpacity="0.75" FallbackColor="#f9fbfd" />
+            <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="PaneAcrylicBrush" />
+            <StaticResource x:Key="NavigationViewExpandedPaneBackground" ResourceKey="PaneAcrylicBrush" />
             <!-- 弹窗亚克力 (v1.45.0): 略高不透明度保证正文可读 -->
             <AcrylicBrush x:Key="DialogAcrylicBrush" TintColor="#ffffff" TintOpacity="0.85" FallbackColor="#ffffff" />
         </ResourceDictionary>
@@ -127,6 +129,8 @@
             <Color x:Key="PillIdleFgColor">#c5c5c5</Color>
             <!-- 导航面板毛玻璃 (Win11 采桌面背景, 不支持时落 FallbackColor) -->
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#323232" TintOpacity="0.8" FallbackColor="#323232" />
+            <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="PaneAcrylicBrush" />
+            <StaticResource x:Key="NavigationViewExpandedPaneBackground" ResourceKey="PaneAcrylicBrush" />
             <!-- 弹窗亚克力 (v1.45.0) -->
             <AcrylicBrush x:Key="DialogAcrylicBrush" TintColor="#2b2b2b" TintOpacity="0.88" FallbackColor="#2b2b2b" />
         </ResourceDictionary>
@@ -180,6 +184,8 @@
             <Color x:Key="PillIdleFgColor">#616161</Color>
             <!-- 导航面板毛玻璃 (Win11 采桌面背景, 不支持时落 FallbackColor) -->
             <AcrylicBrush x:Key="PaneAcrylicBrush" TintColor="#f9fbfd" TintOpacity="0.75" FallbackColor="#f9fbfd" />
+            <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="PaneAcrylicBrush" />
+            <StaticResource x:Key="NavigationViewExpandedPaneBackground" ResourceKey="PaneAcrylicBrush" />
             <!-- 弹窗亚克力 (v1.45.0): 略高不透明度保证正文可读 -->
             <AcrylicBrush x:Key="DialogAcrylicBrush" TintColor="#ffffff" TintOpacity="0.85" FallbackColor="#ffffff" />
         </ResourceDictionary>

@@ -177,7 +177,7 @@ public sealed partial class ProcessesPage : Page
         var backend = Backend;
         if (backend is null || !backend.IsRunning)
         {
-            ViewModel.Status = "后端未运行, 无法读取进程。";
+            ViewModel.Status = "后端未运行，无法读取后台任务。";
             return;
         }
 

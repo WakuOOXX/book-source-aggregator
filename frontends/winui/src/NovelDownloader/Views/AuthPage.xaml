@@ -17,16 +17,11 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="登录头"
-                       FontFamily="{ThemeResource DisplayFontFamily}"
-                       FontSize="{ThemeResource FontSizeTitleLarge}"
-                       FontWeight="SemiBold"
-                       Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="给需要登录的书源配 Cookie，可从浏览器登录抓取或手动粘贴。"
-                       TextWrapping="Wrap"
-                       Foreground="{ThemeResource TextSecondaryBrush}" />
-        </StackPanel>
+        <TextBlock Grid.Row="0" Text="登录头"
+                   FontFamily="{ThemeResource DisplayFontFamily}"
+                   FontSize="{ThemeResource FontSizeTitleLarge}"
+                   FontWeight="SemiBold"
+                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
         <Grid Grid.Row="1" ColumnSpacing="{ThemeResource SpacingL}">
             <Grid.ColumnDefinitions>
@@ -43,32 +38,13 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Spacing="2">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <!-- 与下方图例、行内状态点同形, 不再用图标占位 -->
-                        <Ellipse Width="8" Height="8" VerticalAlignment="Center"
-                                 Fill="{ThemeResource AccentBrush}" />
-                        <TextBlock Text="{Binding SourceCountText}"
-                                   VerticalAlignment="Center"
-                                   FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextPrimaryBrush}" />
-                    </StackPanel>
-                    <!-- 图例与行内状态点同形: 实心 = 已配, 空心圈 = 未配 -->
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Ellipse Width="8" Height="8" VerticalAlignment="Center"
-                                 Fill="{ThemeResource AccentBrush}" />
-                        <TextBlock Text="= 已配登录头"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,0"
-                                   FontSize="{ThemeResource FontSizeCaption}"
-                                   Foreground="{ThemeResource TextTertiaryBrush}" />
-                        <Ellipse Width="8" Height="8" VerticalAlignment="Center"
-                                 Stroke="{ThemeResource TextTertiaryBrush}" StrokeThickness="1" />
-                        <TextBlock Text="= 未配置"
-                                   VerticalAlignment="Center"
-                                   FontSize="{ThemeResource FontSizeCaption}"
-                                   Foreground="{ThemeResource TextTertiaryBrush}" />
-                    </StackPanel>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                             Fill="{ThemeResource AccentBrush}" />
+                    <TextBlock Text="{Binding SourceCountText}"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
                 </StackPanel>
 
                 <TextBox Grid.Row="1"
@@ -156,10 +132,10 @@
                             AutomationProperties.Name="全选"
                             Click="SelectAll_Click" />
                     <Button Grid.Column="1"
-                            Content="清空"
+                            Content="取消选择"
                             MinWidth="0"
                             Padding="10,4"
-                            AutomationProperties.Name="清空选择"
+                            AutomationProperties.Name="取消选择"
                             Click="ClearSelection_Click" />
                     <TextBlock Grid.Column="2"
                                Text="{Binding SelectedCountText}"
@@ -218,6 +194,7 @@
                                  AutomationProperties.Name="自定义Header" />
 
                         <TextBlock Text="{Binding FetchStatus}"
+                                   Visibility="{x:Bind FetchStatusVisibility(ViewModel.FetchStatus), Mode=OneWay}"
                                    Foreground="{ThemeResource TextTertiaryBrush}"
                                    TextWrapping="Wrap" />
 
@@ -242,11 +219,11 @@
                                     AutomationProperties.Name="浏览器登录抓取"
                                     Click="FetchButton_Click" />
                             <Button Grid.Column="2"
-                                    Content="删除所选"
+                                    Content="删除所选登录头"
                                     Style="{StaticResource DangerButtonStyle}"
                                     MinWidth="90"
                                     IsEnabled="{Binding CanSave}"
-                                    AutomationProperties.Name="删除所选"
+                                    AutomationProperties.Name="删除所选登录头"
                                     Click="DeleteButton_Click" />
                         </Grid>
                     </StackPanel>

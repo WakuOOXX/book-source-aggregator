@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
+
 using Microsoft.UI.Xaml.Navigation;
 using NovelDownloader.Models;
 using NovelDownloader.Services.Backend;
@@ -44,6 +44,8 @@ public sealed partial class MainPage : Page
         base.OnNavigatedFrom(e);
         _marquee?.Dispose();
         ViewModel.DownloadFinished -= OnDownloadFinished;
+        _doneTimer?.Stop();
+        DownloadDoneBadge.IsOpen = false;
     }
 
     private BackendClient? Backend => App.Backend;
@@ -217,74 +219,31 @@ public sealed partial class MainPage : Page
         }
     }
 
-    // ------------------------------------------------- 下载完成徽标 (纯文字) --
-
-    private Storyboard? _doneBadgeAnim;
+    private DispatcherTimer? _doneTimer;
 
     private void OnDownloadFinished(int okCount, int failCount)
     {
-        DownloadDoneText.Text = failCount > 0
+        DownloadDoneBadge.Message = failCount > 0
             ? $"下载完成 · 成功 {okCount} 本, 失败 {failCount} 本"
             : $"下载完成 · 成功 {okCount} 本";
         DownloadDoneBadge.Background = (Brush)Application.Current.Resources[failCount > 0 ? "DangerLightBrush" : "AccentLightBrush"];
-        DownloadDoneText.Foreground = (Brush)Application.Current.Resources[failCount > 0 ? "DangerBrush" : "AccentTextBrush"];
+        DownloadDoneBadge.Foreground = (Brush)Application.Current.Resources[failCount > 0 ? "DangerBrush" : "AccentTextBrush"];
 
-        ShowDoneBadge();
-    }
+        DownloadDoneBadge.Severity = failCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+        DownloadDoneBadge.IsOpen = true;
 
-    /// <summary>
-    /// 徽标淡入 → 停留 ~2.3s → 淡出收起。只动 Opacity/RenderTransform, 不碰布局属性。
-    /// </summary>
-    private void ShowDoneBadge()
-    {
-        _doneBadgeAnim?.Stop();
+        _doneTimer?.Stop();
+        if (failCount > 0) return;
 
-        var tt = DownloadDoneBadge.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        DownloadDoneBadge.RenderTransform = tt;
-
-        var sb = new Storyboard();
-
-        var opacity = new DoubleAnimationUsingKeyFrames();
-        Storyboard.SetTarget(opacity, DownloadDoneBadge);
-        Storyboard.SetTargetProperty(opacity, "Opacity");
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 0, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
-            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(200)) });
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
-            { Value = 1, KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2500)) });
-        opacity.KeyFrames.Add(new EasingDoubleKeyFrame
+        if (_doneTimer is null)
         {
-            Value = 0,
-            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2900)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
-        });
-        sb.Children.Add(opacity);
-
-        var rise = new DoubleAnimationUsingKeyFrames();
-        Storyboard.SetTarget(rise, tt);
-        Storyboard.SetTargetProperty(rise, "Y");
-        rise.KeyFrames.Add(new EasingDoubleKeyFrame { Value = 8, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero) });
-        rise.KeyFrames.Add(new EasingDoubleKeyFrame
-        {
-            Value = 0,
-            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        });
-        sb.Children.Add(rise);
-
-        var captured = sb;
-        sb.Completed += (_, _) =>
-        {
-            // 快速连发时只认当前这轮动画的收尾, 防止旧 Completed 把新徽标藏掉。
-            if (ReferenceEquals(_doneBadgeAnim, captured))
+            _doneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _doneTimer.Tick += (_, _) =>
             {
-                DownloadDoneBadge.Visibility = Visibility.Collapsed;
-            }
-        };
-
-        _doneBadgeAnim = sb;
-        DownloadDoneBadge.Opacity = 0;
-        DownloadDoneBadge.Visibility = Visibility.Visible;
-        sb.Begin();
+                _doneTimer.Stop();
+                DownloadDoneBadge.IsOpen = false;
+            };
+        }
+        _doneTimer.Start();
     }
 }

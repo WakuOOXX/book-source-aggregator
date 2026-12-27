@@ -201,7 +201,7 @@ public sealed partial class ReviewPage : Page
         await backend.ReviewStartAsync(paths, ViewModel.Mode, ViewModel.AiJudge,
             ViewModel.NormEquiv, ViewModel.NormDigits);
         // 受理 ack (cmd="task") → 进程页入行; 这里直接跳过去看进度。
-        ViewModel.Status = "校验进程已创建";
+        ViewModel.Status = "校验任务已创建";
         (App.Window as MainWindow)?.NavigateToTag("processes");
     }
 
@@ -350,7 +350,7 @@ public sealed partial class ReviewPage : Page
 
         ViewModel.Status = $"已提交 {fixes.Count} 项修复 + {refetch.Count} 项补章"
                            + $"({paths.Count} 个版本), 修复版将生成在 downloads/repaired/, "
-                           + "结果见进程页与日志页。";
+                           + "结果见后台任务页与日志页。";
     }
 
     private void ApplyReportRowLayout()

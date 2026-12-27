@@ -9,222 +9,124 @@
     mc:Ignorable="d"
     Title="书源聚合下载器">
 
-    <!-- 根 Grid: 两列 —— 第 0 列为通高常驻导航窗格 (资源管理器式, 汉堡内嵌窗格顶部,
-         默认展开 300px, 可折叠为 48px 窄条); 第 1 列为右侧区 (品牌标题栏 + Frame + 全局日志)。 -->
     <Grid x:Name="RootGrid" Background="{ThemeResource PageBackgroundBrush}">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-
-        <!-- ============ 左列: 常驻导航窗格 (通高, 平铺占真实布局宽度) ============
-             v1.45.0: 底色由不透明 ChromeBackgroundBrush 换成 PaneAcrylicBrush ——
-             原来不透明底把窗口的 Mica 材质挡掉了, 换成亚克力后 Mica 才能透出来。 -->
-        <Border x:Name="NavPane"
-                Grid.Column="0"
-                Width="48"
-                HorizontalAlignment="Stretch"
-                Background="{ThemeResource PaneAcrylicBrush}"
-                BorderBrush="{ThemeResource BorderBrush}"
-                BorderThickness="0,0,1,0">
+        <NavigationView x:Name="NavPane"
+                        PaneDisplayMode="Left"
+                        CompactPaneLength="48"
+                        OpenPaneLength="300"
+                        IsPaneOpen="False"
+                        IsBackButtonVisible="Collapsed"
+                        IsSettingsVisible="False"
+                        IsTitleBarAutoPaddingEnabled="False"
+                        AlwaysShowHeader="False"
+                        ItemInvoked="NavPane_ItemInvoked">
+            <NavigationView.Resources>
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="{ThemeResource CardSoftColor}" />
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundPressed" Color="{ThemeResource CardSoftColor}" />
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{ThemeResource AccentLightColor}" />
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="{ThemeResource AccentLightColor}" />
+                <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPressed" Color="{ThemeResource AccentLightColor}" />
+                <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="{ThemeResource AccentColor}" />
+                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="{ThemeResource BorderColor}" />
+                <Thickness x:Key="NavigationViewContentGridBorderThickness">1,0,0,0</Thickness>
+                <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
+            </NavigationView.Resources>
+            <NavigationView.MenuItems>
+                <NavigationViewItem Tag="search" Content="搜索" AutomationProperties.Name="搜索">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE721;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="sources" Content="书源" AutomationProperties.Name="书源">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8F1;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="downloads" Content="下载" AutomationProperties.Name="下载">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE896;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="auth" Content="登录头" AutomationProperties.Name="登录头">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE72E;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="review" Content="校验" AutomationProperties.Name="校验">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE73E;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="bridge" Content="AI 联动" AutomationProperties.Name="AI 联动">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8EA;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Tag="processes" Content="后台任务" AutomationProperties.Name="后台任务">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8FD;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="logs" Content="日志" AutomationProperties.Name="日志">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE9D9;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Tag="settings" Content="设置" AutomationProperties.Name="设置">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" FontSize="16" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- 窗格顶栏: 与标题栏同高, 汉堡内嵌于此 (任务管理器式) -->
+                <!-- 品牌标题栏: 汉堡已移入窗格顶栏, 这里只剩品牌 + 拖拽区; 亚克力与窗格同材质 -->
                 <Grid Grid.Row="0"
                       Height="{ThemeResource TitleBarHeight}"
-                      Margin="4,0,0,0">
-                    <Button x:Name="PaneHamburgerButton"
-                            Width="40"
-                            Height="32"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            AutomationProperties.Name="展开或折叠导航菜单"
-                            Click="Hamburger_Click">
-                        <FontIcon Glyph="&#xE700;" FontSize="16" />
-                    </Button>
+                      Background="{ThemeResource PaneAcrylicBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="8,0,0,0"
+                                Spacing="10">
+                        <FontIcon Glyph="&#xE8F1;"
+                                  FontSize="16"
+                                  VerticalAlignment="Center"
+                                  Foreground="{ThemeResource AccentBrush}" />
+                        <TextBlock Text="书源聚合下载器"
+                                   VerticalAlignment="Center"
+                                   FontFamily="{ThemeResource BodyFontFamily}"
+                                   FontSize="{ThemeResource FontSizeCaption}"
+                                   Foreground="{ThemeResource TextPrimaryBrush}" />
+                    </StackPanel>
+                    <!-- 唯一可拖拽区 (品牌在拖拽列之外) -->
+                    <Border x:Name="AppTitleDrag" Grid.Column="1" Background="Transparent" />
                 </Grid>
 
-                <!-- 导航列表: ListBox 自带选中态。
-                     ItemContainerStyle 把内边距与 MinWidth 清零 —— 默认样式下 48px 窄条
-                     装不下图标 (列表 Margin + 项 Padding 就吃掉 ~38px, 图标被裁),
-                     行内留白改由 NavRow 自己的 Padding 给, 折叠时才居得下。 -->
-                <ListBox x:Name="NavList"
-                         Grid.Row="1"
-                         Margin="0,0,0,8"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         SelectionChanged="NavList_SelectionChanged">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItemContainerStyle}" />
-                    </ListBox.ItemContainerStyle>
-                    <!-- 每项 = 选中指示条 + 图标 + 文字。指示条由 MainWindow.xaml.cs 按当前选中项显隐
-                         (不用 FindAncestor 绑定: WinUI 3 对它支持不稳)。负 Margin 把它推到面板左缘。
-                         StackPanel 命名 (NavRow*): 折叠态隐藏文字并让图标居中。 -->
-                    <ListBoxItem Tag="search" AutomationProperties.Name="搜索">
-                        <Grid>
-                            <Border x:Name="NavPillSearch" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowSearch" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE721;" FontSize="16" Width="20" />
-                                <TextBlock Text="搜索" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="sources" AutomationProperties.Name="书源">
-                        <Grid>
-                            <Border x:Name="NavPillSources" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowSources" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE8F1;" FontSize="16" Width="20" />
-                                <TextBlock Text="书源" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="downloads" AutomationProperties.Name="下载">
-                        <Grid>
-                            <Border x:Name="NavPillDownloads" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowDownloads" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE896;" FontSize="16" Width="20" />
-                                <TextBlock Text="下载" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="auth" AutomationProperties.Name="登录头">
-                        <Grid>
-                            <Border x:Name="NavPillAuth" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowAuth" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE72E;" FontSize="16" Width="20" />
-                                <TextBlock Text="登录头" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="review" AutomationProperties.Name="校验">
-                        <Grid>
-                            <Border x:Name="NavPillReview" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowReview" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE73E;" FontSize="16" Width="20" />
-                                <TextBlock Text="校验" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="bridge" AutomationProperties.Name="AI 联动">
-                        <Grid>
-                            <Border x:Name="NavPillBridge" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowBridge" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE8EA;" FontSize="16" Width="20" />
-                                <TextBlock Text="AI 联动" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                </ListBox>
-
-                <!-- 底部设置项 (任务管理器式: 与上方导航隔开固定在窗格底部), 与 NavList 选中互斥。
-                     v1.43: 顺序对调为 进程 → 日志 → 设置; 「日志与设置」拆分改名。 -->
-                <ListBox x:Name="NavListBottom"
-                         Grid.Row="2"
-                         Margin="0,4,0,8"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         SelectionChanged="NavList_SelectionChanged">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItemContainerStyle}" />
-                    </ListBox.ItemContainerStyle>
-                    <ListBoxItem Tag="processes" AutomationProperties.Name="进程">
-                        <Grid>
-                            <Border x:Name="NavPillProcesses" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowProcesses" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE8FD;" FontSize="16" Width="20" />
-                                <TextBlock Text="进程" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="logs" AutomationProperties.Name="日志">
-                        <Grid>
-                            <Border x:Name="NavPillLogs" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowLogs" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE9D9;" FontSize="16" Width="20" />
-                                <TextBlock Text="日志" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                    <ListBoxItem Tag="settings" AutomationProperties.Name="设置">
-                        <Grid>
-                            <Border x:Name="NavPillSettings" Style="{StaticResource NavPillStyle}" Visibility="Collapsed" />
-                            <StackPanel x:Name="NavRowSettings" Orientation="Horizontal" Spacing="12" Padding="12,9" MinHeight="38">
-                                <FontIcon Glyph="&#xE713;" FontSize="16" Width="20" />
-                                <TextBlock Text="设置" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </ListBoxItem>
-                </ListBox>
+                <!-- 内容区: Frame (v1.43 全局日志已迁至侧边栏「日志」页) -->
+                <Grid Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Frame x:Name="ContentFrame" Grid.Row="0" />
+                    <InfoBar x:Name="ErrorHint" Severity="Error" IsClosable="True"
+                             HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                             MaxWidth="720" Margin="0,0,0,16" CornerRadius="10"
+                             Background="{ThemeResource DangerLightBrush}"
+                             Foreground="{ThemeResource DangerBrush}" />
+                </Grid>
             </Grid>
-        </Border>
-
-        <!-- ============ 右列: 品牌标题栏 + 内容区 (Frame + 全局日志) ============ -->
-        <Grid Grid.Column="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <!-- 品牌标题栏: 汉堡已移入窗格顶栏, 这里只剩品牌 + 拖拽区; 亚克力与窗格同材质 -->
-            <Grid Grid.Row="0"
-                  Height="{ThemeResource TitleBarHeight}"
-                  Background="{ThemeResource PaneAcrylicBrush}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Margin="8,0,0,0"
-                            Spacing="10">
-                    <FontIcon Glyph="&#xE8F1;"
-                              FontSize="16"
-                              VerticalAlignment="Center"
-                              Foreground="{ThemeResource AccentBrush}" />
-                    <TextBlock Text="书源聚合下载器"
-                               VerticalAlignment="Center"
-                               FontFamily="{ThemeResource BodyFontFamily}"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextPrimaryBrush}" />
-                </StackPanel>
-                <!-- 唯一可拖拽区 (品牌在拖拽列之外) -->
-                <Border x:Name="AppTitleDrag" Grid.Column="1" Background="Transparent" />
-            </Grid>
-
-            <!-- 内容区: Frame (v1.43 全局日志已迁至侧边栏「日志」页) -->
-            <Grid Grid.Row="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <Frame x:Name="ContentFrame" Grid.Row="0" />
-                <!-- 界面异常提示条 (v1.44.3): 界面层异常兜底的提示出口, 任何页面都可见 (App.OnUiError →
-                     MainWindow.ShowErrorHint)。视觉沿用搜索页「下载完成」徽章, 底部居中淡入停留后淡出;
-                     不参与布局、不吃命中, 覆盖在页面之上。 -->
-                <Border x:Name="ErrorHint"
-                        Grid.Row="0"
-                        MaxWidth="720"
-                        Margin="0,0,0,16"
-                        Padding="12,5"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Bottom"
-                        CornerRadius="10"
-                        Background="{ThemeResource DangerLightBrush}"
-                        Visibility="Collapsed"
-                        IsHitTestVisible="False">
-                    <TextBlock x:Name="ErrorHintText"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource DangerBrush}"
-                               TextTrimming="CharacterEllipsis" />
-                </Border>
-            </Grid>
-        </Grid>
+        </NavigationView>
     </Grid>
 </Window>

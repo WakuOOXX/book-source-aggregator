@@ -26,6 +26,15 @@ public sealed class DownloadsViewModel : ObservableObject
     /// <summary>排序维度 (表头点击切换)。</summary>
     private enum SortKey { Modified, Name, Size }
 
+    public bool SortDescending => _sortDescending;
+
+    public string SortMember => _sortKey switch
+    {
+        SortKey.Name => nameof(DownloadBookRow.Name),
+        SortKey.Size => nameof(DownloadBookRow.SizeBytes),
+        _ => nameof(DownloadBookRow.ModifiedAt)
+    };
+
     /// <summary>已下载文件行 (初始为下载时间倒序, 表头可改排序)。</summary>
     public ObservableCollection<DownloadBookRow> Files { get; } = new();
 

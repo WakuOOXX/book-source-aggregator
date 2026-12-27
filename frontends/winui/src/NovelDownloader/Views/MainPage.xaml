@@ -318,15 +318,7 @@
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
                 </StackPanel>
-                <!-- 下载完成徽标: 纯文字, 淡入停留后淡出 (动画在代码后置) -->
-                <Border x:Name="DownloadDoneBadge"
-                        CornerRadius="10"
-                        Padding="10,3"
-                        VerticalAlignment="Center"
-                        Visibility="Collapsed">
-                    <TextBlock x:Name="DownloadDoneText"
-                               FontSize="{ThemeResource FontSizeCaption}" />
-                </Border>
+
             </StackPanel>
 
             <TextBlock Grid.Column="1"
@@ -337,6 +329,10 @@
                        FontSize="{ThemeResource FontSizeCaption}"
                        Foreground="{ThemeResource TextTertiaryBrush}" />
         </Grid>
+
+        <InfoBar x:Name="DownloadDoneBadge" Grid.RowSpan="7" MaxWidth="680"
+                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40"
+                 CornerRadius="10" IsClosable="True" />
 
         <!-- 桌面式框选覆盖层: 铺满整页 (行从卡内起框, 拖动中选框夹取在结果卡片内显示)。
              IsHitTestVisible=False 不吃命中, 只负责显示选框。 -->

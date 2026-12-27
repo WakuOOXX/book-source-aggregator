@@ -2,7 +2,7 @@
 # 把 server.py 冻结为 onedir 目录形态的后端 bookdl-backend.exe (+ _internal\)。
 # BackendClient 优先探测 exe 同目录的 bookdl-backend.exe (安装包形态), 找到即用, 无需 Python。
 #
-# 构建 (仓库根, Python 3.12 venv — 3.14 与 py_mini_racer/PyInstaller 兼容风险):
+# 先在仓库根运行 build-installer.bat 的环境同步步骤，单独冻结时使用以下命令：
 #   .build-venv\Scripts\pyinstaller.exe installer\backend.spec --noconfirm ^
 #       --distpath installer\dist --workpath installer\build
 # 产物: installer\dist\bookdl-backend\  (bookdl-backend.exe + _internal\)
@@ -47,6 +47,7 @@ hiddenimports = [
     "curl_cffi",
     "websocket",
     "bs4",
+    "lxml.etree",
     # 纯 Python 库(无 C 扩展, 静态分析能扫到, 列全防守卫式导入被漏):
     # charset_normalizer 随 requests, ftfy 需显式列出。
     # diff-match-patch 随 v1.45.0 删除合并链路一同移除(cross_scan 用标准库 difflib)。

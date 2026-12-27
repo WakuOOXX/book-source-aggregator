@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
@@ -40,8 +41,6 @@ public sealed partial class LogSettingsPage : Page
     protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        if (e.NavigationMode == Microsoft.UI.Xaml.Navigation.NavigationMode.Back)
-            SettingsNavigation.SelectedIndex = 2;
 
         // 主题 RadioButton 初值 = 当前记忆主题 (Checked 处理器在初值设置时同步执行, 无害)。
         switch (ViewModel.Theme)
@@ -92,10 +91,75 @@ public sealed partial class LogSettingsPage : Page
     // --------------------------------------------------------- 文本归一化 --
 
     private void Ads_Click(object sender, RoutedEventArgs e)
-        => Frame.Navigate(typeof(ReadingRulesPage), "ads");
+        => OpenRules("ads", AdsButton);
 
     private void ReadingRules_Click(object sender, RoutedEventArgs e)
-        => Frame.Navigate(typeof(ReadingRulesPage), "reading");
+        => OpenRules("reading", ReadingRulesButton);
+
+    private sealed record SettingsLocation(
+        string? Category, string Query, bool LogExpanded, bool WorkersExpanded,
+        double Offset, string SourceButton);
+
+    private void OpenRules(string tab, Button source)
+    {
+        var location = new SettingsLocation(
+            (SettingsNavigation.SelectedItem as ListBoxItem)?.Tag as string,
+            SettingsSearch.Text, LogExpander.IsExpanded, WorkersExpander.IsExpanded,
+            SettingsScroll.VerticalOffset, source.Name);
+        var frame = Frame;
+        if (!frame.Navigate(typeof(ReadingRulesPage), tab))
+            return;
+
+        // 返回会创建新的设置页。只在规则页的下一次导航中使用快照，避免串到其他入口。
+        frame.Navigated += OnLeavingRules;
+        void OnLeavingRules(object sender, NavigationEventArgs args)
+        {
+            frame.Navigated -= OnLeavingRules;
+            if (args.NavigationMode == NavigationMode.Back && args.Content is LogSettingsPage page)
+                page.Loaded += RestoreOnLoad;
+        }
+
+        void RestoreOnLoad(object sender, RoutedEventArgs args)
+        {
+            var page = (LogSettingsPage)sender;
+            page.Loaded -= RestoreOnLoad;
+            page.RestoreLocation(location);
+        }
+    }
+
+    private void RestoreLocation(SettingsLocation location)
+    {
+        // 先选分类再填查询，避免分类变更清空搜索。最后覆盖搜索触发的自动展开。
+        foreach (ListBoxItem item in SettingsNavigation.Items)
+        {
+            if (item.Tag as string != location.Category) continue;
+            SettingsNavigation.SelectedItem = item;
+            break;
+        }
+        SettingsSearch.Text = location.Query;
+        ApplySettingsFilter();
+        var source = location.SourceButton == nameof(AdsButton) ? AdsButton : ReadingRulesButton;
+        // Frame 在返回过渡中会将默认焦点给首个输入框。仅重定向本次进入页面的焦点。
+        GettingFocus += OnInitialFocus;
+        void OnInitialFocus(UIElement sender, Microsoft.UI.Xaml.Input.GettingFocusEventArgs args)
+        {
+            GettingFocus -= OnInitialFocus;
+            if (args.NewFocusedElement == SettingsSearch && source.ActualHeight > 0)
+                args.TrySetNewFocusedElement(source);
+        }
+
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            GettingFocus -= OnInitialFocus;
+            if (!IsLoaded) return;
+            LogExpander.IsExpanded = location.LogExpanded;
+            WorkersExpander.IsExpanded = location.WorkersExpanded;
+            SettingsScroll.UpdateLayout();
+            if (source.ActualHeight <= 0 || !source.Focus(FocusState.Keyboard))
+                SettingsSearch.Focus(FocusState.Keyboard);
+            SettingsScroll.ChangeView(null, location.Offset, null, true);
+        });
+    }
 
     private void SettingsFilter_Changed(object sender, RoutedEventArgs e)
     {
@@ -103,17 +167,24 @@ public sealed partial class LogSettingsPage : Page
             return;
         if (ReferenceEquals(sender, SettingsNavigation) && SettingsSearch.Text.Length > 0)
             SettingsSearch.Text = "";
+        ApplySettingsFilter();
+    }
+
+    private void ApplySettingsFilter()
+    {
         var query = SettingsSearch.Text.Trim();
         var selected = (SettingsNavigation.SelectedItem as ListBoxItem)?.Tag as string ?? "appearance";
         var found = false;
         foreach (var section in SettingsSections.Children)
         {
-            if (section is not Border { Tag: string keywords } card)
+            if (section is not FrameworkElement { Tag: string keywords } card)
                 continue;
             var visible = query.Length > 0
                 ? keywords.Contains(query, StringComparison.OrdinalIgnoreCase)
                 : keywords.StartsWith(selected + " ", StringComparison.Ordinal);
             card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (visible && query.Length > 0 && card is CommunityToolkit.WinUI.Controls.SettingsExpander expander)
+                expander.IsExpanded = true;
             found |= visible;
         }
         SettingsEmpty.Visibility = found ? Visibility.Collapsed : Visibility.Visible;

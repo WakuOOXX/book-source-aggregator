@@ -27,6 +27,9 @@ public sealed partial class AuthPage : Page
 
     public AuthViewModel ViewModel { get; }
 
+    private Visibility FetchStatusVisibility(string? status) =>
+        string.IsNullOrWhiteSpace(status) ? Visibility.Collapsed : Visibility.Visible;
+
     public AuthPage()
     {
         ViewModel = App.AuthVM ?? new AuthViewModel();
@@ -274,7 +277,7 @@ public sealed partial class AuthPage : Page
 
         if (result.Hosts.Count == 0)
         {
-            ViewModel.AppendLog("[失败] 选中的站点全都配过 Cookie(勾选了「跳过已配站」), 可取消勾选后重试。");
+            ViewModel.AppendLog("[失败] 所选站点都已配置 Cookie，请取消勾选「跳过已配置站点」后重试。");
             return;
         }
 
@@ -304,7 +307,7 @@ public sealed partial class AuthPage : Page
         ViewModel.FinishBatch(
             nAll == 0
                 ? "批量未开始: 没有可抓取的站点。"
-                : "批量未开始: 选中的站点全都配过 Cookie(勾选了「跳过已配站」)。");
+                : "批量未开始：所选站点均有 Cookie，已按「跳过已配置站点」跳过。");
 
         if (!_lastBatchSkip || nAll == 0)
         {
@@ -313,7 +316,7 @@ public sealed partial class AuthPage : Page
 
         if (!await ConfirmDialog.ShowAsync(
                 "选中的站点全都配过 Cookie",
-                "「跳过已配站」把它们全部跳过了。要忽略跳过、全部重抓一遍吗?",
+                "已勾选「跳过已配置站点」，是否忽略此设置，重新抓取全部所选站点？",
                 "全部重抓",
                 XamlRoot))
         {

@@ -9,16 +9,14 @@ rem  rem-lines ASCII: cmd under chcp 65001 intermittently desyncs on
 rem  multibyte rem lines and executes the tail as a bogus command.)
 rem  pipeline: freeze backend (PyInstaller onedir) -> publish frontend
 rem  (self-contained) -> assemble installer\staging -> Inno Setup -> dist\
-rem  prereq: dotnet SDK / .build-venv (Python 3.12 + pyinstaller)
+rem  prereq: dotnet SDK / uv (Python 3.12 + PyInstaller)
 rem          / Inno Setup 6 / local _data\shuyuan\bookSource.json (seed, not in git)
 rem ============================================================
 
-rem VERSION: single source is the VERSION line in server.py (csproj must be
-rem kept in sync manually). Parsed here so the installer artifact name can
-rem never drift from the backend build.
+rem Read the backend version and verify it before freezing the backend.
 set "VERSION="
 for /f "tokens=3" %%a in ('findstr /b /c:"VERSION = " "%~dp0server.py"') do set "VERSION=%%~a"
-if not defined VERSION set "VERSION=0.0.0"
+if not defined VERSION (echo [X] Missing VERSION in server.py & exit /b 1)
 set VENV=.build-venv
 set STAGING=installer\staging
 
@@ -27,19 +25,18 @@ echo [1/5] 环境检测...
 where dotnet >nul 2>nul
 if errorlevel 1 (echo   [X] 缺 dotnet SDK, 请先安装 .NET 8 SDK。 & exit /b 1)
 
-if not exist "%VENV%\Scripts\pyinstaller.exe" (
-    echo   [X] 缺打包 venv。先创建 ^(Python 3.12, 3.14 与 py_mini_racer 不兼容^):
-    echo       py -3.12 -m venv .build-venv
-    echo       .build-venv\Scripts\pip install requests curl_cffi websocket-client beautifulsoup4 mini-racer ftfy opencc regex pyinstaller
-    exit /b 1
-)
+where uv >nul 2>nul
+if errorlevel 1 (echo   [X] 请先安装 uv 并加入 PATH。 & exit /b 1)
 
-"%VENV%\Scripts\python.exe" -c "import regex" >nul 2>nul
-if errorlevel 1 (
-    echo   [X] 缺内置分章和广告规则所需的 regex。
-    echo       "%VENV%\Scripts\python.exe" -m pip install regex
-    exit /b 1
-)
+set "UV_PROJECT_ENVIRONMENT=%VENV%"
+uv sync --locked --no-dev --group build --extra js
+if errorlevel 1 (echo   [X] 同步打包依赖失败，请检查 uv.lock 和 Python 3.12。 & exit /b 1)
+
+"%VENV%\Scripts\python.exe" tools\release.py check --expected "%VERSION%"
+if errorlevel 1 exit /b 1
+
+"%VENV%\Scripts\python.exe" -c "import bs4, curl_cffi, ftfy, lxml.etree, opencc, PyInstaller, regex, requests, websocket; from legado import jsengine; raise SystemExit(0 if jsengine.HAS_JS else 1)"
+if errorlevel 1 (echo   [X] 打包依赖导入或 JS 引擎自检失败。 & exit /b 1)
 
 set "ISCC="
 where iscc >nul 2>nul && set "ISCC=iscc"

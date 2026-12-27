@@ -22,16 +22,11 @@
         </Grid.RowDefinitions>
 
         <!-- 页头 -->
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="校验"
-                       FontFamily="{ThemeResource DisplayFontFamily}"
-                       FontSize="{ThemeResource FontSizeTitleLarge}"
-                       FontWeight="SemiBold"
-                       Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="检查已下载书籍的正文质量: 水印、错字、缺章、乱码, 深度方式再加多源交叉与 AI 审校。"
-                       TextWrapping="Wrap"
-                       Foreground="{ThemeResource TextSecondaryBrush}" />
-        </StackPanel>
+        <TextBlock Grid.Row="0" Text="校验"
+                   FontFamily="{ThemeResource DisplayFontFamily}"
+                   FontSize="{ThemeResource FontSizeTitleLarge}"
+                   FontWeight="SemiBold"
+                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
         <!-- 校验方式卡 -->
         <Border Grid.Row="1"
@@ -40,25 +35,30 @@
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
                 CornerRadius="{ThemeResource CardCornerRadius}">
-            <StackPanel Spacing="8">
-                <TextBlock Text="校验方式"
-                           FontWeight="SemiBold"
-                           Foreground="{ThemeResource TextPrimaryBrush}" />
-                <ComboBox x:Name="ModeCombo"
-                          MinWidth="280"
-                          HorizontalAlignment="Left"
-                          AutomationProperties.Name="校验方式"
-                          SelectionChanged="ModeCombo_SelectionChanged" />
-                <TextBlock Text="{Binding ModeDescription}"
-                           TextWrapping="Wrap"
-                           FontSize="{ThemeResource FontSizeCaption}"
-                           Foreground="{ThemeResource TextSecondaryBrush}" />
+            <StackPanel>
+                <StackPanel Spacing="8">
+                    <TextBlock Text="校验方式"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <ComboBox x:Name="ModeCombo"
+                              MinWidth="280"
+                              HorizontalAlignment="Left"
+                              AutomationProperties.Name="校验方式"
+                              SelectionChanged="ModeCombo_SelectionChanged" />
+                </StackPanel>
+                <Border Padding="0,8,0,0"
+                        Visibility="{Binding IsDeep, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=invert}">
+                    <TextBlock Text="{Binding ModeDescription}"
+                               TextWrapping="Wrap"
+                               FontSize="{ThemeResource FontSizeCaption}"
+                               Foreground="{ThemeResource TextSecondaryBrush}" />
+                </Border>
             </StackPanel>
         </Border>
 
         <!-- AI 服务卡 (仅深度校验可见): 编辑态 / 折叠摘要态两个容器切换 -->
         <Border Grid.Row="2"
-                Padding="{ThemeResource CardPadding}"
+                Padding="16,10"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
@@ -77,12 +77,12 @@
                 </StackPanel>
 
                 <!-- 编辑态: 服务商/地址/模型/密钥 + 测试连接/保存 -->
-                <StackPanel Spacing="10"
+                <StackPanel Spacing="6"
                             Visibility="{Binding IsAiEditing, Converter={StaticResource BoolToVisibilityConverter}}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE779;" FontSize="16" VerticalAlignment="Center"
                                   Foreground="{ThemeResource AccentBrush}" />
-                        <TextBlock Text="AI 服务 (深度校验的 AI 审校环节使用)"
+                        <TextBlock Text="AI 服务（多源交叉时可用）"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextPrimaryBrush}" />
@@ -113,10 +113,11 @@
                         <Button Content="测试连接" Click="TestAi_Click" Margin="12,0,0,0" />
                         <Button Content="保存" Style="{StaticResource AccentButtonStyle}" Click="SaveAi_Click" />
                     </StackPanel>
-                    <CheckBox Content="允许内网/本机端点(使用本地 AI 网关时勾选, 如 new-api)"
+                    <CheckBox Content="允许内网/本机端点"
                               IsChecked="{Binding AllowPrivate, Mode=TwoWay}"
                               AutomationProperties.Name="允许内网端点" />
                     <TextBlock Text="{Binding AiStatus}"
+                               Visibility="{Binding AiStatus, Converter={StaticResource NullToVisibilityConverter}}"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource TextSecondaryBrush}" />
                 </StackPanel>
@@ -141,7 +142,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="校验对象（已下载的书）"
+                    <TextBlock Grid.Column="0" Text="校验对象"
                                VerticalAlignment="Center"
                                FontWeight="SemiBold"
                                FontSize="{ThemeResource FontSizeCaption}"
@@ -225,16 +226,12 @@
                       IsChecked="{Binding AiJudge, Mode=TwoWay}"
                       IsEnabled="{Binding IsAiJudgeEnabled}"
                       AutomationProperties.Name="AI 审校定夺"
-                      ToolTipService.ToolTip="深度校验时把多版本差异交 AI 判定; 关闭则按类型分组交人工处理" />
+                      ToolTipService.ToolTip="开启后，AI 将判定「多源交叉」发现的版本差异。关闭后按类型分组，交由人工处理。" />
             <Button x:Name="StartButton"
                     Content="{Binding StartButtonText}"
                     Style="{StaticResource AccentButtonStyle}"
                     IsEnabled="{Binding CanStart}"
                     Click="Start_Click" />
-            <TextBlock Text="v1.42 仅支持全量校验"
-                       VerticalAlignment="Center"
-                       FontSize="{ThemeResource FontSizeCaption}"
-                       Foreground="{ThemeResource TextTertiaryBrush}" />
         </StackPanel>
 
         <!-- 校验报告卡 (有报告时展开; v1.43 分类型分组 + 人工勾选修复) -->

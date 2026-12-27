@@ -46,7 +46,7 @@ public sealed partial class ReadingRulesPage : Page
         _lifetime = new CancellationTokenSource();
         _backend = App.Backend;
         if (_backend is not null) _backend.LineReceived += OnLine;
-        SetPanel(e.Parameter is not "reading");
+        RulesBar.SelectedItem = e.Parameter is "reading" ? ReadingTab : AdsTab;
         await RunAsync(async () =>
         {
             var result = await SendAsync("list");
@@ -74,11 +74,10 @@ public sealed partial class ReadingRulesPage : Page
         if (Frame.CanGoBack) Frame.GoBack();
     }
 
-    private void Ads_Click(object sender, RoutedEventArgs e) => SetPanel(true);
-    private void Reading_Click(object sender, RoutedEventArgs e) => SetPanel(false);
-
-    private void SetPanel(bool ads)
+    private void RulesBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs e)
     {
+        if (AdsPanel is null || ReadingPanel is null) return;
+        var ads = sender.SelectedItem == AdsTab;
         AdsPanel.Visibility = ads ? Visibility.Visible : Visibility.Collapsed;
         ReadingPanel.Visibility = ads ? Visibility.Collapsed : Visibility.Visible;
     }

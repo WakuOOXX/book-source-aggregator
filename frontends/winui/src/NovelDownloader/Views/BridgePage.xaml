@@ -21,16 +21,11 @@
         </Grid.RowDefinitions>
 
         <!-- 页头 -->
-        <StackPanel Grid.Row="0">
-            <TextBlock Text="AI 联动"
-                       FontFamily="{ThemeResource DisplayFontFamily}"
-                       FontSize="{ThemeResource FontSizeTitleLarge}"
-                       FontWeight="SemiBold"
-                       Foreground="{ThemeResource TextPrimaryBrush}" />
-            <TextBlock Text="允许本机 AI 助手（Skill）通过安全接口控制本软件：搜索、下载、校验、登录头、书籍管理、进程控制。软件需保持运行。"
-                       TextWrapping="Wrap"
-                       Foreground="{ThemeResource TextSecondaryBrush}" />
-        </StackPanel>
+        <TextBlock Grid.Row="0" Text="AI 联动"
+                   FontFamily="{ThemeResource DisplayFontFamily}"
+                   FontSize="{ThemeResource FontSizeTitleLarge}"
+                   FontWeight="SemiBold"
+                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
         <!-- 总开关卡 -->
         <Border Grid.Row="1"

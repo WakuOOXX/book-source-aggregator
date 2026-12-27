@@ -3,11 +3,32 @@
     x:Class="NovelDownloader.Views.LogSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     Background="Transparent">
+
+    <Page.Resources>
+        <Style x:Key="SectionCard" TargetType="toolkit:SettingsCard">
+            <Setter Property="Background" Value="{ThemeResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{ThemeResource CardCornerRadius}" />
+            <Setter Property="Padding" Value="{ThemeResource CardPadding}" />
+            <Setter Property="Foreground" Value="{ThemeResource TextPrimaryBrush}" />
+            <Setter Property="ContentAlignment" Value="Vertical" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style x:Key="SectionExpander" TargetType="toolkit:SettingsExpander">
+            <Setter Property="Background" Value="{ThemeResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource BorderBrush}" />
+            <Setter Property="CornerRadius" Value="{ThemeResource CardCornerRadius}" />
+            <Setter Property="Foreground" Value="{ThemeResource TextPrimaryBrush}" />
+            <Setter Property="IsExpanded" Value="True" />
+        </Style>
+    </Page.Resources>
 
     <!-- PageMargin 只挂根 Grid 一次, 行间距离由 RowSpacing 统一给 (子元素再挂会叠加成 40px) -->
     <Grid Margin="{ThemeResource PageMargin}" RowSpacing="{ThemeResource SpacingL}">
@@ -45,163 +66,132 @@
                 <ListBoxItem Content="数据与存储" Tag="storage" />
                 <ListBoxItem Content="关于" Tag="about" />
             </ListBox>
-        <ScrollViewer Grid.Column="1"
+        <ScrollViewer x:Name="SettingsScroll" Grid.Column="1"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="SettingsSections" Spacing="16">
                 <TextBlock x:Name="SettingsEmpty" Text="没有找到相关设置" Visibility="Collapsed" />
 
                 <!-- ============ 外观: 主题三选 ============ -->
-                <Border Tag="appearance 外观 主题 浅色 深色 隔行 新手导引" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
-                    <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE790;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="外观"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                <toolkit:SettingsCard Tag="appearance 外观 主题 浅色 深色 隔行 新手导引"
+                                       Header="外观" Style="{StaticResource SectionCard}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE790;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="主题"
+                                   FontSize="{ThemeResource FontSizeCaption}"
+                                   Foreground="{ThemeResource TextSecondaryBrush}" />
+                        <!--
+                          主题三选用普通 RadioButton + Checked 事件: RadioButtons 控件的
+                          SelectionChanged 在程序化选中 (含 UIA) 时不可靠, 而 RadioButton.Checked
+                          在真实点击与程序化 IsChecked=true 两条路径都会触发。
+                        -->
+                        <StackPanel Orientation="Horizontal" Spacing="24">
+                            <RadioButton x:Name="ThemeSystemRadio"
+                                         Content="跟随系统"
+                                         GroupName="ThemeGroup"
+                                         Tag="System"
+                                         AutomationProperties.Name="跟随系统主题"
+                                         Checked="ThemeRadio_Checked" />
+                            <RadioButton x:Name="ThemeLightRadio"
+                                         Content="浅色"
+                                         GroupName="ThemeGroup"
+                                         Tag="Light"
+                                         AutomationProperties.Name="浅色主题"
+                                         Checked="ThemeRadio_Checked" />
+                            <RadioButton x:Name="ThemeDarkRadio"
+                                         Content="深色"
+                                         GroupName="ThemeGroup"
+                                         Tag="Dark"
+                                         AutomationProperties.Name="深色主题"
+                                         Checked="ThemeRadio_Checked" />
                         </StackPanel>
-
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="主题"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
-                            <!--
-                              主题三选用普通 RadioButton + Checked 事件: RadioButtons 控件的
-                              SelectionChanged 在程序化选中 (含 UIA) 时不可靠, 而 RadioButton.Checked
-                              在真实点击与程序化 IsChecked=true 两条路径都会触发。
-                            -->
-                            <StackPanel Orientation="Horizontal" Spacing="24">
-                                <RadioButton x:Name="ThemeSystemRadio"
-                                             Content="跟随系统"
-                                             GroupName="ThemeGroup"
-                                             Tag="System"
-                                             AutomationProperties.Name="跟随系统主题"
-                                             Checked="ThemeRadio_Checked" />
-                                <RadioButton x:Name="ThemeLightRadio"
-                                             Content="浅色"
-                                             GroupName="ThemeGroup"
-                                             Tag="Light"
-                                             AutomationProperties.Name="浅色主题"
-                                             Checked="ThemeRadio_Checked" />
-                                <RadioButton x:Name="ThemeDarkRadio"
-                                             Content="深色"
-                                             GroupName="ThemeGroup"
-                                             Tag="Dark"
-                                             AutomationProperties.Name="深色主题"
-                                             Checked="ThemeRadio_Checked" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
-                                <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
-                            </StackPanel>
-                            <!-- v1.45.0: 列表质感开关 (隔行变色默认开; 命中列表不受影响) -->
-                            <ToggleSwitch x:Name="ZebraToggle"
-                                          Header="列表隔行变色"
-                                          OnContent="开" OffContent="关"
-                                          Toggled="Zebra_Toggled" />
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
+                            <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
                         </StackPanel>
+                        <!-- v1.45.0: 列表质感开关 (隔行变色默认开; 命中列表不受影响) -->
+                        <ToggleSwitch x:Name="ZebraToggle"
+                                      Header="列表隔行变色"
+                                      OnContent="开" OffContent="关"
+                                      Toggled="Zebra_Toggled" />
                     </StackPanel>
-                </Border>
+                </toolkit:SettingsCard>
 
                 <!-- ============ 日志: 详细程度三选 (v1.43) ============ -->
-                <Border Tag="performance 性能 日志 详细程度" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
-                    <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE9D9;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="日志"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="详细程度 (影响「日志」页输出密度)"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
-                            <StackPanel Orientation="Horizontal" Spacing="24">
-                                <RadioButton x:Name="LogLevelBrief" Content="简洁"
-                                             GroupName="LogLevelGroup" Tag="brief"
-                                             AutomationProperties.Name="简洁日志"
-                                             Checked="LogLevel_Checked" />
-                                <RadioButton x:Name="LogLevelStd" Content="标准"
-                                             GroupName="LogLevelGroup" Tag="std" IsChecked="True"
-                                             AutomationProperties.Name="标准日志"
-                                             Checked="LogLevel_Checked" />
-                                <RadioButton x:Name="LogLevelDetail" Content="详细（毫秒时间戳）"
-                                             GroupName="LogLevelGroup" Tag="detail"
-                                             AutomationProperties.Name="详细日志"
-                                             Checked="LogLevel_Checked" />
+                <toolkit:SettingsExpander x:Name="LogExpander" Tag="performance 性能 日志 详细程度 简洁 标准 毫秒 时间戳 输出密度"
+                                           Header="日志" Style="{StaticResource SectionExpander}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE9D9;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="详细程度 (影响「日志」页输出密度)"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextSecondaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="24">
+                                    <RadioButton x:Name="LogLevelBrief" Content="简洁"
+                                                 GroupName="LogLevelGroup" Tag="brief"
+                                                 AutomationProperties.Name="简洁日志"
+                                                 Checked="LogLevel_Checked" />
+                                    <RadioButton x:Name="LogLevelStd" Content="标准"
+                                                 GroupName="LogLevelGroup" Tag="std" IsChecked="True"
+                                                 AutomationProperties.Name="标准日志"
+                                                 Checked="LogLevel_Checked" />
+                                    <RadioButton x:Name="LogLevelDetail" Content="详细（毫秒时间戳）"
+                                                 GroupName="LogLevelGroup" Tag="detail"
+                                                 AutomationProperties.Name="详细日志"
+                                                 Checked="LogLevel_Checked" />
+                                </StackPanel>
+                                <TextBlock Text="简洁：仅记录开始、完成、失败；详细：记录全部日志并附加毫秒级时间戳。"
+                                           FontSize="{ThemeResource FontSizeCaption}"
+                                           Foreground="{ThemeResource TextTertiaryBrush}" />
                             </StackPanel>
-                            <TextBlock Text="简洁：仅记录开始、完成、失败；详细：记录全部日志并附加毫秒级时间戳。"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
+                        </toolkit:SettingsCard>
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
 
                 <!-- ============ 导出: 默认格式 (v1.43) ============ -->
-                <Border Tag="export 下载 导出 格式 TXT EPUB" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
-                    <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE898;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="导出"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="默认导出格式 (「自动」已按反馈移除)"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
-                            <StackPanel Orientation="Horizontal" Spacing="24">
-                                <RadioButton x:Name="ExportTxtRadio" Content="TXT"
-                                             GroupName="ExportFmtGroup" Tag="txt" IsChecked="True"
-                                             AutomationProperties.Name="默认导出 TXT"
-                                             Checked="ExportFmt_Checked" />
-                                <RadioButton x:Name="ExportEpubRadio" Content="EPUB"
-                                             GroupName="ExportFmtGroup" Tag="epub"
-                                             AutomationProperties.Name="默认导出 EPUB"
-                                             Checked="ExportFmt_Checked" />
-                            </StackPanel>
+                <toolkit:SettingsCard Tag="export 下载 导出 格式 TXT EPUB"
+                                       Header="导出" Style="{StaticResource SectionCard}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE898;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="TXT"
+                                   FontSize="{ThemeResource FontSizeCaption}"
+                                   Foreground="{ThemeResource TextSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="24">
+                            <RadioButton x:Name="ExportTxtRadio" Content="TXT"
+                                         GroupName="ExportFmtGroup" Tag="txt" IsChecked="True"
+                                         AutomationProperties.Name="默认导出 TXT"
+                                         Checked="ExportFmt_Checked" />
+                            <RadioButton x:Name="ExportEpubRadio" Content="EPUB"
+                                         GroupName="ExportFmtGroup" Tag="epub"
+                                         AutomationProperties.Name="默认导出 EPUB"
+                                         Checked="ExportFmt_Checked" />
                         </StackPanel>
                     </StackPanel>
-                </Border>
+                </toolkit:SettingsCard>
 
                 <!-- 书籍校验 -->
-                <Border Tag="review 书籍校验 广告 水印 分章 查词 归一化 数字 正则" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
+                <toolkit:SettingsCard Tag="review 书籍校验 广告 水印 分章 查词 归一化 数字 正则"
+                                       Header="书籍校验" Style="{StaticResource SectionCard}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE8D2;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsCard.HeaderIcon>
                     <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE8D2;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="书籍校验"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="广告" Click="Ads_Click" />
-                            <Button Content="分章与查词" Click="ReadingRules_Click" />
+                            <Button x:Name="AdsButton" Content="广告" Click="Ads_Click" />
+                            <Button x:Name="ReadingRulesButton" Content="分章与查词" Click="ReadingRules_Click" />
                         </StackPanel>
                         <TextBlock Text="校验比对时抹平排版/字形差异(全半角、繁简、零宽字符、标点、空白)。HTML 实体还原始终生效, 不受此开关影响。"
                                    TextWrapping="Wrap"
                                    FontSize="{ThemeResource FontSizeCaption}"
                                    Foreground="{ThemeResource TextSecondaryBrush}" />
                         <ToggleSwitch x:Name="NormEquivToggle"
-                                      Header="归一化等价层"
+                                      Header="忽略排版和字形差异"
                                       OnContent="开" OffContent="关"
                                       Toggled="NormEquiv_Toggled" />
                         <ToggleSwitch x:Name="NormDigitsToggle"
@@ -209,72 +199,54 @@
                                       OnContent="开" OffContent="关"
                                       Toggled="NormDigits_Toggled" />
                     </StackPanel>
-                </Border>
-                <Border Tag="about 关于 版本 JS引擎 后端" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
-                    <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE946;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="关于"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-                        </StackPanel>
+                </toolkit:SettingsCard>
+                <toolkit:SettingsCard Tag="about 关于 版本 JS引擎 后端"
+                                       Header="关于" Style="{StaticResource SectionCard}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE946;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsCard.HeaderIcon>
+                    <Grid ColumnSpacing="16" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                        <Grid ColumnSpacing="16" RowSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="应用版本"
+                                   Foreground="{ThemeResource TextTertiaryBrush}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding AppVersion}"
+                                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="应用版本"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding AppVersion}"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="后端版本"
+                                   Foreground="{ThemeResource TextTertiaryBrush}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BackendVersion}"
+                                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="后端版本"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BackendVersion}"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="JS 引擎"
+                                   Foreground="{ThemeResource TextTertiaryBrush}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding JsEngineStatus}"
+                                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="JS 引擎"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding JsEngineStatus}"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="后端摘要"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BackendSummary}"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="后端摘要"
+                                   Foreground="{ThemeResource TextTertiaryBrush}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BackendSummary}"
+                                   TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextSecondaryBrush}" />
+                    </Grid>
+                </toolkit:SettingsCard>
 
                 <!-- ============ 数据 ============ -->
-                <Border Tag="storage 数据 存储 目录 缓存 清除" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
+                <toolkit:SettingsCard Tag="storage 数据 存储 目录 缓存 清除"
+                                       Header="数据" Style="{StaticResource SectionCard}">
+                    <toolkit:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE8B7;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsCard.HeaderIcon>
                     <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE8B7;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="数据"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-                        </StackPanel>
-
                         <StackPanel Spacing="4">
                             <TextBlock Text="数据存储目录"
                                        FontSize="{ThemeResource FontSizeCaption}"
@@ -345,62 +317,43 @@
                                     Click="ClearDataButton_Click" />
                         </StackPanel>
                     </StackPanel>
-                </Border>
+                </toolkit:SettingsCard>
 
                 <!-- ============ 高级: 并发档位 ============ -->
-                <Border Tag="performance 性能 搜索 校验 下载 并发" Background="{ThemeResource CardBrush}"
-                        BorderBrush="{ThemeResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="{ThemeResource CardCornerRadius}"
-                        Padding="{ThemeResource CardPadding}">
-                    <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE9D5;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                            <TextBlock Text="并发默认档"
-                                       VerticalAlignment="Center"
-                                       FontWeight="SemiBold"
-                                       Foreground="{ThemeResource TextPrimaryBrush}" />
-                        </StackPanel>
-                        <TextBlock Text="同时向站点发出的请求数上限。留空 = 默认(搜索/校验 384, 下载 10)。并发越大越快, 也越容易触发站点限流; 被大量封源时可先调小。"
-                                   TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextSecondaryBrush}" />
-                        <StackPanel Orientation="Horizontal" Spacing="16">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="搜索并发"
-                                           FontSize="{ThemeResource FontSizeCaption}"
-                                           Foreground="{ThemeResource TextTertiaryBrush}" />
-                                <muxc:NumberBox Value="{Binding SearchWorkers, Mode=TwoWay}"
-                                                Minimum="2" Maximum="512"
-                                                SpinButtonPlacementMode="Compact"
-                                                SmallChange="16" LargeChange="64"
-                                                MinWidth="110"
-                                                AutomationProperties.Name="搜索并发" />
-                            </StackPanel>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="校验并发"
-                                           FontSize="{ThemeResource FontSizeCaption}"
-                                           Foreground="{ThemeResource TextTertiaryBrush}" />
-                                <muxc:NumberBox Value="{Binding VerifyWorkers, Mode=TwoWay}"
-                                                Minimum="2" Maximum="512"
-                                                SpinButtonPlacementMode="Compact"
-                                                SmallChange="16" LargeChange="64"
-                                                MinWidth="110"
-                                                AutomationProperties.Name="校验并发" />
-                            </StackPanel>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="下载并发"
-                                           FontSize="{ThemeResource FontSizeCaption}"
-                                           Foreground="{ThemeResource TextTertiaryBrush}" />
-                                <muxc:NumberBox Value="{Binding DownloadWorkers, Mode=TwoWay}"
-                                                Minimum="2" Maximum="512"
-                                                SpinButtonPlacementMode="Compact"
-                                                SmallChange="2" LargeChange="10"
-                                                MinWidth="110"
-                                                AutomationProperties.Name="下载并发" />
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
+                <toolkit:SettingsExpander x:Name="WorkersExpander" Tag="performance 性能 搜索 校验 下载 并发 默认档 请求数上限 搜索并发 校验并发 下载并发"
+                                           Header="并发默认档"
+                                           Description="同时向站点发出的请求数上限。留空 = 默认(搜索/校验 384, 下载 10)。并发越大越快, 也越容易触发站点限流; 被大量封源时可先调小。"
+                                           Style="{StaticResource SectionExpander}">
+                    <toolkit:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE9D5;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
+                    </toolkit:SettingsExpander.HeaderIcon>
+                    <toolkit:SettingsExpander.Items>
+                        <toolkit:SettingsCard Header="搜索并发">
+                            <muxc:NumberBox Value="{Binding SearchWorkers, Mode=TwoWay}"
+                                            Minimum="2" Maximum="512"
+                                            SpinButtonPlacementMode="Compact"
+                                            SmallChange="16" LargeChange="64"
+                                            MinWidth="110"
+                                            AutomationProperties.Name="搜索并发" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard Header="校验并发">
+                            <muxc:NumberBox Value="{Binding VerifyWorkers, Mode=TwoWay}"
+                                            Minimum="2" Maximum="512"
+                                            SpinButtonPlacementMode="Compact"
+                                            SmallChange="16" LargeChange="64"
+                                            MinWidth="110"
+                                            AutomationProperties.Name="校验并发" />
+                        </toolkit:SettingsCard>
+                        <toolkit:SettingsCard Header="下载并发">
+                            <muxc:NumberBox Value="{Binding DownloadWorkers, Mode=TwoWay}"
+                                            Minimum="2" Maximum="512"
+                                            SpinButtonPlacementMode="Compact"
+                                            SmallChange="2" LargeChange="10"
+                                            MinWidth="110"
+                                            AutomationProperties.Name="下载并发" />
+                        </toolkit:SettingsCard>
+                    </toolkit:SettingsExpander.Items>
+                </toolkit:SettingsExpander>
             </StackPanel>
         </ScrollViewer>
         </Grid>

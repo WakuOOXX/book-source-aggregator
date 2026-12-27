@@ -31,16 +31,27 @@ Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Le
 
 首次启动会播种一份内置书源清单，直接搜书就行；也可以去「书源」页放自己的 Legado JSON。安装包把 WinUI 前端、冻结的 Python 后端和 JS 引擎全打包了，目标机器不用装 Python 或 .NET。卸载只删程序本身，不动书源、下载的书和登录头。
 
-想从源码跑：
+从源码运行需要先安装 uv 并将它加入 PATH。uv 会使用 Python 3.12。
 
 ```bash
 git clone https://github.com/WakuOOXX/book-source-aggregator.git
 cd book-source-aggregator
-pip install requests beautifulsoup4 lxml websocket-client curl_cffi ftfy opencc regex
-pip install mini-racer        # 可选, 装了就解锁带 JS 的书源
-python server.py              # JSONL 后端, 正常由 WinUI 前端自动拉起
-python cli.py                 # 或直接用命令行版
+uv sync --locked                        # 基础环境，Python 3.12
+uv run --locked python cli.py           # 命令行版
+uv run --locked python server.py        # 独立调试 JSONL 后端
+uv sync --locked --extra js             # 启用带 JS 的书源
+uv run --locked --extra js python cli.py
 ```
+
+基础环境包含用于繁简转换的 `opencc`。需要 JS 时，后续 `uv run` 也要带 `--extra js`。修改依赖后运行 `uv lock`，将 `pyproject.toml` 和 `uv.lock` 一起纳入版本管理。开发检查用以下命令。
+
+```powershell
+uv run --locked --extra js ruff check .
+uv run --locked --extra js ruff format --check cli.py  # 按实际修改的文件替换
+uv run --locked --extra js python -m pytest tests
+```
+
+在 Windows PowerShell 中执行 `.\.venv\Scripts\Activate.ps1`，从同一终端启动 WinUI 调试程序，让它通过 PATH 找到项目的 Python。制作安装包运行 `.\build-installer.bat`，脚本按同一份 `uv.lock` 同步独立的 `.build-venv`，包含 JS 引擎和 PyInstaller。
 
 WinUI 3 前端在 `frontends/winui/`，要 .NET 8 SDK 和 Windows 11：
 

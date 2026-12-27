@@ -56,7 +56,7 @@ public sealed class AuthViewModel : ObservableObject
     private string _detailTitle = "未选中 · 在左侧列表点选站点（可多选）";
     private string _editCookie = "";
     private string _editHeaderJson = "";
-    private string _fetchStatus = "就绪: 选中单个站点后可「浏览器登录抓取」";
+    private string _fetchStatus = "";
     private string _fetchButtonText = "浏览器登录抓取";
     private string _fetchPhase = "idle";      // idle / launching / launched / capturing
     private string _grabHost = "";
@@ -692,7 +692,7 @@ public sealed class AuthViewModel : ObservableObject
         {
             FinishBatch(_batchAuto
                 ? $"全自动完成: 处理 {_paraTotal} 站 · 抓到并保存 {_paraDone} 站。"
-                : $"批量抓取结束: 共处理 {_hosts.Count} 个站点, Cookie 已全部注入。");
+                : $"批量抓取结束，共处理 {_hosts.Count} 个站点。");
             return null;
         }
 

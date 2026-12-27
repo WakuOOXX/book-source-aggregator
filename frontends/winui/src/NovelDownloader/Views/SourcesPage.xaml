@@ -31,16 +31,11 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                <TextBlock Text="书源管理"
-                           FontFamily="{ThemeResource DisplayFontFamily}"
-                           FontSize="{ThemeResource FontSizeTitleLarge}"
-                           FontWeight="SemiBold"
-                           Foreground="{ThemeResource TextPrimaryBrush}" />
-                <TextBlock Text="校验书源文件、查看有效/失效源、移出或添加书源。校验进行中切换页面不中断。"
-                           TextWrapping="Wrap"
-                           Foreground="{ThemeResource TextSecondaryBrush}" />
-            </StackPanel>
+            <TextBlock Grid.Column="0" VerticalAlignment="Center" Text="书源管理"
+                   FontFamily="{ThemeResource DisplayFontFamily}"
+                   FontSize="{ThemeResource FontSizeTitleLarge}"
+                   FontWeight="SemiBold"
+                   Foreground="{ThemeResource TextPrimaryBrush}" />
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                 <Button x:Name="ClearVerifyButton"

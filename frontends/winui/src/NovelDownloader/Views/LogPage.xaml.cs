@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage;
 using Windows.Storage.Pickers;
@@ -12,7 +11,7 @@ using NovelDownloader.ViewModels;
 namespace NovelDownloader.Views;
 
 /// <summary>
-/// 日志页 (v1.43): 全量运行日志, 来源 chips 筛选 + 导出 txt + 清空。
+/// 日志页 (v1.43): 全量运行日志, 来源 筛选 + 导出 txt + 清空。
 /// 数据由 EventRouter 投入 LogViewModel; 详细程度在设置页调整。
 /// </summary>
 public sealed partial class LogPage : Page
@@ -28,7 +27,7 @@ public sealed partial class LogPage : Page
         DataContext = ViewModel;
         InitializeComponent();
 
-        // v1.45.0: 「自动滚动」此前只在进页/切 chip 时手动滚一次, 从未订阅
+        // v1.45.0: 「自动滚动」此前只在进页/切换筛选时手动滚一次, 从未订阅
         // Lines.CollectionChanged —— 勾了自动滚动也不跟随新日志(功能实际失效)。
         ViewModel.Lines.CollectionChanged += OnLinesChanged;
 
@@ -40,6 +39,7 @@ public sealed partial class LogPage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        SourceFilter.SelectedItem = SourceFilter.Items.FirstOrDefault(item => (string)item.Tag == ViewModel.Filter) ?? SourceFilter.Items[0];
         ViewModel.Rebuild();
         ScrollToBottom();
     }
@@ -75,20 +75,10 @@ public sealed partial class LogPage : Page
 
     // ------------------------------------------------------------ 筛选/操作 --
 
-    private void Chip_Click(object sender, RoutedEventArgs e)
+    private void SourceFilter_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs e)
     {
-        if (sender is not ToggleButton chip)
-        {
-            return;
-        }
-
-        // chips 单选互斥: 点击已选中的保持, 其余取消。
-        foreach (var tb in new[] { ChipAll, ChipVerify, ChipSearch, ChipDownload, ChipAuth, ChipBridge })
-        {
-            tb.IsChecked = tb == chip;
-        }
-
-        ViewModel.Filter = chip.Tag as string ?? "";
+        if (sender.SelectedItem?.Tag is not string filter) return;
+        ViewModel.Filter = filter;
         ScrollToBottom();
     }
 

@@ -14,10 +14,10 @@
             <Button Content="返回设置" Click="Back_Click" />
             <TextBlock Text="书籍校验" VerticalAlignment="Center" />
         </StackPanel>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
-            <Button Content="广告" Click="Ads_Click" />
-            <Button Content="分章与查词" Click="Reading_Click" />
-        </StackPanel>
+        <SelectorBar Grid.Row="1" x:Name="RulesBar" SelectionChanged="RulesBar_SelectionChanged">
+            <SelectorBarItem x:Name="AdsTab" Text="广告" />
+            <SelectorBarItem x:Name="ReadingTab" Text="分章与查词" />
+        </SelectorBar>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12">
                 <InfoBar x:Name="Feedback" IsOpen="False" />

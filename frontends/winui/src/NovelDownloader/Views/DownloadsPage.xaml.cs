@@ -4,13 +4,13 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using NovelDownloader.Services;
 using NovelDownloader.Services.Backend;
 using NovelDownloader.ViewModels;
+using WinUI.TableView;
 
 namespace NovelDownloader.Views;
 
@@ -41,7 +41,12 @@ public sealed partial class DownloadsPage : Page
 
         // v1.45.0: 卡片阴影 (只给卡片, 不给行) + 隔行变色。
         CardElevation.Attach(ListCard);
-        ZebraRowStyle.Attach(FilesView);
+        if ((App.Settings?.GetOption(SettingsStore.OptZebra, true) ?? true)
+            && Application.Current.Resources.TryGetValue("AltRowBrush", out var brush) && brush is Brush alternate)
+        {
+            FilesView.AlternateRowBackground = alternate;
+        }
+        SyncSortDirection();
     }
 
     private MarqueeSelection? _marquee;
@@ -87,11 +92,40 @@ public sealed partial class DownloadsPage : Page
 
     // ------------------------------------------------------- 表头排序 --
 
-    private void SortName_Click(object sender, RoutedEventArgs e) => ViewModel.ToggleSort("name");
+    private void FilesView_Sorting(object? sender, TableViewSortingEventArgs e)
+    {
+        // 使用文件原始字节数和时间戳排序，并沿用跨页保存的排序方向。
+        e.Handled = true;
+        ViewModel.ToggleSort(e.Column.SortMemberPath switch
+        {
+            nameof(DownloadBookRow.Name) => "name",
+            nameof(DownloadBookRow.SizeBytes) => "size",
+            nameof(DownloadBookRow.ModifiedAt) => "time",
+            _ => ""
+        });
+        SyncSortDirection();
+    }
 
-    private void SortSize_Click(object sender, RoutedEventArgs e) => ViewModel.ToggleSort("size");
+    private void SyncSortDirection()
+    {
+        foreach (var column in FilesView.Columns)
+        {
+            column.SortDirection = column.SortMemberPath == ViewModel.SortMember
+                ? ViewModel.SortDescending ? SortDirection.Descending : SortDirection.Ascending
+                : null;
+        }
+    }
 
-    private void SortTime_Click(object sender, RoutedEventArgs e) => ViewModel.ToggleSort("time");
+    private void FilesView_RowContextFlyoutOpening(object? sender, TableViewRowContextFlyoutEventArgs e)
+    {
+        if (e.Flyout is MenuFlyout menu)
+        {
+            foreach (var item in menu.Items)
+            {
+                item.DataContext = e.Item;
+            }
+        }
+    }
 
     private void OpenDir_Click(object sender, RoutedEventArgs e)
     {
@@ -112,8 +146,11 @@ public sealed partial class DownloadsPage : Page
         }
     }
 
-    private async void FilesView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-        => await UiGuard.Run("打开已下载的书", async () => await OpenRowAsync(FilesView.SelectedItem as DownloadBookRow));
+    private async void FilesView_CellDoubleTapped(object? sender, TableViewCellDoubleTappedEventArgs e)
+        => await UiGuard.Run("打开已下载的书", async () =>
+        {
+            if (e.Item is DownloadBookRow row) await OpenRowAsync(row);
+        });
 
     // ------------------------------------------------------- 行级右键菜单 --
 
