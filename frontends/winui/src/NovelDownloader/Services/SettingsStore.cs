@@ -134,9 +134,9 @@ public sealed class SettingsStore
         { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify, OptBridgeEnabled,
           OptNormEquiv, OptNormDigits, OptZebra };
     private static readonly string[] KnownStringKeys =
-        { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel };
+        { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel, "settings_categories" };
     private static readonly string[] KnownIntKeys =
-        { OptSearchWorkers, OptVerifyWorkers, OptDownloadWorkers };
+        { OptSearchWorkers, OptVerifyWorkers, OptDownloadWorkers, "ui_text_size", "ui_accent" };
 
     private readonly Dictionary<string, object?> _options = new();
 

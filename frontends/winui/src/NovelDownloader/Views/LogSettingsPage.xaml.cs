@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using System.Diagnostics;
 using System.IO;
 using Microsoft.UI.Xaml;
@@ -27,7 +30,9 @@ public sealed partial class LogSettingsPage : Page
         ViewModel.DirMigrated += OnDirMigrated;
         ViewModel.ClearFinished += OnClearFinished;
         InitializeComponent();
-        SettingsNavigation.SelectedIndex = 0;
+        AccentChoice.SelectedIndex = MainWindow.AccentIndex;
+        PageScale.SelectedIndex = MainWindow.TextSizeIndex;
+        InitializeCategories();
     }
 
     protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -103,7 +108,7 @@ public sealed partial class LogSettingsPage : Page
     private void OpenRules(string tab, Button source)
     {
         var location = new SettingsLocation(
-            (SettingsNavigation.SelectedItem as ListBoxItem)?.Tag as string,
+            _activeCategory,
             SettingsSearch.Text, LogExpander.IsExpanded, WorkersExpander.IsExpanded,
             SettingsScroll.VerticalOffset, source.Name);
         var frame = Frame;
@@ -129,65 +134,275 @@ public sealed partial class LogSettingsPage : Page
 
     private void RestoreLocation(SettingsLocation location)
     {
-        // 先选分类再填查询，避免分类变更清空搜索。最后覆盖搜索触发的自动展开。
-        foreach (ListBoxItem item in SettingsNavigation.Items)
-        {
-            if (item.Tag as string != location.Category) continue;
-            SettingsNavigation.SelectedItem = item;
-            break;
-        }
+        _restoring = true;
         SettingsSearch.Text = location.Query;
         ApplySettingsFilter();
+        LogExpander.IsExpanded = location.LogExpanded;
+        WorkersExpander.IsExpanded = location.WorkersExpanded;
+        Highlight(location.Category);
         var source = location.SourceButton == nameof(AdsButton) ? AdsButton : ReadingRulesButton;
-        // Frame 在返回过渡中会将默认焦点给首个输入框。仅重定向本次进入页面的焦点。
-        GettingFocus += OnInitialFocus;
-        void OnInitialFocus(UIElement sender, Microsoft.UI.Xaml.Input.GettingFocusEventArgs args)
-        {
-            GettingFocus -= OnInitialFocus;
-            if (args.NewFocusedElement == SettingsSearch && source.ActualHeight > 0)
-                args.TrySetNewFocusedElement(source);
-        }
 
+        // 等待 Frame 的默认焦点与展开项布局完成，再按快照还原视口。
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            GettingFocus -= OnInitialFocus;
             if (!IsLoaded) return;
-            LogExpander.IsExpanded = location.LogExpanded;
-            WorkersExpander.IsExpanded = location.WorkersExpanded;
             SettingsScroll.UpdateLayout();
-            if (source.ActualHeight <= 0 || !source.Focus(FocusState.Keyboard))
+            SettingsScroll.ChangeView(null, location.Offset, null, true);
+            SettingsScroll.UpdateLayout();
+            var top = source.TransformToVisual(SettingsScroll).TransformPoint(default).Y;
+            if (source.ActualHeight <= 0 || top < 0 ||
+                top + source.ActualHeight > SettingsScroll.ViewportHeight ||
+                !source.Focus(FocusState.Keyboard))
                 SettingsSearch.Focus(FocusState.Keyboard);
             SettingsScroll.ChangeView(null, location.Offset, null, true);
+            _restoring = false;
         });
     }
 
-    private void SettingsFilter_Changed(object sender, RoutedEventArgs e)
+    private void AccentChoice_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (SettingsSections is null || SettingsSearch is null || SettingsNavigation is null)
-            return;
-        if (ReferenceEquals(sender, SettingsNavigation) && SettingsSearch.Text.Length > 0)
-            SettingsSearch.Text = "";
+        if (AccentChoice is { SelectedIndex: >= 0 })
+            MainWindow.SetAccent(AccentChoice.SelectedIndex);
+    }
+
+    private void PageScale_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (PageScale is { SelectedIndex: >= 0 })
+            MainWindow.SetTextSize(PageScale.SelectedIndex);
+    }
+
+    private const string CategoriesKey = "settings_categories";
+    private static readonly Dictionary<string, string> CategoryNames = new()
+    {
+        ["appearance"] = "外观",
+        ["export"] = "下载与导出",
+        ["review"] = "书籍校验",
+        ["performance"] = "性能与日志",
+        ["storage"] = "数据与存储",
+        ["about"] = "关于"
+    };
+
+    private readonly Dictionary<string, StackPanel> _sections = new();
+    private readonly Dictionary<string, ToggleButton> _links = new();
+    private readonly List<string> _order = new();
+    private readonly HashSet<string> _hidden = new();
+    private string? _activeCategory;
+    private bool _restoring;
+    private bool _jumping;
+    private string _appliedQuery = "";
+
+    private void InitializeCategories()
+    {
+        var saved = App.Settings?.GetOption(CategoriesKey, "") ?? "";
+        foreach (var entry in saved.Split(','))
+        {
+            var id = entry.TrimStart('-');
+            if (!CategoryNames.ContainsKey(id) || _order.Contains(id)) continue;
+            _order.Add(id);
+            if (entry.StartsWith('-')) _hidden.Add(id);
+        }
+        _order.AddRange(CategoryNames.Keys.Except(_order).ToArray());
+        if (_hidden.Count == _order.Count) _hidden.Clear();
+
+        var cards = SettingsSections.Children.OfType<FrameworkElement>()
+            .Where(card => card.Tag is string).ToArray();
+        foreach (var card in cards)
+            SettingsSections.Children.Remove(card);
+
+        foreach (var (id, title) in CategoryNames)
+        {
+            var link = new ToggleButton
+            {
+                Content = title, Tag = id, HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 36
+            };
+            ToolTipService.SetToolTip(link, title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(link, title);
+            link.Click += (_, _) => JumpTo(id);
+            _links.Add(id, link);
+            var group = new StackPanel { Spacing = 8 };
+            group.Children.Add(new TextBlock { Text = title, FontSize = 17,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            foreach (var card in cards.Where(c => ((string)c.Tag).StartsWith(id + " ", StringComparison.Ordinal)))
+                group.Children.Add(card);
+            _sections.Add(id, group);
+        }
+        ArrangeCategories();
+    }
+
+    private void ArrangeCategories()
+    {
+        SettingsNavigation.Children.Clear();
+        foreach (var group in _sections.Values)
+            SettingsSections.Children.Remove(group);
+        foreach (var id in _order)
+        {
+            if (!_hidden.Contains(id)) SettingsNavigation.Children.Add(_links[id]);
+            SettingsSections.Children.Add(_sections[id]);
+        }
         ApplySettingsFilter();
+    }
+
+    private void Body_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 820;
+        DirectoryColumn.Width = new GridLength(compact ? 112 : 164);
+        SettingsBody.ColumnSpacing = compact ? 8 : 16;
+        foreach (var link in _links.Values)
+            link.Padding = new Thickness(compact ? 6 : 14, 6, 6, 6);
+        UpdateLastSection();
+    }
+
+    private void UpdateLastSection()
+    {
+        // 让最后一个短分区也能滚到视口顶端。
+        var last = _order.LastOrDefault(id => _sections[id].Visibility == Visibility.Visible);
+        foreach (var (id, group) in _sections)
+            group.MinHeight = id == last ? SettingsScroll.ActualHeight : 0;
+    }
+
+    private void Highlight(string? category)
+    {
+        _activeCategory = category;
+        foreach (var (id, link) in _links)
+            link.IsChecked = id == category;
+    }
+
+    private void SettingsScroll_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+    {
+        // 手动滚动逐帧联动。目录动画只在结束时按实际落点校准。
+        if (_restoring || (_jumping && e.IsIntermediate)) return;
+        _jumping = false;
+        var current = _order.LastOrDefault(id => _sections[id].Visibility == Visibility.Visible &&
+            _sections[id].TransformToVisual(SettingsScroll).TransformPoint(default).Y <= 2);
+        if (current != null && current != _activeCategory) Highlight(current);
+    }
+
+    private void JumpTo(string id)
+    {
+        SettingsSearch.Text = "";
+        if (_appliedQuery.Length > 0) ApplySettingsFilter();
+        SettingsScroll.UpdateLayout();
+        var y = _sections[id].TransformToVisual(SettingsSections).TransformPoint(default).Y;
+        Highlight(id);
+        var animate = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        _jumping = animate && Math.Abs(SettingsScroll.VerticalOffset - y) > 1;
+        if (!SettingsScroll.ChangeView(null, y, null, !animate))
+            _jumping = false;
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsSearch.Text = "";
+        SettingsSearch.Focus(FocusState.Keyboard);
+    }
+
+    private void SettingsFilter_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (_sections.Count == 0 || _restoring || SettingsSearch.Text == _appliedQuery) return;
+        ApplySettingsFilter();
+        SettingsScroll.ChangeView(null, 0, null, true);
     }
 
     private void ApplySettingsFilter()
     {
-        var query = SettingsSearch.Text.Trim();
-        var selected = (SettingsNavigation.SelectedItem as ListBoxItem)?.Tag as string ?? "appearance";
-        var found = false;
-        foreach (var section in SettingsSections.Children)
+        _jumping = false;
+        _appliedQuery = SettingsSearch.Text;
+        var query = _appliedQuery.Trim();
+        string? first = null;
+        foreach (var id in _order)
         {
-            if (section is not FrameworkElement { Tag: string keywords } card)
-                continue;
-            var visible = query.Length > 0
-                ? keywords.Contains(query, StringComparison.OrdinalIgnoreCase)
-                : keywords.StartsWith(selected + " ", StringComparison.Ordinal);
-            card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            if (visible && query.Length > 0 && card is CommunityToolkit.WinUI.Controls.SettingsExpander expander)
-                expander.IsExpanded = true;
-            found |= visible;
+            var group = _sections[id];
+            var found = false;
+            foreach (var card in group.Children.OfType<FrameworkElement>())
+            {
+                if (card.Tag is not string keywords) continue;
+                var hit = !_hidden.Contains(id) && (query.Length == 0 ||
+                    CategoryNames[id].Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    keywords.Contains(query, StringComparison.OrdinalIgnoreCase));
+                card.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
+                if (hit && query.Length > 0 && card is CommunityToolkit.WinUI.Controls.SettingsExpander expander)
+                    expander.IsExpanded = true;
+                found |= hit;
+            }
+            group.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
+            // 无匹配仍允许点击目录退出搜索。
+            _links[id].Opacity = found ? 1 : 0.48;
+            if (found) first ??= id;
         }
-        SettingsEmpty.Visibility = found ? Visibility.Collapsed : Visibility.Visible;
+        SettingsEmpty.Visibility = first == null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLastSection();
+        Highlight(first);
+    }
+
+    private async void ManageCategories_Click(object sender, RoutedEventArgs e)
+        => await UiGuard.Run("管理分类", ManageCategoriesAsync);
+
+    private async System.Threading.Tasks.Task ManageCategoriesAsync()
+    {
+        var order = _order.ToList();
+        var hidden = new HashSet<string>(_hidden);
+        var rows = new StackPanel { Spacing = 6 };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = "管理分类", Content = rows,
+            PrimaryButtonText = "完成", CloseButtonText = "取消"
+        };
+
+        void RenderRows()
+        {
+            rows.Children.Clear();
+            foreach (var id in order)
+            {
+                var row = new Grid { ColumnSpacing = 6 };
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var check = new CheckBox { Content = CategoryNames[id], IsChecked = !hidden.Contains(id) };
+                check.Click += (_, _) =>
+                {
+                    if (check.IsChecked == true) hidden.Remove(id);
+                    else hidden.Add(id);
+                    dialog.IsPrimaryButtonEnabled = hidden.Count < order.Count;
+                };
+                row.Children.Add(check);
+                foreach (var step in new[] { -1, 1 })
+                {
+                    var label = step < 0 ? "上移" : "下移";
+                    var next = order.IndexOf(id) + step;
+                    var move = new Button { Content = label, IsEnabled = next >= 0 && next < order.Count };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(move, label + CategoryNames[id]);
+                    Grid.SetColumn(move, step < 0 ? 1 : 2);
+                    move.Click += (_, _) =>
+                    {
+                        order.Remove(id);
+                        order.Insert(next, id);
+                        RenderRows();
+                    };
+                    row.Children.Add(move);
+                }
+                rows.Children.Add(row);
+            }
+            var reset = new Button { Content = "恢复默认" };
+            reset.Click += (_, _) =>
+            {
+                order = CategoryNames.Keys.ToList();
+                hidden.Clear();
+                dialog.IsPrimaryButtonEnabled = true;
+                RenderRows();
+            };
+            rows.Children.Add(reset);
+        }
+
+        RenderRows();
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        _order.Clear();
+        _order.AddRange(order);
+        _hidden.Clear();
+        _hidden.UnionWith(hidden);
+        App.Settings?.SetOption(CategoriesKey, string.Join(",", order.Select(id => hidden.Contains(id) ? "-" + id : id)));
+        ArrangeCategories();
+        SettingsScroll.ChangeView(null, 0, null, true);
     }
 
     private void NormEquiv_Toggled(object sender, RoutedEventArgs e)

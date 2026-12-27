@@ -1,0 +1,7 @@
+/output/
+/data/
+/harness/settings/*
+!/harness/settings/Run.ps1
+!/harness/settings/App.xaml.cs
+!/harness/settings/Probe.cs
+!/harness/settings/Directory.Build.props

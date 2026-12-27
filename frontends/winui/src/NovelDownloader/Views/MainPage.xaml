@@ -92,36 +92,44 @@
 
         <!-- ==================== 计数行 + 结果选择工具 ==================== -->
         <!-- ==================== 计数行 + 结果选择工具 ==================== -->
-        <Grid Grid.Row="3" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Grid Grid.Row="3" Margin="0,0,0,8" RowSpacing="4">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid ColumnSpacing="10" VerticalAlignment="Center" Margin="0,0,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <!-- v1.43 多会话: 当前视图对应的搜索会话徽标 (进程页可一键返回) -->
-                <Border x:Name="SessionBadgeBorder"
+                <Border x:Name="SessionBadgeBorder" HorizontalAlignment="Left"
+                        ToolTipService.ToolTip="{Binding SessionBadge}"
                         Background="{ThemeResource AccentLightBrush}"
                         CornerRadius="10"
                         Padding="10,3">
-                    <TextBlock Text="{Binding SessionBadge}"
+                    <TextBlock Text="{Binding SessionBadge}" TextTrimming="CharacterEllipsis"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource AccentTextBrush}" />
                 </Border>
-                <Border Background="{ThemeResource AccentLightBrush}"
+                <Border Grid.Column="1" Background="{ThemeResource AccentLightBrush}"
                         CornerRadius="10"
                         Padding="10,3">
                     <TextBlock Text="{Binding HitBadgeText}"
                                FontSize="{ThemeResource FontSizeCaption}"
                                Foreground="{ThemeResource AccentTextBrush}" />
                 </Border>
-                <TextBlock Text="{Binding SelectedBadgeText}"
+                <TextBlock Grid.Column="2" Text="{Binding SelectedBadgeText}"
                            VerticalAlignment="Center"
                            Foreground="{ThemeResource TextTertiaryBrush}" />
-                <!-- 选择操作提示内联在徽标旁 (原挂在 ListView 上的悬停气泡已去) -->
-                <TextBlock Text="按住拖动框选 · Ctrl 加选 · Shift 连选 · Esc 清空"
-                           Margin="8,0,0,0"
-                           VerticalAlignment="Center"
-                           FontSize="{ThemeResource FontSizeCaption}"
-                           Foreground="{ThemeResource TextTertiaryBrush}" />
-            </StackPanel>
+            </Grid>
 
-            <StackPanel Orientation="Horizontal" Spacing="8"
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button Content="全选" MinWidth="0" Click="SelectAll_Click" />
                 <Button Content="反选" MinWidth="0" Click="InvertSelection_Click" />
@@ -137,6 +145,10 @@
                           AutomationProperties.Name="书源分组"
                           SelectedItem="{Binding SourceGroup, Mode=TwoWay}" />
             </StackPanel>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Text="按住拖动框选 · Ctrl 加选 · Shift 连选 · Esc 清空"
+                           VerticalAlignment="Center"
+                           FontSize="{ThemeResource FontSizeCaption}"
+                           Foreground="{ThemeResource TextTertiaryBrush}" />
         </Grid>
 
         <!-- ==================== 结果区: WinUI 表格 = 定宽表头 Grid + ListView(ItemTemplate 定宽 Grid) ====================

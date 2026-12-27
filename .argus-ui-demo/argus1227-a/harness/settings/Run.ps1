@@ -1,0 +1,39 @@
+$ErrorActionPreference = 'Stop'
+$src = Resolve-Path "$PSScriptRoot/../../../../frontends/winui/src/NovelDownloader"
+$env:ARGUS_SETTINGS_DIR = Join-Path $PSScriptRoot "../../data/settings"
+$env:NUGET_PACKAGES = (Get-Content "$src/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable).packageFolders.Keys | Select-Object -First 1
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+Push-Location $PSScriptRoot
+try {
+    New-Item -ItemType Directory -Force -Path Themes,Views,Services,ViewModels,Converters,$env:ARGUS_SETTINGS_DIR | Out-Null
+    Copy-Item "$src/app.manifest","$src/App.xaml" .
+    Copy-Item "$src/Themes/Colors.xaml" Themes
+    Copy-Item "$src/Views/ReadingRulesPage.xaml*","$src/Views/LogSettingsPage.xaml" Views
+    Copy-Item "$src/Converters/*.cs" Converters -Exclude VerifyStateToBrushConverter.cs
+    Copy-Item "$src/ViewModels/LogSettingsViewModel.cs","$src/ViewModels/ObservableObject.cs" ViewModels
+    Copy-Item "$src/Services/Backend/BackendEvents.cs" Services
+    $store = (Get-Content "$src/Services/SettingsStore.cs" -Raw) -replace '(?m)^        (Save|Load)\(\);', '        // In memory only.'
+    $store.Replace('DirectoryPath = directory ?? Path.Combine(', 'DirectoryPath = directory ?? throw new InvalidOperationException(); /*').Replace('AppFolderName);','AppFolderName); */') | Set-Content Services/SettingsStore.cs
+    $settings = (Get-Content "$src/Views/LogSettingsPage.xaml.cs" -Raw) -replace '(?s)    private void OpenDataDirButton_Click.*$', @'
+    private void OpenDataDirButton_Click(object sender, RoutedEventArgs e) => App.Demo();
+    private void ChangeDataDirButton_Click(object sender, RoutedEventArgs e) => App.Demo();
+    private void ClearCacheButton_Click(object sender, RoutedEventArgs e) => App.Demo();
+    private void ClearDataButton_Click(object sender, RoutedEventArgs e) => App.Demo();
+    private void OnDirMigrated(DataSetDirResult result) => App.Demo();
+    private void OnClearFinished(string cmd, ClearResult result) => App.Demo();
+}
+'@
+    $settings | Set-Content Views/LogSettingsPage.xaml.cs
+    $window = Get-Content "$src/MainWindow.xaml.cs" -Raw
+    $window.Substring($window.IndexOf('    private const string TextSizeKey'), $window.IndexOf('    private void TrySetMicaBackdrop') - $window.IndexOf('    private const string TextSizeKey')) | ForEach-Object {
+        "using Microsoft.UI; using Microsoft.UI.Xaml; using Microsoft.UI.Xaml.Controls; using Microsoft.UI.Xaml.Media; namespace NovelDownloader; public sealed partial class MainWindow { $_ }" | Set-Content TextSize.cs
+    }
+    (Get-Content "$src/NovelDownloader.csproj" -Raw).Replace('<OutputType>WinExe','<OutputType>Exe').Replace('<AssemblyName>NovelDownloader','<AssemblyName>ArgusSettings') | Set-Content ArgusSettings.csproj
+    $out = [IO.Path]::GetFullPath("$PSScriptRoot/../../output/settings")
+    dotnet build ArgusSettings.csproj -c Debug -p:Platform=x64 -p:NuGetAudit=false --source $env:NUGET_PACKAGES -m:1 -v:q "-p:BaseOutputPath=$out/bin/" "-p:BaseIntermediateOutputPath=$out/obj/"
+    if ($LASTEXITCODE -ne 0) { throw 'Demo build failed' }
+    & "$out/bin/x64/Debug/net8.0-windows10.0.19041.0/win-x64/ArgusSettings.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'Demo verification failed' }
+} finally {
+    Pop-Location
+}

@@ -37,43 +37,39 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页头 -->
-        <Grid Grid.Row="0" ColumnSpacing="16">
+        <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="280" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="设置"
+            <TextBlock Text="设置" VerticalAlignment="Center"
                        FontFamily="{ThemeResource DisplayFontFamily}"
-                       FontSize="{ThemeResource FontSizeTitleLarge}"
-                       FontWeight="SemiBold"
-                       Foreground="{ThemeResource TextPrimaryBrush}" />
+                       FontSize="{ThemeResource FontSizeTitleLarge}" FontWeight="SemiBold" />
             <TextBox Grid.Column="1" x:Name="SettingsSearch" PlaceholderText="搜索设置"
+                     MaxWidth="320" HorizontalAlignment="Stretch" MinWidth="100"
                      AutomationProperties.Name="搜索设置" TextChanged="SettingsFilter_Changed" />
+            <Button Grid.Column="2" Content="清除搜索" Click="ClearSearch_Click" />
         </Grid>
 
-        <Grid Grid.Row="1" ColumnSpacing="16">
+        <Grid Grid.Row="1" x:Name="SettingsBody" ColumnSpacing="16" SizeChanged="Body_SizeChanged">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="164" />
+                <ColumnDefinition x:Name="DirectoryColumn" Width="164" MinWidth="112" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <ListBox x:Name="SettingsNavigation" SelectionChanged="SettingsFilter_Changed"
-                     VerticalAlignment="Top" AutomationProperties.Name="设置分类">
-                <ListBoxItem Content="外观" Tag="appearance" />
-                <ListBoxItem Content="下载与导出" Tag="export" />
-                <ListBoxItem Content="书籍校验" Tag="review" />
-                <ListBoxItem Content="性能与日志" Tag="performance" />
-                <ListBoxItem Content="数据与存储" Tag="storage" />
-                <ListBoxItem Content="关于" Tag="about" />
-            </ListBox>
-        <ScrollViewer x:Name="SettingsScroll" Grid.Column="1"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="SettingsSections" Spacing="16">
-                <TextBlock x:Name="SettingsEmpty" Text="没有找到相关设置" Visibility="Collapsed" />
-
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12">
+                    <StackPanel x:Name="SettingsNavigation" Spacing="4" AutomationProperties.Name="设置分类" />
+                    <Button Content="管理分类" HorizontalAlignment="Stretch" Click="ManageCategories_Click"
+                            ToolTipService.ToolTip="调整顺序、显示已隐藏分类或恢复默认" />
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" ViewChanged="SettingsScroll_ViewChanged"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="SettingsSections" Spacing="16">
+                    <TextBlock x:Name="SettingsEmpty" Text="没有找到相关设置" Visibility="Collapsed" />
                 <!-- ============ 外观: 主题三选 ============ -->
-                <toolkit:SettingsCard Tag="appearance 外观 主题 浅色 深色 隔行 新手导引"
+                <toolkit:SettingsCard Tag="appearance 外观 主题 强调色 色彩 蓝 绿 紫 跟随系统 浅色 深色 隔行 新手导引 字号 缩放 大小"
                                        Header="外观" Style="{StaticResource SectionCard}">
                     <toolkit:SettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE790;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
@@ -87,7 +83,7 @@
                           SelectionChanged 在程序化选中 (含 UIA) 时不可靠, 而 RadioButton.Checked
                           在真实点击与程序化 IsChecked=true 两条路径都会触发。
                         -->
-                        <StackPanel Orientation="Horizontal" Spacing="24">
+                        <StackPanel Spacing="4">
                             <RadioButton x:Name="ThemeSystemRadio"
                                          Content="跟随系统"
                                          GroupName="ThemeGroup"
@@ -107,19 +103,29 @@
                                          AutomationProperties.Name="深色主题"
                                          Checked="ThemeRadio_Checked" />
                         </StackPanel>
+                        <ComboBox x:Name="AccentChoice" Header="主题强调色" SelectionChanged="AccentChoice_Changed">
+                            <ComboBoxItem Content="默认蓝" />
+                            <ComboBoxItem Content="松石绿" />
+                            <ComboBoxItem Content="紫罗兰" />
+                        </ComboBox>
+                        <ComboBox x:Name="PageScale" Header="页面缩放（含字号）" SelectionChanged="PageScale_Changed">
+                            <ComboBoxItem Content="标准 · 100%" />
+                            <ComboBoxItem Content="较大 · 110%" />
+                            <ComboBoxItem Content="大 · 120%" />
+                        </ComboBox>
                         <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
                             <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
                         </StackPanel>
                         <!-- v1.45.0: 列表质感开关 (隔行变色默认开; 命中列表不受影响) -->
-                        <ToggleSwitch x:Name="ZebraToggle"
-                                      Header="列表隔行变色"
+                        <TextBlock Text="列表隔行变色" TextWrapping="Wrap" />
+                        <ToggleSwitch x:Name="ZebraToggle" HorizontalAlignment="Left" AutomationProperties.Name="列表隔行变色"
                                       OnContent="开" OffContent="关"
                                       Toggled="Zebra_Toggled" />
                     </StackPanel>
                 </toolkit:SettingsCard>
 
                 <!-- ============ 日志: 详细程度三选 (v1.43) ============ -->
-                <toolkit:SettingsExpander x:Name="LogExpander" Tag="performance 性能 日志 详细程度 简洁 标准 毫秒 时间戳 输出密度"
+                <toolkit:SettingsExpander x:Name="LogExpander" Tag="performance 性能 日志 详细程度 标准 简洁 详细 毫秒 时间戳 输出密度"
                                            Header="日志" Style="{StaticResource SectionExpander}">
                     <toolkit:SettingsExpander.HeaderIcon>
                         <FontIcon Glyph="&#xE9D9;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
@@ -130,7 +136,7 @@
                                 <TextBlock Text="详细程度 (影响「日志」页输出密度)"
                                            FontSize="{ThemeResource FontSizeCaption}"
                                            Foreground="{ThemeResource TextSecondaryBrush}" />
-                                <StackPanel Orientation="Horizontal" Spacing="24">
+                                <StackPanel Spacing="4">
                                     <RadioButton x:Name="LogLevelBrief" Content="简洁"
                                                  GroupName="LogLevelGroup" Tag="brief"
                                                  AutomationProperties.Name="简洁日志"
@@ -162,7 +168,7 @@
                         <TextBlock Text="TXT"
                                    FontSize="{ThemeResource FontSizeCaption}"
                                    Foreground="{ThemeResource TextSecondaryBrush}" />
-                        <StackPanel Orientation="Horizontal" Spacing="24">
+                        <StackPanel Spacing="4">
                             <RadioButton x:Name="ExportTxtRadio" Content="TXT"
                                          GroupName="ExportFmtGroup" Tag="txt" IsChecked="True"
                                          AutomationProperties.Name="默认导出 TXT"
@@ -190,12 +196,12 @@
                                    TextWrapping="Wrap"
                                    FontSize="{ThemeResource FontSizeCaption}"
                                    Foreground="{ThemeResource TextSecondaryBrush}" />
-                        <ToggleSwitch x:Name="NormEquivToggle"
-                                      Header="忽略排版和字形差异"
+                        <TextBlock Text="忽略排版和字形差异" TextWrapping="Wrap" />
+                        <ToggleSwitch x:Name="NormEquivToggle" HorizontalAlignment="Left" AutomationProperties.Name="忽略排版和字形差异"
                                       OnContent="开" OffContent="关"
                                       Toggled="NormEquiv_Toggled" />
-                        <ToggleSwitch x:Name="NormDigitsToggle"
-                                      Header="数字写法等价(十二 = 12)"
+                        <TextBlock Text="数字写法等价(十二 = 12)" TextWrapping="Wrap" />
+                        <ToggleSwitch x:Name="NormDigitsToggle" HorizontalAlignment="Left" AutomationProperties.Name="数字写法等价(十二 = 12)"
                                       OnContent="开" OffContent="关"
                                       Toggled="NormDigits_Toggled" />
                     </StackPanel>

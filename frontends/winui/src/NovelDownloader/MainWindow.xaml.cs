@@ -31,6 +31,91 @@ public sealed partial class MainWindow : Window
         ContentFrame.Loaded += OnContentFrameLoaded;
     }
 
+    private const string TextSizeKey = "ui_text_size";
+    private static readonly double[] TextScales = { 1.0, 1.1, 1.2 };
+
+    public static int TextSizeIndex
+    {
+        get
+        {
+            var index = App.Settings?.GetOption(TextSizeKey, 0) ?? 0;
+            return index >= 0 && index < TextScales.Length ? index : 0;
+        }
+    }
+
+    public static void SetTextSize(int index)
+    {
+        if (index < 0 || index >= TextScales.Length || index == TextSizeIndex)
+            return;
+
+        App.Settings?.SetOption(TextSizeKey, index);
+        if (App.Window is MainWindow window)
+            window.ApplyTextSize();
+    }
+
+    public static int AccentIndex => Math.Clamp(App.Settings?.GetOption("ui_accent", 0) ?? 0, 0, 2);
+
+    public static void SetAccent(int index)
+    {
+        if (index is < 0 or > 2 || index == AccentIndex) return;
+        App.Settings?.SetOption("ui_accent", index);
+        if (App.Window is MainWindow window) window.ApplyAccent();
+    }
+
+    private void ApplyAccent()
+    {
+        if (new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast) return;
+        var dark = RootGrid.ActualTheme == ElementTheme.Dark;
+        var resources = Application.Current.Resources.MergedDictionaries
+            .FirstOrDefault(d => d.ContainsKey("AccentTextBrush"));
+        if (resources == null ||
+            !resources.ThemeDictionaries.TryGetValue(dark ? "Dark" : "Light", out var theme) ||
+            theme is not ResourceDictionary colors) return;
+
+        // 复用已绑定的画刷实例，让当前页和后续页面同时生效。
+        void Paint(string key, uint jade, uint violet)
+        {
+            if (resources[key + "Brush"] is not SolidColorBrush brush) return;
+            var rgb = AccentIndex == 1 ? jade : violet;
+            brush.Color = AccentIndex == 0 ? (Windows.UI.Color)colors[key + "Color"] :
+                ColorHelper.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        }
+
+        Paint("Accent", dark ? 0x54C6B1u : 0x007461u, dark ? 0xBCA3FFu : 0x6941B7u);
+        Paint("AccentHover", dark ? 0x70D6C4u : 0x07816Cu, dark ? 0xC9B6FFu : 0x7852C5u);
+        Paint("AccentPressed", dark ? 0x42B6A1u : 0x006353u, dark ? 0xAF92EEu : 0x57339Du);
+        Paint("AccentLight", dark ? 0x113E39u : 0xE0F5F0u, dark ? 0x392D55u : 0xF0EAFBu);
+        Paint("AccentText", dark ? 0x93E6D6u : 0x005446u, dark ? 0xD9C9FFu : 0x50298Eu);
+    }
+    private void ApplyTextSize()
+    {
+        // RenderTransform 不参与测量。先按缩放反算页面可用空间，保留换行和滚动范围。
+        var scale = TextScales[TextSizeIndex];
+        if (scale == 1)
+        {
+            ContentFrame.ClearValue(FrameworkElement.WidthProperty);
+            ContentFrame.ClearValue(FrameworkElement.HeightProperty);
+            ContentFrame.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
+            ContentFrame.ClearValue(FrameworkElement.VerticalAlignmentProperty);
+            ContentFrame.ClearValue(UIElement.RenderTransformProperty);
+            return;
+        }
+
+        ContentFrame.HorizontalAlignment = HorizontalAlignment.Left;
+        ContentFrame.VerticalAlignment = VerticalAlignment.Top;
+        ContentFrame.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
+        FitPageToViewport((Grid)ContentFrame.Parent);
+    }
+
+    private void FitPageToViewport(Grid viewport)
+    {
+        if (ContentFrame.RenderTransform is not ScaleTransform zoom)
+            return;
+
+        ContentFrame.Width = viewport.ActualWidth / zoom.ScaleX;
+        ContentFrame.Height = viewport.ActualHeight / zoom.ScaleY;
+    }
+
     private void TrySetMicaBackdrop()
     {
         try
@@ -96,6 +181,12 @@ public sealed partial class MainWindow : Window
     private void OnContentFrameLoaded(object sender, RoutedEventArgs e)
     {
         ContentFrame.Loaded -= OnContentFrameLoaded;
+        var viewport = (Grid)ContentFrame.Parent;
+        viewport.SizeChanged += (_, _) => FitPageToViewport(viewport);
+        if (TextSizeIndex != 0)
+            ApplyTextSize();
+        RootGrid.ActualThemeChanged += (_, _) => ApplyAccent();
+        if (AccentIndex != 0) ApplyAccent();
         EnforceMinimumSize();
         MaybeShowOnboarding();
     }
