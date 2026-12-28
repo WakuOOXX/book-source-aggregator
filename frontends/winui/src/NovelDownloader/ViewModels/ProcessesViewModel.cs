@@ -54,6 +54,7 @@ public sealed class ProcessesViewModel : ObservableObject
             Sites.Add(row);
         }
         OnPropertyChanged(nameof(IsSitesEmpty));
+        OnPropertyChanged(nameof(SpeedSummary));
 
         if (!string.IsNullOrEmpty(defaultPolicy))
         {
@@ -126,6 +127,7 @@ public sealed class ProcessesViewModel : ObservableObject
 
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(HeaderText));
+        UpdateSummary();
     }
 
     // ------------------------------------------------------------- 可绑定态 --
@@ -142,6 +144,24 @@ public sealed class ProcessesViewModel : ObservableObject
     /// <summary>顶部统计徽标: 「共 N 个 · 进行中 M」。</summary>
     public string HeaderText => $"共 {TotalCount} 个任务 · 进行中 {RunningCount}";
 
+    // 同一批次在每一类只计一次。暂停和冷却沿用未完结口径。
+    public int RunningGroupCount { get; private set; }
+    public int FailedCount { get; private set; }
+    public string SummaryText => $"进行中 {RunningGroupCount} · 异常 {FailedCount}";
+
+    private void UpdateSummary()
+    {
+        int running = Groups.Count(group => !group.IsFinished);
+        int failed = Groups.Count(group => group.Children.Any(task => task.StatusRaw == "fail"));
+        if (running == RunningGroupCount && failed == FailedCount) return;
+
+        RunningGroupCount = running;
+        FailedCount = failed;
+        OnPropertyChanged(nameof(RunningGroupCount));
+        OnPropertyChanged(nameof(FailedCount));
+        OnPropertyChanged(nameof(SummaryText));
+    }
+
     /// <summary>限流策略 (auto/gentle/std/aggr; 来源 config.get 的 download_policy / policy.set ack)。</summary>
     public string Policy
     {
@@ -151,6 +171,7 @@ public sealed class ProcessesViewModel : ObservableObject
             if (SetProperty(ref _policy, NormalizedPolicy(value) ?? _policy))
             {
                 OnPropertyChanged(nameof(PolicyLabel));
+                OnPropertyChanged(nameof(SpeedSummary));
             }
         }
     }
@@ -158,6 +179,8 @@ public sealed class ProcessesViewModel : ObservableObject
     /// <summary>当前策略的显示文案 (ComboBox 选中项同步)。</summary>
     public string PolicyLabel
         => Policies.FirstOrDefault(p => p.Value == _policy)?.Label ?? _policy;
+
+    public string SpeedSummary => $"全局默认：{PolicyLabel} · {Sites.Count} 个例外站点";
 
     /// <summary>页面底部状态行。</summary>
     public string Status
@@ -439,6 +462,7 @@ public sealed class ProcessesViewModel : ObservableObject
         }
 
         RefreshCounts();
+        UpdateSummary();
     }
 
     /// <summary>单本校验完成 (报告文件名) 通知 — 校验页订阅, 主动拉 reports.get。</summary>
@@ -608,6 +632,7 @@ public sealed class TaskRow : ObservableObject
             if (SetProperty(ref _kindRaw, value))
             {
                 OnPropertyChanged(nameof(KindDisplay));
+                OnPropertyChanged(nameof(Details));
             }
         }
     }
@@ -640,6 +665,7 @@ public sealed class TaskRow : ObservableObject
             if (SetProperty(ref _title, value))
             {
                 OnPropertyChanged(nameof(TitleDisplay));
+                OnPropertyChanged(nameof(Details));
             }
         }
     }
@@ -657,6 +683,7 @@ public sealed class TaskRow : ObservableObject
             if (SetProperty(ref _metaMode, value))
             {
                 OnPropertyChanged(nameof(MetaDisplay));
+                OnPropertyChanged(nameof(Details));
             }
         }
     }
@@ -722,8 +749,18 @@ public sealed class TaskRow : ObservableObject
     public string Note
     {
         get => _note;
-        set => SetProperty(ref _note, value);
+        set
+        {
+            if (SetProperty(ref _note, value))
+            {
+                OnPropertyChanged(nameof(Details));
+            }
+        }
     }
+
+    public string Details => string.IsNullOrWhiteSpace(Note)
+        ? $"{TitleDisplay}\n{KindDisplay} · {MetaDisplay}"
+        : $"{TitleDisplay}\n{KindDisplay} · {MetaDisplay}\n{Note}";
 
     /// <summary>校验报告文件名 (ardone 记下, 「返回校验」用 reports.get 拉取)。</summary>
     public string? ReportFileName
@@ -861,7 +898,23 @@ public sealed class TaskGroup : ObservableObject
     /// <summary>是否为真正的批次组 (≥2 个子任务才显示组头)。</summary>
     public bool IsBatch => BatchId is not null && Children.Count > 1;
 
-    public bool IsExpanded { get; set; } = true;
+    private bool _isExpanded = true;
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (SetProperty(ref _isExpanded, value))
+            {
+                OnPropertyChanged(nameof(ExpandGlyph));
+                OnPropertyChanged(nameof(ShowRows));
+            }
+        }
+    }
+
+    public bool ShowRows => !IsBatch || IsExpanded;
+
+    public string ExpandGlyph => IsExpanded ? "\uE70E" : "\uE70D";
 
     /// <summary>组标题: 批次用「下载 N 本」, 独立任务用首行标题。</summary>
     public string Title
@@ -905,6 +958,7 @@ public sealed class TaskGroup : ObservableObject
     public void Refresh()
     {
         OnPropertyChanged(nameof(IsBatch));
+        OnPropertyChanged(nameof(ShowRows));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(RunningCount));
         OnPropertyChanged(nameof(IsFinished));

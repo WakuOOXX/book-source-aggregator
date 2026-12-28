@@ -65,7 +65,10 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
-                <NavigationViewItem Tag="processes" Content="后台任务" AutomationProperties.Name="后台任务">
+                <NavigationViewItem x:Name="TasksNavItem" Tag="processes" Content="后台任务" AutomationProperties.Name="后台任务">
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="TaskBadge" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE8FD;" FontSize="16" />
                     </NavigationViewItem.Icon>

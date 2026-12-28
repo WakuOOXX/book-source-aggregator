@@ -36,6 +36,10 @@ public sealed partial class ProcessesPage : Page
         PolicyCombo.SelectedValuePath = "Value";
         PolicyCombo.ItemsSource = ProcessesViewModel.Policies.ToList();
         PolicyCombo.SelectedValue = ViewModel.Policy;
+        SpeedToggle.IsChecked = App.Settings?.GetOption(SettingsStore.OptSiteSpeedExpanded, false) ?? false;
+        UpdateSpeedPanel();
+        SpeedToggle.Checked += SpeedToggle_Changed;
+        SpeedToggle.Unchecked += SpeedToggle_Changed;
 
         // policy.set ack / config.get 的 download_policy 回填后, 同步下拉选中项
         // (SelectionChanged 里值相同会早退, 不会回环)。
@@ -49,6 +53,57 @@ public sealed partial class ProcessesPage : Page
         CardElevation.Attach(SitesCard);
         CardElevation.Attach(TasksCard);
         ZebraRowStyle.Attach(TasksView);
+    }
+
+    private void PageGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        SitesView.MaxHeight = e.NewSize.Height < 470 ? 52 : 128;
+    }
+
+    // 表头跟随实际行宽，包含滚动条占位；列宽和显隐规则由同一处应用。
+    private void TaskGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var grid = (Grid)sender;
+        var width = e.NewSize.Width;
+        if (grid != TaskHeader && width > 0 && TaskHeader.Parent is Border { ActualWidth: > 0 } header)
+        {
+            var left = grid.TransformToVisual(header).TransformPoint(default).X;
+            var right = header.ActualWidth - left - width;
+            var margin = new Thickness(Math.Max(0, left), 0, Math.Max(0, right), 0);
+            if (!TaskHeader.Margin.Equals(margin))
+            {
+                TaskHeader.Margin = margin;
+            }
+        }
+
+        bool showKind = width >= 730;
+        bool showMode = width >= 870;
+        var columns = grid.ColumnDefinitions;
+        columns[0].Width = new GridLength(showKind ? 60 : 0);
+        columns[1].Width = new GridLength(1, GridUnitType.Star);
+        columns[2].Width = new GridLength(showMode ? 90 : 0);
+        columns[3].Width = new GridLength(width >= 730 ? 124 : 88);
+        columns[4].Width = new GridLength(width >= 730 ? 148 : 86);
+        columns[5].Width = new GridLength(198);
+        foreach (FrameworkElement child in grid.Children)
+        {
+            int column = Grid.GetColumn(child);
+            if (column == 0 || column == 2)
+                child.Visibility = (column == 0 ? showKind : showMode) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void SpeedToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateSpeedPanel();
+        App.Settings?.SetOption(SettingsStore.OptSiteSpeedExpanded, SpeedToggle.IsChecked == true);
+    }
+
+    private void UpdateSpeedPanel()
+    {
+        bool expanded = SpeedToggle.IsChecked == true;
+        SpeedContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        SpeedChevron.Glyph = expanded ? "\uE70E" : "\uE70D";
     }
 
     private BackendClient? Backend => App.Backend;
@@ -170,6 +225,10 @@ public sealed partial class ProcessesPage : Page
         {
             PolicyCombo.SelectedValue = ViewModel.Policy;
         }
+        else if (e.PropertyName == nameof(ProcessesViewModel.IsEmpty) && ViewModel.IsEmpty)
+        {
+            TaskHeader.Margin = new Thickness(0);
+        }
     }
 
     private async System.Threading.Tasks.Task RefreshAsync()
@@ -258,7 +317,7 @@ public sealed partial class ProcessesPage : Page
         }
 
         if (!await Services.ConfirmDialog.ShowAsync(
-                $"停止这一批的 {group.Children.Count} 个任务?",
+                $"停止这一批的 {group.RunningCount} 个任务?",
                 "整批下载会被取消, 已下载完的书不受影响。",
                 "停止整批",
                 XamlRoot))

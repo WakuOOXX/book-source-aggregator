@@ -25,10 +25,38 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleDrag);
         ApplyCaptionColors();
 
+        if (App.ProcessesVM is { } tasks)
+        {
+            tasks.PropertyChanged += OnTaskSummaryChanged;
+            NavPane.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, OnPaneChanged);
+            Closed += (_, _) => tasks.PropertyChanged -= OnTaskSummaryChanged;
+            UpdateTaskSummary();
+        }
+
         NavigateTo("search");
 
         // 内容加载完成后再弹首启引导 (此时 XamlRoot 已可用)。
         ContentFrame.Loaded += OnContentFrameLoaded;
+    }
+
+    private void OnTaskSummaryChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ViewModels.ProcessesViewModel.SummaryText))
+            UpdateTaskSummary();
+    }
+
+    private void OnPaneChanged(DependencyObject sender, DependencyProperty property) => UpdateTaskSummary();
+
+    private void UpdateTaskSummary()
+    {
+        if (App.ProcessesVM is not { } tasks) return;
+        var label = $"后台任务 · {tasks.SummaryText}";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TasksNavItem, label);
+        ToolTipService.SetToolTip(TasksNavItem, label);
+        TasksNavItem.Content = NavPane.IsPaneOpen ? $"后台任务 · 异常 {tasks.FailedCount}" : "后台任务";
+        TaskBadge.Value = tasks.RunningGroupCount;
+        TaskBadge.Visibility = NavPane.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TaskBadge, $"进行中 {tasks.RunningGroupCount}");
     }
 
     private const string TextSizeKey = "ui_text_size";

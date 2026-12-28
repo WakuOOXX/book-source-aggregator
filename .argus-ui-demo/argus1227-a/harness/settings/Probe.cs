@@ -7,6 +7,10 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using NovelDownloader.Views;
 using CommunityToolkit.WinUI.Controls;
+using System.Runtime.InteropServices;
+using NovelDownloader.Services;
+using NovelDownloader.Services.Backend;
+using Microsoft.UI.Xaml.Automation;
 namespace NovelDownloader;
 
 public sealed partial class MainWindow
@@ -94,6 +98,77 @@ public sealed partial class MainWindow
             Check(gap>=0 && label.ActualHeight>0,$"{name} label={label.ActualWidth}×{label.ActualHeight} gap={gap}");
         }
     }
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(nint parent, EnumChildProc action, nint data);
+    private delegate bool EnumChildProc(nint hwnd, nint data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(nint handle, System.Text.StringBuilder name, int size);
+
+    private nint DemoInputSite()
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        nint island = 0;
+        EnumChildWindows(hwnd,(child,_)=>{
+            var cls = new System.Text.StringBuilder(256);
+            GetClassNameW(child,cls,256);
+            if (cls.ToString()=="InputSiteWindowClass") island=child;
+            return true;
+        },0);
+        if (island==0) throw new InvalidOperationException("Missing demo input site");
+        return island;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint hwnd, ref System.Drawing.Point point);
+
+    private async Task Wheel()
+    {
+        var start = Scroll.VerticalOffset;
+        var island = DemoInputSite();
+        var center = Scroll.TransformToVisual(RootGrid).TransformPoint(
+            new Windows.Foundation.Point(Scroll.ActualWidth / 2, Scroll.ActualHeight / 2));
+        var scale = Scroll.XamlRoot.RasterizationScale;
+        var pixel = new System.Drawing.Point((int)(center.X * scale), (int)(center.Y * scale));
+        SendMessageW(island, 0x0200, 0, (pixel.Y << 16) | (pixel.X & 0xffff));
+        if (!ClientToScreen(island, ref pixel)) throw new InvalidOperationException("Missing client origin");
+        var point = (pixel.Y << 16) | (pixel.X & 0xffff);
+        await Wait();
+        for (int i=0;i<3;i++)
+        {
+            SendMessageW(island,0x020A,-120*6<<16,point);
+            await Wait();
+            Console.WriteLine($"WM_MOUSEWHEEL demo HWND {start}->{Scroll.VerticalOffset} active={Active}");
+        }
+        Check(Active!="appearance" && Scroll.VerticalOffset>0, $"down scroll {Active} {Scroll.VerticalOffset}");
+        Scroll.ChangeView(null, 0, null, true);
+        await Wait();
+    }
+
+    private async Task ClickDirectory()
+    {
+        var link = Links.Single(x => (string)x.Tag == "review");
+        var center = link.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point(link.ActualWidth / 2, link.ActualHeight / 2));
+        var scale = link.XamlRoot.RasterizationScale;
+        var point = ((int)Math.Round(center.Y * scale) << 16) | ((int)Math.Round(center.X * scale) & 0xffff);
+        var island = DemoInputSite();
+        SendMessageW(island, 0x0200, 0, point);
+        SendMessageW(island, 0x0201, 1, point);
+        SendMessageW(island, 0x0202, 0, point);
+        await Wait();
+        Console.WriteLine($"WM_LBUTTON demo HWND active={Active} offset={Scroll.VerticalOffset}");
+        if (Active != "review")
+        {
+            Check(link.Focus(FocusState.Keyboard), "directory focus");
+            SendMessageW(island, 0x0100, 32, 0x390001);
+            SendMessageW(island, 0x0101, 32, unchecked((int)0xC0390001));
+            await Wait();
+            Console.WriteLine($"WM_KEYDOWN Space active={Active} offset={Scroll.VerticalOffset}");
+        }
+        Check(Active == "review" && Scroll.VerticalOffset > 0, "directory activation");
+    }
+
     private async Task Jump(string id)
     {
         var link = Links.Single(item => item.Tag as string == id);
@@ -107,12 +182,13 @@ public sealed partial class MainWindow
             System.Reflection.BindingFlags.NonPublic)!.Invoke(Page,new object[]{id});
         await Wait();
         Scroll.ViewChanged -= Watch;
+        if (!App.MotionAllowed) Check(transient.Count==0,$"direct {id} intermediate={transient.Count}");
         if (transient.Count > 0)
             Check(transient.All(a=>a==id),$"during jump {id} events {transient.Count}: {string.Join(",",transient.Distinct())}");
         Check(Search.Text == "" && Active == id, $"jump {id} active={Active} offset={Scroll.VerticalOffset:0.0}");
     }
 
-    private async Task RoundTrip(string name, bool hidden=false)
+    private async Task RoundTrip(string name, bool hidden=false, bool requireOffset=false)
     {
         var source = Get<Button>(name);
         source.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.4, AnimationDesired = false });
@@ -125,6 +201,8 @@ public sealed partial class MainWindow
             await Wait();
         }
         var before = (Search.Text, Active, Log.IsExpanded, Workers.IsExpanded, Scroll.VerticalOffset);
+        if (requireOffset)
+            Check(before.VerticalOffset > 0, $"nonzero offset before {name}: {before.VerticalOffset}");
         Click(source);
         await Wait();
         Check(ContentFrame.Content is ReadingRulesPage, $"navigate {name}");
@@ -132,17 +210,86 @@ public sealed partial class MainWindow
         ContentFrame.GoBack();
         await Wait();
         var after = (Search.Text, Active, Log.IsExpanded, Workers.IsExpanded, Scroll.VerticalOffset);
-        Check(before == after || hidden, $"restore {before} -> {after}");
+        if (hidden)
+            Check(Links.All(link => link.Tag as string != "review"), "review hidden on return");
+        else
+            Check(before == after, $"restore {before} -> {after}");
         Check(Focused == (hidden ? "SettingsSearch" : name), $"focus {Focused}, hidden={hidden}");
+    }
+
+    private async Task VerifySummary(string stage, int active, int failed)
+    {
+        foreach(var open in new[]{true,false})
+        {
+            NavPane.IsPaneOpen = open;
+            await Wait();
+            var tooltip = ToolTipService.GetToolTip(TasksNavItem);
+            var description = (tooltip as ToolTip)?.Content as string ?? tooltip as string;
+            var name = AutomationProperties.GetName(TasksNavItem);
+            var caption = TasksNavItem.Content as string;
+            var expected = $"后台任务 · 进行中 {active} · 异常 {failed}";
+            Check(TasksNavItem.IsLoaded && NavPane.IsPaneOpen==open &&
+                description==expected && name==expected &&
+                caption==(open ? $"后台任务 · 异常 {failed}" : "后台任务") &&
+                TaskBadge.Value==active && TaskBadge.Visibility==(open ? Visibility.Visible : Visibility.Collapsed) &&
+                AutomationProperties.GetName(TaskBadge)==$"进行中 {active}",
+                $"{stage} pane={NavPane.IsPaneOpen} content={caption} badge={TaskBadge.Value}/{TaskBadge.Visibility} tooltip={description} name={name}");
+        }
+    }
+
+    private async Task NavigationSummary()
+    {
+        var vm = App.ProcessesVM;
+        ContentFrame.Visibility = Visibility.Collapsed;
+        NavPane.Visibility = Visibility.Visible;
+        await Wait();
+        await VerifySummary("empty",0,0);
+        vm.ApplyTaskAck(1,"download","演示一",7);
+        vm.ApplyTaskAck(2,"download","演示二",7);
+        vm.ApplyTaskEvent(new DownloadProgressEvent(1,2,"演示"){TaskId=1});
+        vm.ApplyPauseAck(2,true);
+        await VerifySummary("single batch running/paused",1,0);
+        vm.ApplyTaskEvent(new DownloadErrorEvent("演示异常"){TaskId=1});
+        await VerifySummary("single batch failed/paused",1,1);
+        vm.ApplyTasksList(new TasksListResult { Items = new[]
+        {
+            new TaskItemDto(1,"download","演示一",default,"fail",0,1,"",7),
+            new TaskItemDto(2,"download","演示二",default,"pause",0,1,"",7),
+            new TaskItemDto(3,"download","演示三",default,"fail",0,1,"",7),
+            new TaskItemDto(4,"download","演示四",default,"run",0,1,""),
+            new TaskItemDto(5,"download","演示五",default,"fail",0,1,""),
+            new TaskItemDto(6,"download","演示六",default,"done",1,1,""),
+        }});
+        await VerifySummary("mixed snapshot",2,2);
+        vm.ApplyTaskEvent(new DownloadDoneEvent("","",[],[]){TaskId=4});
+        await VerifySummary("single finished",1,2);
+        vm.ApplyTaskEvent(new DownloadErrorEvent("演示异常"){TaskId=2});
+        await VerifySummary("batch all failed",0,2);
+        vm.ApplyTasksClearAck(new[]{1,2,3,4,5,6});
+        await VerifySummary("clear",0,0);
+        NavPane.Visibility = Visibility.Collapsed;
+        ContentFrame.Visibility = Visibility.Visible;
+        await Wait();
     }
 
     public async Task Exercise()
     {
+        if (!App.Restart) await NavigationSummary();
         ContentFrame.Navigate(typeof(LogSettingsPage));
         for (int i=0;i<60 && Page.ActualWidth == 0;i++) await Task.Delay(250);
         await Wait();
         Console.WriteLine($"Page {Page.ActualWidth}x{Page.ActualHeight} Scroll {Scroll.ScrollableHeight}");
         if (Page.ActualWidth == 0) throw new InvalidOperationException("No layout");
+        if (App.Restart)
+        {
+            Check(App.Settings.Theme==ThemeMode.Light && Get<RadioButton>("ThemeLightRadio").IsChecked==true, $"read theme {App.Settings.Theme}");
+            Check(AccentIndex==2 && Get<ComboBox>("AccentChoice").SelectedIndex==2, $"read accent {AccentIndex}");
+            Check(TextSizeIndex==2 && Get<ComboBox>("PageScale").SelectedIndex==2, $"read size {TextSizeIndex}");
+            Check(Links.Count==5 && Links[0].Tag as string=="review" && Links.All(l=>l.Tag as string!="storage"), $"read order {string.Join(",",Links.Select(l=>l.Tag))}");
+            Check(App.Settings.GetOption(SettingsStore.OptSiteSpeedExpanded, false),"read SiteSpeedExpanded=true");
+            return;
+        }
+        Check(!App.Settings.GetOption(SettingsStore.OptSiteSpeedExpanded,false), "speed collapsed default");
         Check(Links.Count==6, $"links {string.Join(",",Links.Select(item=>item.Tag))}, width {Links[0].ActualWidth}");
         Layout();
         foreach(var theme in new[]{ElementTheme.Light,ElementTheme.Dark,ElementTheme.Default})
@@ -164,16 +311,26 @@ public sealed partial class MainWindow
         Scroll.ChangeView(null, 0, null, true);
         await Wait();
         Check(Active=="appearance", $"scroll top {Active}");
+        await Wheel();
+        await ClickDirectory();
+        var enabled = App.MotionAllowed;
+        App.MotionAllowed = false;
+        await Jump("storage");
+        await Jump("appearance");
+        App.MotionAllowed = enabled;
         await Jump("review");
         Log.IsExpanded = false;
         Workers.IsExpanded = true;
         await Wait();
-        await RoundTrip("AdsButton");
+        await RoundTrip("AdsButton", requireOffset: true);
         Search.Text = "校验";
         await Wait();
         Check(Links.Count(item => item.Opacity==1)==2, $"filter hits={Links.Count(item => item.Opacity==1)}");
+        Check(Links.All(item=>item.ActualWidth==Links[0].ActualWidth && item.Visibility==Visibility.Visible), "search links fixed");
+        Check(Workers.IsExpanded && Workers.Visibility == Visibility.Visible, "workers expanded before collapse");
         Workers.IsExpanded = false;
         await Wait();
+        Check(!Workers.IsExpanded, "workers collapsed before navigation");
         await RoundTrip("ReadingRulesButton");
         await Jump("review");
         Search.Text = "广告";
@@ -203,10 +360,23 @@ public sealed partial class MainWindow
         await Wait();
         Check(Search.Text=="" && Scroll.VerticalOffset==0, $"other entry '{Search.Text}' {Scroll.VerticalOffset}");
         await ManageAndReset();
-        Get<ComboBox>("PageScale").SelectedIndex=2;
+        foreach (var (width,height) in new[]{(720,500),(912,525),(1280,800)})
+        {
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(width,height));
+            await Wait();
+            foreach(var size in new[]{0,1,2})
+            {
+                Get<ComboBox>("PageScale").SelectedIndex=size;
+                await Wait();
+                Check(Math.Abs(Page.ActualWidth*(1.0+size*0.1) - RootGrid.ActualWidth)<2, $"{width}×{height} zoom {100+size*10}% {Page.ActualWidth} / {RootGrid.ActualWidth}");
+                Layout();
+            }
+        }
+        Get<RadioButton>("ThemeLightRadio").IsChecked=true;
+        Get<ComboBox>("AccentChoice").SelectedIndex=2;
+        App.Settings.SetOption("settings_categories", "review,-storage");
+        App.Settings.SetOption(SettingsStore.OptSiteSpeedExpanded,true);
         await Wait();
-        Check(Math.Abs(Page.ActualWidth*1.2 - ((Grid)Content).ActualWidth)<2, $"zoom {Page.ActualWidth} / {((Grid)Content).ActualWidth}");
-        Layout();
         Console.WriteLine("End probes");
     }
 }

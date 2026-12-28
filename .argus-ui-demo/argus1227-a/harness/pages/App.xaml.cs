@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using NovelDownloader.Views;
+using NovelDownloader.Services;
 using Windows.Foundation;
 
 namespace NovelDownloader;
@@ -9,34 +10,52 @@ namespace NovelDownloader;
 public partial class App : Application
 {
     private readonly Grid root = new();
-    private readonly TextBlock notice = new() { Text = "仅演示 · 合成数据" };
+    private readonly Border host = new();
+    private readonly TextBlock notice = new() { Text = "仅演示 · 合成数据", VerticalAlignment = VerticalAlignment.Center };
     private static App Demo => (App)Current;
-    private Window window = null!;
+    private MainWindow window = null!;
     private readonly bool probe = Environment.GetEnvironmentVariable("ARGUS_PROBE") == "1";
+    private MainPage search = null!;
+    private ProcessesPage tasks = null!;
+    private DownloadsPage files = null!;
+    private int blocked;
+    private string? returned;
+    private Exception? error;
 
     public App()
     {
         InitializeComponent();
         UnhandledException += (_, e) => { Console.WriteLine(e.Exception); Environment.Exit(3); };
+        UiGuard.Reported += e => { error = e.Exception; Console.WriteLine(error); };
     }
 
     public static void Block()
     {
+        Demo.blocked++;
         Demo.notice.Text = "仅演示，操作已阻止";
         Console.WriteLine(Demo.notice.Text);
+    }
+
+    public void OpenSearch(string? keyword)
+    {
+        returned = keyword;
+        host.Child = search;
+        if (keyword != null) MainVM.Keyword = keyword;
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         try
         {
-            window = new Window { Title = "ARGUS 演示 • 内存样本", Content = root };
+            window = new MainWindow { Title = "ARGUS 演示 • 内存样本", Content = root };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition());
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var tasks = new ProcessesPage();
-            var search = new MainPage();
-            var host = new Border { Child = tasks };
+            Seed();
+            tasks = new ProcessesPage();
+            search = new MainPage();
+            files = new DownloadsPage();
+            host.Child = tasks;
             Grid.SetRow(host, 1);
             root.Children.Add(bar);
             root.Children.Add(host);
@@ -48,12 +67,9 @@ public partial class App : Application
             }
             Add("后台任务", () => host.Child = tasks);
             Add("搜索", () => host.Child = search);
-            Add("追加样本", () => { host.Child = search; search.Sample.Append(8); });
-            Add("站点样本", () => {
-                host.Child = tasks;
-                if (tasks.Sample.Sites.Count > 0) tasks.Sample.ApplySiteList([], "auto");
-                else tasks.Sample.ApplySiteList([("demo.invalid", "auto", 4)], "auto");
-            });
+            Add("追加样本", () => { host.Child = search; Append(8); });
+            Add("下载中", () => { host.Child = search; ToggleDownload(); });
+            Add("文件", () => host.Child = files);
             bar.Children.Add(notice);
             window.Activate();
             await Task.Delay(300);
@@ -63,38 +79,45 @@ public partial class App : Application
                 window.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32((int)Math.Round(width * scale),
                     (int)Math.Round((height + bar.ActualHeight) * scale)));
             }
-            Resize(int.Parse(Environment.GetEnvironmentVariable("ARGUS_WIDTH") ?? "912"),
-                int.Parse(Environment.GetEnvironmentVariable("ARGUS_HEIGHT") ?? "525"));
+            var w = int.Parse(Environment.GetEnvironmentVariable("ARGUS_WIDTH") ?? "912");
+            var h = int.Parse(Environment.GetEnvironmentVariable("ARGUS_HEIGHT") ?? "525");
+            Resize(w, h);
             if (!probe) return;
-            await Task.Delay(550);
-            Report(tasks, tasks.List);
-            await ProbeButton(tasks, "暂停");
-            tasks.Sample.ApplySiteList([], "auto");
-            await Task.Delay(350);
-            Report(tasks, tasks.List);
-            tasks.List.ScrollIntoView(tasks.List.Items.Last(), ScrollIntoViewAlignment.Leading);
-            await Task.Delay(600);
-            Console.WriteLine("batch after scrolling");
-            Report(tasks, tasks.List);
-            await ProbeButton(tasks, "停止整批");
-            host.Child = search;
+            if (IsRestart)
+            {
+                await Task.Delay(550);
+                CheckSpeedPanel(expanded: true);
+                Console.WriteLine($"PASS 站点速度重启读回，进程 {Environment.ProcessId}");
+                window.Close();
+                return;
+            }
+            var sizes = Environment.GetEnvironmentVariable("ARGUS_ALL") == "1"
+                ? new[] { (720,500), (912,525), (1248,720) } : new[] { (w,h) };
+            foreach (var size in sizes)
+            {
+                host.Child = tasks;
+                Resize(size.Item1, size.Item2);
+                await Task.Delay(550);
+                Console.WriteLine($"tasks {tasks.ActualWidth}x{tasks.ActualHeight} {ProcessesVM.SummaryText}");
+                await ExerciseSpeedPanel();
+                await ExerciseTasks();
+                host.Child = search;
+                await Task.Delay(450);
+                Console.WriteLine($"search {search.ActualWidth}x{search.ActualHeight} {MainVM.SessionBadge}");
+                await ExerciseSearch();
+                host.Child = files;
+                await Task.Delay(450);
+                await ExerciseFiles();
+            }
+            if (Environment.GetEnvironmentVariable("ARGUS_ALL") == "1")
+                await ExerciseScale();
+            host.Child = tasks;
             await Task.Delay(450);
-            Report(search, search.List);
-            await ProbeButton(search, "搜索");
-            await ProbeButton(search, "下载选中 (2)");
-            var kept = search.List.SelectedItems.ToArray();
-            var viewer = Children(search.List).OfType<ScrollViewer>().First();
-            viewer.ChangeView(null, 72, null, true);
-            await Task.Delay(200);
-            var offset = viewer.VerticalOffset;
-            search.Sample.Append(8);
-            await Task.Delay(450);
-            Report(search, search.List);
-            var after = viewer.VerticalOffset;
-            Console.WriteLine($"append same={kept.SequenceEqual(search.List.SelectedItems)} offset={offset} -> {after}");
-            if (search.List.SelectedItems.Count != 2 || search.List.Items.Count != 20 ||
-                !kept.SequenceEqual(search.List.SelectedItems) || offset <= 0 || offset != after)
-                throw new InvalidOperationException("结果追加后多选丢失");
+            ToggleSpeedPanel();
+            await Task.Delay(300);
+            CheckSpeedPanel(expanded: true);
+            Console.WriteLine($"PASS 站点速度保存，进程 {Environment.ProcessId}");
+            if (error != null) throw error;
             window.Close();
         }
         catch (Exception e)
@@ -104,15 +127,15 @@ public partial class App : Application
         }
     }
 
-    private async Task ProbeButton(Page page, string label)
+    private static void ToggleDownload()
     {
-        notice.Text = "演示";
-        var button = Children(page).OfType<Button>().First(b => Equals(b.Content, label));
-        Console.WriteLine($"probe {label}");
-        var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
-        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer).Invoke();
-        await Task.Delay(150);
-        if (notice.Text == "演示") throw new InvalidOperationException(label + " 没有显示阻断提示");
+        if (MainVM.IsDownloading) MainVM.AbortDownload("演示结束");
+        else
+        {
+            MainVM.BeginDownload(2, "全部下载", "TXT");
+            MainVM.DownloadStatus = "第 1/2 本 · 山海漫游笔记附录与群岛风物志之未解谜题 · 正在追加模拟章节 72/132";
+            MainVM.ApplyEvent(new Services.Backend.DownloadProgressEvent(72, 132, MainVM.DownloadStatus));
+        }
     }
 
     private static IEnumerable<FrameworkElement> Children(FrameworkElement node)
@@ -122,39 +145,6 @@ public partial class App : Application
             if (VisualTreeHelper.GetChild(node, i) is not FrameworkElement child || child.Visibility != Visibility.Visible) continue;
             yield return child;
             foreach (var descendant in Children(child)) yield return descendant;
-        }
-    }
-
-    private static void Report(Page page, ListView list)
-    {
-        Console.WriteLine($"{page.GetType().Name} {page.ActualWidth}x{page.ActualHeight} items={list.Items.Count} selected={list.SelectedItems.Count}");
-        Rect Bounds(FrameworkElement el) => el.TransformToVisual(page).TransformBounds(new Rect(0, 0, el.ActualWidth, el.ActualHeight));
-        var bounds = Bounds(list);
-        Console.WriteLine($"list y={bounds.Y:F0} height={bounds.Height:F0}");
-        if (page is MainPage)
-        {
-            var hint = Children(page).OfType<TextBlock>().Single(t => t.Text.Contains("Shift"));
-            var all = Children(page).OfType<Button>().Single(b => Equals(b.Content, "全选"));
-            var gap = Bounds(hint).Top - Bounds(all).Bottom;
-            var badge = Children(page).OfType<TextBlock>().Single(t => t.Text.StartsWith("会话 #"));
-            var selected = Children(page).OfType<TextBlock>().Single(t => t.Text.StartsWith("已选 "));
-            var room = Bounds(all).Left - Bounds(selected).Right;
-            if (room < 0 || selected.IsTextTrimmed)
-                throw new InvalidOperationException("选择计数与全选控件冲突");
-            Console.WriteLine($"toolbar gap={room:F0} session trim={badge.IsTextTrimmed} tip={ToolTipService.GetToolTip(badge) ?? ToolTipService.GetToolTip((FrameworkElement)badge.Parent)}");
-            Console.WriteLine($"hint gap={gap:F0} trim={hint.IsTextTrimmed}");
-            if (gap < 0 || hint.IsTextTrimmed) throw new InvalidOperationException("框选提示被遮挡");
-        }
-        foreach (var el in Children(page))
-        {
-            if (el.ActualWidth <= 0 || el.ActualHeight <= 0) continue;
-            var box = Bounds(el);
-            if (box.Top >= page.ActualHeight || box.Bottom < 0) continue;
-            if (box.Top >= bounds.Bottom && Children(list).Contains(el)) continue;
-            if (el is TextBlock t && !string.IsNullOrWhiteSpace(t.Text) && !t.Text.StartsWith("第 "))
-                Console.WriteLine($"{box.X:F0},{box.Y:F0} {box.Width:F0}x{box.Height:F0} {(t.IsTextTrimmed ? "trim" : "")} {t.Text}");
-            if (el is Button b)
-                Console.WriteLine($"button {box.Left:F0}..{box.Right:F0} y={box.Top:F0}..{box.Bottom:F0} {b.Content}");
         }
     }
 }

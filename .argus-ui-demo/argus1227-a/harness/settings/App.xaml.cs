@@ -12,8 +12,24 @@ namespace NovelDownloader
     {
         public static MainWindow Window { get; private set; } = null!;
         public static BackendClient? Backend => null;
-        public static SettingsStore Settings { get; } = new(Environment.GetEnvironmentVariable("ARGUS_SETTINGS_DIR") ?? throw new InvalidOperationException("Missing demo directory"));
+        public static bool MotionAllowed { get; set; } = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        public static bool Restart => Environment.GetEnvironmentVariable("ARGUS_SETTINGS_PHASE") == "restart";
+        public static SettingsStore Settings { get; } = CreateStore();
+        private static SettingsStore CreateStore()
+        {
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (root.Name!="argus1227-a")
+                root = root.Parent ?? throw new InvalidOperationException("Missing demo session");
+            if (root.Parent?.Name!=".argus-ui-demo" || !Guid.TryParseExact(Environment.GetEnvironmentVariable("ARGUS_SETTINGS_RUN"),"N",out var run))
+                throw new InvalidOperationException("Missing demo identity");
+            var path = Path.Combine(root.FullName, "data", "settings", run.ToString("N"));
+            if (File.Exists(Path.Combine(path, "settings.json"))!=Restart)
+                throw new InvalidOperationException("Unexpected settings state");
+            Console.WriteLine($"Settings run {run:N} pid={Environment.ProcessId} restart={Restart}");
+            return new SettingsStore(path);
+        }
         public static LogSettingsViewModel LogSettingsVM { get; } = new(Settings);
+        public static ProcessesViewModel ProcessesVM { get; } = new();
         public static Options LogVM { get; } = new();
         public static Options MainVM { get; } = new();
         public static void ApplyTheme(ElementTheme theme) => ((Grid)Window.Content).RequestedTheme = theme;
@@ -36,7 +52,7 @@ namespace NovelDownloader
                 Console.WriteLine(e);
                 Environment.ExitCode = 2;
             }
-            Window.Close();
+            Window?.Close();
         }
     }
     public class Options
@@ -46,15 +62,27 @@ namespace NovelDownloader
     }
     public sealed partial class MainWindow : Window
     {
-        private Grid RootGrid => (Grid)Content;
-        private readonly Frame ContentFrame = new();
         public void StartTour() => App.Demo();
         public MainWindow()
         {
-            Content = new Grid { Children = { ContentFrame } };
+            InitializeComponent();
+            BindTaskSummary();
             AppWindow.Resize(new Windows.Graphics.SizeInt32(580,540));
-            ((Grid)Content).SizeChanged += (_, _) => ApplyTextSize();
-            ApplyTextSize();
+            ContentFrame.Loaded += Loaded;
+        }
+        private void Loaded(object sender, RoutedEventArgs args)
+        {
+            ContentFrame.Loaded -= Loaded;
+            RootGrid.SizeChanged += (_, _) => FitPageToViewport(RootGrid);
+            if (TextSizeIndex != 0) ApplyTextSize();
+            RootGrid.RequestedTheme = App.Settings.Theme switch
+            {
+                ThemeMode.Light => ElementTheme.Light,
+                ThemeMode.Dark => ElementTheme.Dark,
+                _ => ElementTheme.Default,
+            };
+            RootGrid.ActualThemeChanged += (_, _) => ApplyAccent();
+            if (AccentIndex != 0) ApplyAccent();
         }
     }
 }

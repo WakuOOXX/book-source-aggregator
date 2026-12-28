@@ -130,9 +130,11 @@ public sealed class SettingsStore
     public const string OptNormDigits = "norm_digits";    // 数字写法等价(默认关)
     public const string OptZebra = "zebra";               // 列表隔行变色(v1.45.0, 默认开)
 
+    public const string OptSiteSpeedExpanded = "site_speed_expanded";
+
     private static readonly string[] KnownBoolKeys =
         { OptFuzzy, OptRel, OptDeepOnly, OptDeepVerify, OptBridgeEnabled,
-          OptNormEquiv, OptNormDigits, OptZebra };
+          OptNormEquiv, OptNormDigits, OptZebra, OptSiteSpeedExpanded };
     private static readonly string[] KnownStringKeys =
         { OptDomain, OptFormat, OptMode, OptReviewMode, OptLogLevel, "settings_categories" };
     private static readonly string[] KnownIntKeys =

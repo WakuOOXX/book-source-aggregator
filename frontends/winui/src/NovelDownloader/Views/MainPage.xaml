@@ -12,7 +12,7 @@
 
     <!-- PageMargin 只挂根 Grid 一次; 本页各行节奏刻意不等, 所以不用 RowSpacing,
          子元素只留各自的下边距。 -->
-    <Grid Margin="{ThemeResource PageMargin}">
+    <Grid x:Name="SearchLayout" Margin="{ThemeResource PageMargin}" SizeChanged="SearchLayout_SizeChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -24,7 +24,7 @@
         </Grid.RowDefinitions>
 
         <!-- ==================== 页头: 只有标题, 不带副标题 (副标题在最小窗口下要拿一行结果换) ==================== -->
-        <TextBlock Grid.Row="0"
+        <TextBlock x:Name="SearchHeading" Grid.Row="0"
                    Text="搜索"
                    Margin="0,0,0,8"
                    FontFamily="{ThemeResource DisplayFontFamily}"
@@ -55,7 +55,7 @@
 
             <muxc:ComboBox x:Name="DomainCombo"
                            Grid.Column="1"
-                           MinWidth="110"
+                           MinWidth="86" MaxWidth="120"
                            VerticalAlignment="Center"
                            AutomationProperties.Name="搜索域"
                            ItemsSource="{Binding Domains}"
@@ -65,7 +65,7 @@
                     Grid.Column="2"
                     Style="{StaticResource AccentButtonStyle}"
                     Content="搜索"
-                    MinWidth="96"
+                    MinWidth="72"
                     AutomationProperties.Name="开始搜索"
                     Click="SearchButton_Click" />
             <Button x:Name="StopCurrentButton"
@@ -76,22 +76,21 @@
                     AutomationProperties.Name="停止本次搜索" />
         </Grid>
 
-        <!-- ==================== 搜索选项行: 只放三个 CheckBox (结果选择工具并到下一行的计数行) ==================== -->
-        <StackPanel Grid.Row="2"
-                    Orientation="Horizontal"
-                    Spacing="20"
-                    Margin="0,0,0,8"
-                    VerticalAlignment="Center">
+        <StackPanel x:Name="Filters" Grid.Row="2" Orientation="Horizontal" Spacing="12" Margin="0,0,0,8">
             <CheckBox x:Name="FuzzyCheck" Content="模糊搜索" MinWidth="0"
                       IsChecked="{Binding Fuzzy, Mode=TwoWay}" />
             <CheckBox x:Name="RelatedOnlyCheck" Content="只看相关" MinWidth="0"
                       IsChecked="{Binding RelatedOnly, Mode=TwoWay}" />
             <CheckBox x:Name="DeepOnlyCheck" Content="只搜试搜通过源" MinWidth="0"
                       IsChecked="{Binding DeepOnly, Mode=TwoWay}" />
+            <ComboBox x:Name="SourceGroupCombo" Width="156"
+                      ItemsSource="{Binding SourceGroups}" VerticalAlignment="Center"
+                      PlaceholderText="全部" AutomationProperties.Name="书源分组"
+                      ToolTipService.ToolTip="{Binding SourceGroup}"
+                      SelectedItem="{Binding SourceGroup, Mode=TwoWay}" />
         </StackPanel>
 
-        <!-- ==================== 计数行 + 结果选择工具 ==================== -->
-        <!-- ==================== 计数行 + 结果选择工具 ==================== -->
+        <!-- 手势提示独占一行，避免与选择按钮重叠。 -->
         <Grid Grid.Row="3" Margin="0,0,0,8" RowSpacing="4">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -132,18 +131,27 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button Content="全选" MinWidth="0" Click="SelectAll_Click" />
-                <Button Content="反选" MinWidth="0" Click="InvertSelection_Click" />
-                <Button Content="清空" MinWidth="0" Click="ClearSelection_Click" />
-                <TextBlock Text="书源分组:"
-                           Margin="8,0,0,0"
-                           VerticalAlignment="Center"
-                           Foreground="{ThemeResource TextSecondaryBrush}" />
-                <ComboBox x:Name="SourceGroupCombo"
-                          MinWidth="160"
-                          ItemsSource="{Binding SourceGroups}"
-                          PlaceholderText="全部"
-                          AutomationProperties.Name="书源分组"
-                          SelectedItem="{Binding SourceGroup, Mode=TwoWay}" />
+                <StackPanel x:Name="SelectionTools" Orientation="Horizontal" Spacing="8">
+                    <Button Content="反选" MinWidth="0" Click="InvertSelection_Click" />
+                    <Button Content="清空" MinWidth="0" Click="ClearSelection_Click" />
+                </StackPanel>
+                <Button x:Name="MoreButton" Content="更多" MinWidth="0" Visibility="Collapsed">
+                    <Button.Flyout>
+                        <Flyout Opening="More_Opening">
+                            <StackPanel x:Name="MorePanel" Spacing="8">
+                                <StackPanel x:Name="MoreFilters" Spacing="8">
+                                    <CheckBox Content="模糊搜索" IsChecked="{Binding Fuzzy, Mode=TwoWay}" />
+                                    <CheckBox Content="只看相关" IsChecked="{Binding RelatedOnly, Mode=TwoWay}" />
+                                    <CheckBox Content="只搜试搜通过源" IsChecked="{Binding DeepOnly, Mode=TwoWay}" />
+                                    <ComboBox Header="书源分组" Width="196" ItemsSource="{Binding SourceGroups}"
+                                              SelectedItem="{Binding SourceGroup, Mode=TwoWay}" />
+                                </StackPanel>
+                                <Button Content="反选" HorizontalAlignment="Stretch" Click="InvertSelection_Click" />
+                                <Button Content="清空" HorizontalAlignment="Stretch" Click="ClearSelection_Click" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
             </StackPanel>
             <TextBlock Grid.Row="1" Grid.ColumnSpan="2" TextWrapping="Wrap" Text="按住拖动框选 · Ctrl 加选 · Shift 连选 · Esc 清空"
                            VerticalAlignment="Center"
@@ -151,12 +159,7 @@
                            Foreground="{ThemeResource TextTertiaryBrush}" />
         </Grid>
 
-        <!-- ==================== 结果区: WinUI 表格 = 定宽表头 Grid + ListView(ItemTemplate 定宽 Grid) ====================
-             注: 旧版误用了 WPF 的表格列 API, WinUI 3 (UWP XAML) 里根本没有那些类型, 这是 XamlCompiler 失败根因。
-             WinUI 的表格做法: 用「与行模板列宽逐列对齐的表头 Grid」+「ListView 的 ItemTemplate 内嵌定宽 Grid」。
-             表头与行的 Padding / ColumnSpacing / 各列宽度必须完全一致才能横平竖直;
-             通过 ItemContainerStyle 把 ListViewItem 默认内边距归零, 保证两者左起点一致。
-             整块包进卡片, 与其余四页的列表容器同一套视觉语言 (表头 CardSoftBrush 当卡内表头)。 -->
+        <!-- 结果区：表头和数据行使用相同的响应式列定义。 -->
         <Border Grid.Row="4"
                 x:Name="ResultsCard"
                 Background="{ThemeResource CardBrush}"
@@ -169,19 +172,11 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 表头行: 等比列宽 2.6*/1*/0.9*/1.5*/1.2* (WinUI 的 ColumnDefinition 不支持 MinWidth) 与下方 ItemTemplate 逐列一致 -->
             <Border Grid.Row="0"
                     Background="{ThemeResource CardSoftBrush}"
                     BorderBrush="{ThemeResource BorderBrush}"
                     BorderThickness="0,0,0,1">
-                <Grid Padding="12,10" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2.6*" />
-                        <ColumnDefinition Width="1*" />
-                        <ColumnDefinition Width="0.9*" />
-                        <ColumnDefinition Width="1.5*" />
-                        <ColumnDefinition Width="1.2*" />
-                    </Grid.ColumnDefinitions>
+                <Grid x:Name="ResultColumns" Padding="12,10" ColumnSpacing="8" SizeChanged="ResultGrid_SizeChanged">
                     <TextBlock Grid.Column="0" Text="书名" Style="{StaticResource TableHeaderTextStyle}" />
                     <TextBlock Grid.Column="1" Text="作者" Style="{StaticResource TableHeaderTextStyle}" />
                     <TextBlock Grid.Column="2" Text="分类" Style="{StaticResource TableHeaderTextStyle}" />
@@ -190,7 +185,7 @@
                 </Grid>
             </Border>
 
-            <!-- 行区: ListView + ItemTemplate 定宽 Grid (列宽与表头逐列一致)。
+            <!-- 行区: ListView + ItemTemplate 响应式 Grid。
                  ItemContainerTransitions 置空: 默认模板含 AddDeleteThemeTransition,
                  命中洪流时每条 Add 都开一个入场动画 → UI 线程被动画合成占满。
                  虚拟化仍由默认 ItemsPanel (VirtualizingStackPanel) 负责, ItemTemplate
@@ -206,6 +201,11 @@
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       ItemsSource="{Binding Hits}"
                       SelectionChanged="ResultsView_SelectionChanged">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsStackPanel ItemsUpdatingScrollMode="KeepScrollOffset" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
                 <ListView.ItemContainerTransitions>
                     <TransitionCollection />
                 </ListView.ItemContainerTransitions>
@@ -222,31 +222,32 @@
                                 BorderThickness="0,0,0,1"
                                 AutomationProperties.Name="{Binding Name}"
                                 AutomationProperties.HelpText="{Binding SubtitleLine}">
-                            <Grid Padding="12,8" ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2.6*" />
-                                    <ColumnDefinition Width="1*" />
-                                    <ColumnDefinition Width="0.9*" />
-                                    <ColumnDefinition Width="1.5*" />
-                                    <ColumnDefinition Width="1.2*" />
-                                </Grid.ColumnDefinitions>
+                            <Grid Padding="12,8" ColumnSpacing="8" SizeChanged="ResultGrid_SizeChanged">
                                 <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center"
                                            FontSize="{ThemeResource FontSizeBody}"
                                            Foreground="{ThemeResource TextPrimaryBrush}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="1" Text="{Binding Author}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis">
+                                    <ToolTipService.ToolTip>
+                                        <StackPanel MaxWidth="320" Spacing="4">
+                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding SubtitleLine}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding MetaLine}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </ToolTipService.ToolTip>
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" Text="{Binding Author}" ToolTipService.ToolTip="{Binding Author}" VerticalAlignment="Center"
                                            FontSize="{ThemeResource FontSizeBody}"
                                            Foreground="{ThemeResource TextSecondaryBrush}"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2" Text="{Binding Kind}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="2" Text="{Binding Kind}" ToolTipService.ToolTip="{Binding Kind}" VerticalAlignment="Center"
                                            FontSize="{ThemeResource FontSizeBody}"
                                            Foreground="{ThemeResource TextSecondaryBrush}"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="3" Text="{Binding LastChapter}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="3" Text="{Binding LastChapter}" ToolTipService.ToolTip="{Binding LastChapter}" VerticalAlignment="Center"
                                            FontSize="{ThemeResource FontSizeBody}"
                                            Foreground="{ThemeResource TextSecondaryBrush}"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="4" Text="{Binding SourceName}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="4" Text="{Binding SourceName}" ToolTipService.ToolTip="{Binding SourceName}" VerticalAlignment="Center"
                                            FontSize="{ThemeResource FontSizeBody}"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{Binding Blocked, Converter={StaticResource BlockedToForegroundConverter}}" />
@@ -268,8 +269,8 @@
 
         <!-- ==================== 底部吸底操作栏: 主操作靠右, 与格式/模式两个下拉排在一起 ==================== -->
         <Border Grid.Row="5"
-                Margin="0,12,0,0"
-                Padding="12"
+                Margin="0,8,0,0"
+                Padding="6"
                 Background="{ThemeResource CardBrush}"
                 BorderBrush="{ThemeResource BorderBrush}"
                 BorderThickness="1"
@@ -279,7 +280,7 @@
                 <!-- ComboBoxItem 的 Content 为字符串; 用 SelectedValuePath=Content + SelectedValue
                      绑定, 让 VM 上的 ExportFormat / DownloadMode 收到的是字符串而非 ComboBoxItem 对象。 -->
                 <ComboBox x:Name="FormatCombo"
-                          MinWidth="120"
+                          MinWidth="90"
                           AutomationProperties.Name="导出格式"
                           SelectedValuePath="Content"
                           SelectedValue="{Binding ExportFormat, Mode=TwoWay}">
@@ -287,7 +288,7 @@
                     <ComboBoxItem Content="EPUB" />
                 </ComboBox>
                 <ComboBox x:Name="CombineCombo"
-                          MinWidth="140"
+                          MinWidth="108"
                           ToolTipService.ToolTip="万里挑一: 选中的书依次换源试下, 第一本成功即停。全部下载: 每本选中的书都各存一个文件。"
                           AutomationProperties.Name="下载模式"
                           SelectedValuePath="Content"
@@ -304,46 +305,39 @@
         </Border>
 
         <!-- ==================== 状态栏 ==================== -->
-        <Grid Grid.Row="6" Margin="0,8,0,0" ColumnSpacing="12">
+        <Grid Grid.Row="6" Margin="0,8,0,0" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <muxc:ProgressRing IsActive="{Binding IsSearching}"
-                                   Width="18" Height="18"
-                                   Visibility="{Binding IsSearching, Converter={StaticResource BoolToVisibilityConverter}}" />
-                <TextBlock x:Name="StatusText"
-                           Text="{Binding SearchProgress}"
-                           VerticalAlignment="Center"
-                           Foreground="{ThemeResource TextSecondaryBrush}" />
-                <!-- 下载进度段: ProgressBar 值变化自带平滑动画; 章节总数未知时走不确定模式 -->
-                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
-                            Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <muxc:ProgressBar x:Name="DownloadProgressBar"
-                                      Width="240" VerticalAlignment="Center"
-                                      Value="{Binding DownloadProgress}"
-                                      IsIndeterminate="{Binding IsDownloadIndeterminate}" />
-                    <TextBlock Text="{Binding DownloadStatus}"
-                               VerticalAlignment="Center"
-                               FontSize="{ThemeResource FontSizeCaption}"
-                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                </StackPanel>
-
-            </StackPanel>
-
-            <TextBlock Grid.Column="1"
-                       x:Name="StatusCounter"
-                       Text="{Binding BackendStatus}"
-                       VerticalAlignment="Center"
-                       FontFamily="{ThemeResource MonoFontFamily}"
-                       FontSize="{ThemeResource FontSizeCaption}"
-                       Foreground="{ThemeResource TextTertiaryBrush}" />
+            <muxc:ProgressRing IsActive="{Binding IsSearching}" Width="18" Height="18"
+                               Visibility="{Binding IsSearching, Converter={StaticResource BoolToVisibilityConverter}}" />
+            <TextBlock Grid.Column="1" x:Name="StatusText" Text="{Binding SearchProgress}"
+                       ToolTipService.ToolTip="{Binding SearchProgress}" TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" Foreground="{ThemeResource TextSecondaryBrush}" />
+            <Grid Grid.Column="2" ColumnSpacing="8" x:Name="DownloadInfo"
+                  Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <muxc:ProgressBar x:Name="DownloadProgressBar" Width="96" VerticalAlignment="Center"
+                                  Value="{Binding DownloadProgress}"
+                                  IsIndeterminate="{Binding IsDownloadIndeterminate}" />
+                <TextBlock Grid.Column="1" Text="{Binding DownloadStatus}" TextTrimming="CharacterEllipsis"
+                           ToolTipService.ToolTip="{Binding DownloadStatus}" VerticalAlignment="Center"
+                           FontSize="{ThemeResource FontSizeCaption}" Foreground="{ThemeResource TextSecondaryBrush}" />
+            </Grid>
+            <TextBlock Grid.Column="3" x:Name="StatusCounter" Text="{Binding BackendStatus}"
+                       ToolTipService.ToolTip="{Binding BackendStatus}" TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" FontFamily="{ThemeResource MonoFontFamily}"
+                       FontSize="{ThemeResource FontSizeCaption}" Foreground="{ThemeResource TextTertiaryBrush}" />
         </Grid>
 
-        <InfoBar x:Name="DownloadDoneBadge" Grid.RowSpan="7" MaxWidth="680"
-                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40"
+        <InfoBar x:Name="DownloadDoneBadge" Grid.Row="4" MaxWidth="680"
+                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,8"
                  CornerRadius="10" IsClosable="True" />
 
         <!-- 桌面式框选覆盖层: 铺满整页 (行从卡内起框, 拖动中选框夹取在结果卡片内显示)。

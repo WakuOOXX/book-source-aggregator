@@ -37,6 +37,8 @@ public sealed partial class MainPage : Page
 
         // 下载完成反馈: VM 在 UI 线程上发事件, 页面做徽标淡入淡出 (页面销毁时退订)。
         ViewModel.DownloadFinished += OnDownloadFinished;
+        ViewModel.PropertyChanged += OnFilterChanged;
+        UpdateMoreLabel();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -44,11 +46,71 @@ public sealed partial class MainPage : Page
         base.OnNavigatedFrom(e);
         _marquee?.Dispose();
         ViewModel.DownloadFinished -= OnDownloadFinished;
+        ViewModel.PropertyChanged -= OnFilterChanged;
         _doneTimer?.Stop();
         DownloadDoneBadge.IsOpen = false;
     }
 
     private BackendClient? Backend => App.Backend;
+
+    private void SearchLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var width = e.NewSize.Width;
+        var compact = width < 720;
+        var overflow = width < 900;
+        SearchHeading.Visibility = e.NewSize.Height < 460 ? Visibility.Collapsed : Visibility.Visible;
+        Filters.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SelectionTools.Visibility = overflow ? Visibility.Collapsed : Visibility.Visible;
+        MoreButton.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+        MoreFilters.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        DownloadInfo.MaxWidth = width * 0.44;
+        StatusCounter.MaxWidth = width * 0.24;
+        UpdateMoreLabel();
+    }
+
+    private void OnFilterChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(ViewModel.Fuzzy) or nameof(ViewModel.RelatedOnly)
+            or nameof(ViewModel.DeepOnly) or nameof(ViewModel.SourceGroup))
+            UpdateMoreLabel();
+    }
+
+    private void UpdateMoreLabel()
+    {
+        var enabled = (ViewModel.Fuzzy ? 1 : 0) + (ViewModel.RelatedOnly ? 1 : 0)
+                    + (ViewModel.DeepOnly ? 1 : 0) + (ViewModel.SourceGroup == "全部" ? 0 : 1);
+        MoreButton.Content = Filters.Visibility == Visibility.Collapsed ? $"更多 · 已启用 {enabled}" : "更多";
+    }
+
+    private void More_Opening(object? sender, object args)
+    {
+        MorePanel.DataContext = ViewModel;
+    }
+
+    // 首次布局及虚拟化回收后的行都按自身视口排版。滚动条占位由真实行宽反映到表头。
+    private void ResultGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var grid = (Grid)sender;
+        if (grid != ResultColumns && ResultColumns.Parent is Border header && header.ActualWidth > 0)
+        {
+            var left = grid.TransformToVisual(header).TransformPoint(default).X;
+            var right = header.ActualWidth - left - e.NewSize.Width;
+            ResultColumns.Margin = new Thickness(Math.Max(0, left), 0, Math.Max(0, right), 0);
+        }
+
+        var width = e.NewSize.Width;
+        if (grid.ColumnDefinitions.Count == 0)
+        {
+            for (var i = 0; i < grid.Children.Count; i++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+        }
+        var weights = new[] { 2.6, 1, width < 640 ? 0 : 0.9, width < 480 ? 0 : 1.5, 1.2 };
+        for (var i = 0; i < weights.Length; i++)
+        {
+            grid.Children[i].Visibility = weights[i] == 0 ? Visibility.Collapsed : Visibility.Visible;
+            grid.ColumnDefinitions[i].Width = new GridLength(weights[i], GridUnitType.Star);
+        }
+    }
 
     // ----------------------------------------------------------- 搜索入口 --
 
