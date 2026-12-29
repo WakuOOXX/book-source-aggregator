@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text.Json;
 using NovelDownloader.Services.Backend;
 
 namespace NovelDownloader.ViewModels;
@@ -94,7 +95,7 @@ public sealed class ProcessesViewModel : ObservableObject
     public void RebuildGroups()
     {
         // 刷新或新增任务会替换组对象，沿用还在列表中的批次折叠状态。
-        var collapsed = Groups.Where(g => g.IsBatch && !g.IsExpanded).Select(g => g.BatchId).ToHashSet();
+        var expanded = Groups.Where(g => g.HasHeader && g.IsExpanded).Select(g => g.BatchId).ToHashSet();
         var ordered = new List<TaskGroup>();
         var byBatch = new Dictionary<int, TaskGroup>();
         foreach (var row in Tasks)
@@ -103,7 +104,7 @@ public sealed class ProcessesViewModel : ObservableObject
             {
                 if (!byBatch.TryGetValue(b, out var g))
                 {
-                    g = new TaskGroup(b) { IsExpanded = !collapsed.Contains(b) };
+                    g = new TaskGroup(b) { IsExpanded = expanded.Contains(b) };
                     byBatch[b] = g;
                     ordered.Add(g);
                 }
@@ -119,8 +120,9 @@ public sealed class ProcessesViewModel : ObservableObject
         }
 
         Groups.Clear();
-        foreach (var g in ordered)
+        foreach (var g in ordered.OrderBy(g => g.BatchId ?? int.MaxValue))
         {
+            g.Children.Sort((x, y) => (x.BatchIndex ?? x.Id).CompareTo(y.BatchIndex ?? y.Id));
             g.Refresh();
             Groups.Add(g);
         }
@@ -192,13 +194,14 @@ public sealed class ProcessesViewModel : ObservableObject
     // ------------------------------------------------------------ ack 入口 --
 
     /// <summary>download/review 受理 ack (cmd="task"): 新任务入表 (排队中)。</summary>
-    public void ApplyTaskAck(int id, string kind, string title, int? batchId = null)
+    public void ApplyTaskAck(int id, string kind, string title, int? batchId = null, JsonElement meta = default)
     {
         var row = EnsureRow(id, kind, title);
         row.UpdateStatus("queued");
         if (batchId is { } b)
         {
             row.BatchId = b;
+            row.ReadDownloadMeta(meta);
         }
 
         Status = $"已受理任务 #{id}: {title}";
@@ -212,7 +215,7 @@ public sealed class ProcessesViewModel : ObservableObject
         Tasks.Clear();
         foreach (var dto in result.Items)
         {
-            Tasks.Add(new TaskRow(dto.Id, dto.Kind, dto.Title, dto.MetaMode)
+            var row = new TaskRow(dto.Id, dto.Kind, dto.Title, dto.MetaMode)
             {
                 StatusRaw = dto.Status,
                 Done = dto.Done,
@@ -221,7 +224,9 @@ public sealed class ProcessesViewModel : ObservableObject
                 BatchId = dto.BatchId,
                 BatchIndex = dto.MetaBookIndex,
                 BatchCount = dto.MetaBookCount,
-            });
+            };
+            if (dto.BatchId.HasValue) row.ReadDownloadMeta(dto.Meta);
+            Tasks.Add(row);
         }
 
         Status = Tasks.Count == 0 ? "还没有后台任务" : $"已加载 {Tasks.Count} 个后台任务";
@@ -237,8 +242,19 @@ public sealed class ProcessesViewModel : ObservableObject
             return;
         }
 
+        if (row.IsFinished || (!paused && row.StatusRaw == "queued")) return;
         row.UpdateStatus(paused ? "pause" : "run");
+        RefreshGroup(row);
         Status = paused ? $"任务 #{id} 已暂停" : $"任务 #{id} 已继续";
+    }
+
+    public void ApplyStopAck(int id)
+    {
+        if (Find(id) is not { IsFinished: false } row || row.KindRaw is not ("search" or "download")) return;
+        row.UpdateStatus("cancel");
+        RefreshGroup(row);
+        RefreshCounts();
+        UpdateSummary();
     }
 
     /// <summary>task.remove ack: removed=true 移除该行; false=仍在收尾, 提示稍后重试。</summary>
@@ -278,6 +294,11 @@ public sealed class ProcessesViewModel : ObservableObject
     /// </summary>
     public void ApplyStopBatchAck(int batchId, int count)
     {
+        foreach (var row in Tasks.Where(row => row.BatchId == batchId && !row.IsFinished))
+            row.UpdateStatus("cancel");
+        Groups.FirstOrDefault(g => g.BatchId == batchId)?.Refresh();
+        RefreshCounts();
+        UpdateSummary();
         Status = $"已请求停止批次 #{batchId} 的 {count} 个任务";
     }
 
@@ -316,11 +337,13 @@ public sealed class ProcessesViewModel : ObservableObject
         // 事件可能先于 tasks.list/ack 到达 (首条事件建行, 标题未知)。
         var row = Find(id) ?? EnsureRow(id, GuessKind(ev), "");
 
+        var previousStatus = row.StatusRaw;
         switch (ev)
         {
             case DownloadBookEvent dlbook:
-                row.UpdateStatus("run");
-                if (row.Total < dlbook.BookCount)
+                if (row.IsFinished || row.StatusRaw == "pause") break;
+                if (row.StatusRaw == "queued") row.UpdateStatus("run");
+                if (!row.BatchId.HasValue && row.Total < dlbook.BookCount)
                 {
                     row.Total = dlbook.BookCount;
                 }
@@ -329,6 +352,7 @@ public sealed class ProcessesViewModel : ObservableObject
                 break;
 
             case DownloadProgressEvent dlprog:
+                if (row.IsFinished || row.StatusRaw == "pause") break;
                 if (row.StatusRaw == "queued")
                 {
                     row.UpdateStatus("run");
@@ -339,6 +363,7 @@ public sealed class ProcessesViewModel : ObservableObject
                 row.Note = dlprog.Message;
                 break;
 
+            case DownloadOneEvent when !row.IsFinished:
             case DownloadDoneEvent:
                 row.UpdateStatus("done");
                 row.Done = row.Total;
@@ -355,7 +380,7 @@ public sealed class ProcessesViewModel : ObservableObject
                 row.Note = err.Message;
                 break;
 
-            case DownloadCoolEvent cool:
+            case DownloadCoolEvent cool when !row.IsFinished && row.StatusRaw != "pause":
                 row.BeginCooldown(cool.CooldownSeconds, cool.RetryCount);
                 row.Note = $"域名 {cool.Host} 触发限流 (第 {cool.RetryCount} 次)";
                 break;
@@ -386,6 +411,14 @@ public sealed class ProcessesViewModel : ObservableObject
 
             // ---- v1.43: 搜索/书源校验/登录头批量任务链路 ----
             case SearchProgressEvent sp:
+                if (row.IsFinished || row.StatusRaw == "pause") break;
+                var count = sp.Text.Split(' ', 2)[0].Split('/', 2);
+                if (count.Length == 2 && int.TryParse(count[0], out int sourcesDone)
+                    && int.TryParse(count[1], out int sourcesTotal))
+                {
+                    row.Total = sourcesTotal;
+                    row.Done = sourcesDone;
+                }
                 if (row.StatusRaw == "queued")
                 {
                     row.UpdateStatus("run");
@@ -394,16 +427,16 @@ public sealed class ProcessesViewModel : ObservableObject
                 row.Note = sp.Text;
                 break;
 
-            case HitEvent hit:
-                if (row.Total > 0)
-                {
-                    row.Done = Math.Min(row.Done + 1, row.Total);
-                }
-
+            case HitEvent hit when !row.IsFinished && row.StatusRaw != "pause":
                 row.Note = $"{hit.Hit.Name} ({hit.Hit.SourceName})";
                 break;
 
             case SearchResultEvent sres:
+                if (sres.Stopped)
+                {
+                    row.UpdateStatus("cancel");
+                    break;
+                }
                 row.UpdateStatus("done");
                 row.Done = row.Total;
                 row.Note = $"命中 {sres.HitCount} 本";
@@ -461,8 +494,14 @@ public sealed class ProcessesViewModel : ObservableObject
                 break;
         }
 
+        if (row.StatusRaw != previousStatus) RefreshGroup(row);
         RefreshCounts();
         UpdateSummary();
+    }
+
+    private void RefreshGroup(TaskRow row)
+    {
+        if (row.BatchId is int batchId) Groups.FirstOrDefault(g => g.BatchId == batchId)?.Refresh();
     }
 
     /// <summary>单本校验完成 (报告文件名) 通知 — 校验页订阅, 主动拉 reports.get。</summary>
@@ -610,6 +649,23 @@ public sealed class TaskRow : ObservableObject
 
     /// <summary>v1.45.0 下载批次号 (同一次 download 拆出的 N 个任务共用; 无 = 独立任务)。</summary>
     public int? BatchId { get; set; }
+    public bool ShowKind => BatchId is null;
+    public bool ShowCancel => KindRaw == "download" && StatusRaw is "run" or "pause" or "queued";
+    public bool HasSource => !string.IsNullOrEmpty(Source);
+    public string Source { get; private set; } = "";
+
+    public void ReadDownloadMeta(JsonElement meta)
+    {
+        if (meta.ValueKind != JsonValueKind.Object) return;
+        if (meta.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
+            Title = name.GetString() ?? Title;
+        if (meta.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String)
+            Source = source.GetString() ?? "";
+        if (meta.TryGetProperty("fmt", out var fmt) && fmt.ValueKind == JsonValueKind.String)
+            MetaMode = fmt.GetString()?.ToUpperInvariant() ?? MetaMode;
+        if (meta.TryGetProperty("book_index", out var index) && index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out int i))
+            BatchIndex = i;
+    }
 
     /// <summary>本批第几本 (0-based; meta.book_index)。</summary>
     public int? BatchIndex { get; set; }
@@ -753,6 +809,8 @@ public sealed class TaskRow : ObservableObject
         {
             if (SetProperty(ref _note, value))
             {
+                OnPropertyChanged(nameof(StatusText));
+                OnPropertyChanged(nameof(ShowStop));
                 OnPropertyChanged(nameof(Details));
             }
         }
@@ -799,7 +857,7 @@ public sealed class TaskRow : ObservableObject
         return RemainingCoolSeconds > 0;
     }
 
-    public bool IsCooling => RemainingCoolSeconds > 0;
+    public bool IsCooling => StatusRaw == "run" && RemainingCoolSeconds > 0;
 
     /// <summary>剩余冷却秒数 (向上取整, 归零即出冷却态)。</summary>
     public int RemainingCoolSeconds
@@ -816,6 +874,7 @@ public sealed class TaskRow : ObservableObject
         {
             "queued" => "排队中",
             "run" => "进行中",
+            "pause" when Note == "已停止" => "已停止",
             "pause" => "已暂停",
             "done" => "已完成",
             "cancel" => "已取消",
@@ -843,15 +902,12 @@ public sealed class TaskRow : ObservableObject
 
     public bool ShowPause => _statusRaw == "run" && !IsCooling;
     public bool ShowResume => _statusRaw == "pause";
-    public bool ShowStop => _statusRaw is "run" or "pause" or "queued";
+    public bool ShowStop => (_statusRaw is "run" or "pause" or "queued") && StatusText != "已停止";
     public bool ShowRemove => IsFinished;
 
     /// <summary>v1.43: 搜索任务(进行中/已完成)一键返回当时的搜索界面。</summary>
     public bool ShowBackSearch
-        => _kindRaw == "search" && _statusRaw is "run" or "done";
-
-    /// <summary>下载完成 → 查看书籍 (跳下载页, v1.43 消除"返回搜索"歧义)。</summary>
-    public bool ShowOpenBook => _statusRaw == "done" && _kindRaw == "download";
+        => _kindRaw == "search";
 
     public bool ShowOpenReview => _statusRaw == "done" && _kindRaw == "review";
 
@@ -869,9 +925,9 @@ public sealed class TaskRow : ObservableObject
         OnPropertyChanged(nameof(ShowPause));
         OnPropertyChanged(nameof(ShowResume));
         OnPropertyChanged(nameof(ShowStop));
+        OnPropertyChanged(nameof(ShowCancel));
         OnPropertyChanged(nameof(ShowRemove));
         OnPropertyChanged(nameof(ShowBackSearch));
-        OnPropertyChanged(nameof(ShowOpenBook));
         OnPropertyChanged(nameof(ShowOpenReview));
         OnPropertyChanged(nameof(IsFinished));
     }
@@ -898,7 +954,8 @@ public sealed class TaskGroup : ObservableObject
     /// <summary>是否为真正的批次组 (≥2 个子任务才显示组头)。</summary>
     public bool IsBatch => BatchId is not null && Children.Count > 1;
 
-    private bool _isExpanded = true;
+    public bool HasHeader => BatchId.HasValue;
+    private bool _isExpanded;
     public bool IsExpanded
     {
         get => _isExpanded;
@@ -912,9 +969,9 @@ public sealed class TaskGroup : ObservableObject
         }
     }
 
-    public bool ShowRows => !IsBatch || IsExpanded;
+    public bool ShowRows => !HasHeader || IsExpanded;
 
-    public string ExpandGlyph => IsExpanded ? "\uE70E" : "\uE70D";
+    public string ExpandGlyph => IsExpanded ? "\uE70D" : "\uE76C";
 
     /// <summary>组标题: 批次用「下载 N 本」, 独立任务用首行标题。</summary>
     public string Title
@@ -937,20 +994,52 @@ public sealed class TaskGroup : ObservableObject
     public bool IsFinished => RunningCount == 0;
 
     /// <summary>有未完结子任务时才给「停止整批」。</summary>
-    public bool ShowStopBatch => IsBatch && !IsFinished;
+    public bool ShowStopBatch => HasHeader && !IsFinished;
+    public bool ShowRemoveBatch => HasHeader && IsFinished;
+    public bool ShowBatchPause => Children.Any(c => c.StatusRaw == "run");
+    public bool ShowBatchResume => !ShowBatchPause && Children.Any(c => c.StatusRaw == "pause" && c.Note != "已停止");
+    public string BatchStatus => ShowBatchPause ? "run" : Children.Any(c => c.StatusRaw == "pause") ? "pause"
+        : !IsFinished ? "queued" : Children.Any(c => c.StatusRaw == "fail") ? "fail"
+        : Children.Any(c => c.StatusRaw == "cancel") ? "cancel" : "done";
+    public string BatchStatusText => BatchStatus switch
+    {
+        "run" => "下载中", "pause" => ShowBatchResume ? "已暂停" : "已停止", "queued" => "排队中",
+        "fail" => "有失败", "cancel" => "已取消", _ => "已完成",
+    };
+    public string BatchAction => BatchStatus == "queued" ? "取消排队" : "停止";
+    public string Format => Children.FirstOrDefault()?.MetaDisplay ?? "";
+    public string BookCount => $"{Children.Count} 本";
+    public double BatchProgress => Children.Count == 0 ? 0 : 100.0 * Children.Count(c => c.StatusRaw == "done") / Children.Count;
+
+    public string BatchName
+    {
+        get
+        {
+            const string digits = "零一二三四五六七八九";
+            int n = BatchId ?? 0;
+            string number = n switch
+            {
+                > 0 and < 10 => digits[n].ToString(),
+                >= 10 and < 100 => (n < 20 ? "" : digits[n / 10].ToString()) + "十"
+                    + (n % 10 == 0 ? "" : digits[n % 10].ToString()),
+                _ => n.ToString(),
+            };
+            return $"下载 第{number}批";
+        }
+    }
 
     /// <summary>组内进度文案 (如 "5/8 本完成")。</summary>
     public string ProgressText
     {
         get
         {
-            if (!IsBatch)
+            if (!HasHeader)
             {
                 return Children.Count > 0 ? Children[0].ProgressText : "";
             }
 
-            var done = Children.Count(c => c.IsFinished);
-            return $"{done}/{Children.Count} 本完成";
+            var done = Children.Count(c => c.StatusRaw == "done");
+            return $"{done}/{Children.Count} 本";
         }
     }
 
@@ -963,6 +1052,13 @@ public sealed class TaskGroup : ObservableObject
         OnPropertyChanged(nameof(RunningCount));
         OnPropertyChanged(nameof(IsFinished));
         OnPropertyChanged(nameof(ShowStopBatch));
+        OnPropertyChanged(nameof(ShowRemoveBatch));
+        OnPropertyChanged(nameof(ShowBatchPause));
+        OnPropertyChanged(nameof(ShowBatchResume));
+        OnPropertyChanged(nameof(BatchStatus));
+        OnPropertyChanged(nameof(BatchStatusText));
+        OnPropertyChanged(nameof(BatchAction));
+        OnPropertyChanged(nameof(BatchProgress));
         OnPropertyChanged(nameof(ProgressText));
     }
 }

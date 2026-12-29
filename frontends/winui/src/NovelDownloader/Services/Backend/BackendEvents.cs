@@ -46,6 +46,7 @@ namespace NovelDownloader.Services.Backend;
 /// </summary>
 public abstract record BackendEvent(string Kind)
 {
+    public int? BatchId { get; init; }
     public int? TaskId { get; init; }
 
     public string? Scope { get; init; }
@@ -114,7 +115,7 @@ public sealed record HitEvent(HitDto Hit) : BackendEvent("hit");
 /// Order = 已上屏命中按 merge_hits 口径(相关度/同书相邻)排好的键序列
 /// (v1.39), 空表 = 保持到达序。</summary>
 public sealed record SearchResultEvent(
-    int HitCount, bool Fuzzy, IReadOnlyList<IReadOnlyList<string>> Order) : BackendEvent("sres");
+    int HitCount, bool Fuzzy, IReadOnlyList<IReadOnlyList<string>> Order, bool Stopped = false) : BackendEvent("sres");
 
 /// <summary>vfile —— 开始校验某文件。file_index 为 1-based。</summary>
 public sealed record VerifyFileEvent(int FileIndex, int FileCount, string FileName) : BackendEvent("vfile");
@@ -624,7 +625,7 @@ public static class BackendEventParser
             var ev = ParseEvent(env.Kind!, env.Payload);
             // task_id / scope 在信封上, 事件本体经 with 补上
             // (供进程页按 id 归行 / 日志页按来源筛选)。
-            var withMeta = env.TaskId is int tid ? ev with { TaskId = tid } : ev;
+            var withMeta = ev with { TaskId = env.TaskId, BatchId = ExtraInt(env, "batch_id") };
             return string.IsNullOrEmpty(env.Scope)
                 ? withMeta
                 : withMeta with { Scope = env.Scope };
@@ -656,7 +657,7 @@ public static class BackendEventParser
         "log" => new LogEvent(p.GetString() ?? ""),
         "sprog" => new SearchProgressEvent(p.GetString() ?? ""),
         "hit" => new HitEvent(Deserialize<HitDto>(p)),
-        "sres" => new SearchResultEvent(AtInt(p, 0), AtBool(p, 1), ParseHitOrder(p)),
+        "sres" => new SearchResultEvent(AtInt(p, 0), AtBool(p, 1), ParseHitOrder(p), p.GetArrayLength() > 3 && AtBool(p, 3)),
         "vfile" => new VerifyFileEvent(AtInt(p, 0), AtInt(p, 1), AtString(p, 2)),
         "vprog" => new VerifyProgressEvent(
             AtInt(p, 0), AtInt(p, 1), AtString(p, 2),

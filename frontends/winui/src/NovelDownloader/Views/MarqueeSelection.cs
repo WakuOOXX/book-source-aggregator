@@ -32,6 +32,7 @@ public sealed class MarqueeSelection : IDisposable
 
     private Windows.Foundation.Point? _start;   // 按下点 (canvas 页面坐标系); null=未在按下态
     private Windows.Foundation.Point _cur;      // 指针最近位置 (自动滚动 tick 复用)
+    private double _anchorOffset;
     private bool _active;
     private uint _pointerId;
     private HashSet<object> _base = new();      // 按下瞬间的选择快照 (Ctrl 并集基)
@@ -56,6 +57,8 @@ public sealed class MarqueeSelection : IDisposable
 
     private void Hook()
     {
+        _list.AddHandler(UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler(OnWheel), true);
         _card.AddHandler(UIElement.PointerPressedEvent,
             new PointerEventHandler(OnPressed), true);
         _card.AddHandler(UIElement.PointerMovedEvent,
@@ -75,6 +78,7 @@ public sealed class MarqueeSelection : IDisposable
         }
         _disposed = true;
         _timer?.Stop();
+        _list.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(OnWheel));
         _card.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPressed));
         _card.RemoveHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnMoved));
         _card.RemoveHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnEnded));
@@ -142,6 +146,20 @@ public sealed class MarqueeSelection : IDisposable
         return null;
     }
 
+    private void OnWheel(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_active || _disposed || Scroll() is not { } scroll) return;
+        var point = e.GetCurrentPoint(_canvas);
+        _cur = point.Position;
+        if (!e.Handled || e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift))
+        {
+            var offset = scroll.VerticalOffset - point.Properties.MouseWheelDelta * 0.8;
+            scroll.ChangeView(null, Math.Clamp(offset, 0, scroll.ScrollableHeight), null, true);
+            e.Handled = true;
+        }
+        Update();
+    }
+
     private void OnMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_start is null || e.Pointer.PointerId != _pointerId) return;
@@ -151,6 +169,7 @@ public sealed class MarqueeSelection : IDisposable
         {
             var s = _start.Value;
             if (Math.Abs(_cur.X - s.X) < ActivatePx && Math.Abs(_cur.Y - s.Y) < ActivatePx) return;
+            _anchorOffset = Scroll()?.VerticalOffset ?? 0;
             _active = true;
             _list.CapturePointer(e.Pointer);
             _rect.Visibility = Visibility.Visible;
@@ -165,6 +184,7 @@ public sealed class MarqueeSelection : IDisposable
     {
         if (_start is null || !_active) return;
         var s = _start.Value;
+        s.Y += _anchorOffset - (Scroll()?.VerticalOffset ?? _anchorOffset);
         var rect = new Windows.Foundation.Rect(
             Math.Min(s.X, _cur.X), Math.Min(s.Y, _cur.Y),
             Math.Abs(_cur.X - s.X), Math.Abs(_cur.Y - s.Y));
@@ -182,6 +202,17 @@ public sealed class MarqueeSelection : IDisposable
         _rect.Height = Math.Max(0, b - t);
 
         var picked = ItemsInRect(rect);
+        // 已滚出视口的行可能已被虚拟化，按滚动前的选区保留它们。
+        if (Scroll() is { } viewer && viewer.VerticalOffset != _anchorOffset)
+        {
+            var bounds = viewer.TransformToVisual(_canvas).TransformBounds(
+                new Windows.Foundation.Rect(0, 0, viewer.ActualWidth, viewer.ActualHeight));
+            if (s.Y < bounds.Top || s.Y > bounds.Bottom)
+            {
+                foreach (var item in _last)
+                    if (_list.ContainerFromItem(item) is null) picked.Add(item);
+            }
+        }
         var target = CtrlDown() ? new HashSet<object>(_base) : new HashSet<object>();
         target.UnionWith(picked);
         var applied = _list.SelectedItems.Cast<object>().ToHashSet();

@@ -368,6 +368,18 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     public Task TaskPauseAsync(int id, bool value = true, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "task.pause", ["id"] = id, ["value"] = value }), ct);
 
+    public Task TaskSuspendAsync(int id, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "task.pause", ["id"] = id, ["value"] = true, ["stopped"] = true,
+        }), ct);
+
+    public Task TaskPauseBatchAsync(int batchId, bool value, CancellationToken ct = default)
+        => SendAsync(Json(new Dictionary<string, object?>
+        {
+            ["cmd"] = "task.pause", ["batch_id"] = batchId, ["value"] = value,
+        }), ct);
+
     /// <summary>task.remove: 从注册表移除任务 (仍在收尾时 ack removed=false, 稍后重试)。</summary>
     public Task TaskRemoveAsync(int id, CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "task.remove", ["id"] = id }), ct);
@@ -601,13 +613,15 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     /// </summary>
     public Task DownloadAsync(
         IReadOnlyList<Models.HitItem> hits, string mode, string fmt, string outDir,
-        int? workers = null, string? policy = null, CancellationToken ct = default)
+        int? workers = null, string? policy = null, CancellationToken ct = default,
+        int? requestId = null)
     {
         // 线协议: server._cmd_download 认 "single"/"merge" (内部再 merge→batch),
         // fmt 认 "txt"/"epub"/"auto"。UI 侧是中文文案, 这里统一映射, 兼容旧记忆值。
         return SendAsync(Json(new Dictionary<string, object?>
         {
             ["cmd"] = "download",
+            ["request_id"] = requestId,
             ["hits"] = BuildDownloadHits(hits),
             ["mode"] = MapMode(mode),
             ["fmt"] = MapFormat(fmt),

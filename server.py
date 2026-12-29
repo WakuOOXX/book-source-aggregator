@@ -82,6 +82,7 @@ VERSION = "1.46.1"
 # v1.45.0: 下载改为"每本一个任务", 任务槽放大到 4 —— 同时可跑 4 本书;
 # 真正的站点压力由 core.download.BookHostGate(每域并行本数 2)控制。
 MAX_DL_TASKS = 4
+MAX_DL_BATCHES = 2
 MAX_RV_TASKS = 2
 MAX_SEARCH_TASKS = 3
 MAX_VERIFY_TASKS = 1
@@ -138,6 +139,9 @@ class _DownloadBatch:
     def __init__(self, srv, batch_id, hits, mode, fmt):
         self._srv = srv
         self.batch_id = batch_id
+        self.admitted = threading.Event()
+        # 给另一个批次预留下载槽位，避免一大批书占满所有工作线程。
+        self.slots = threading.Semaphore(MAX_DL_TASKS // MAX_DL_BATCHES)
         self.hits = list(hits)
         self.mode = mode
         self.fmt = fmt
@@ -170,6 +174,9 @@ class _DownloadBatch:
             ok = list(self.ok_list)
             fail = list(self.fail_list)
             mode, fmt = self.mode, self.fmt
+        with self._srv._task_lock:
+            self._srv._batches.pop(self.batch_id, None)
+            self._srv._admit_batches()
         if canceled:
             self._emit(("dlcancel", (ok, fail)))
         else:
@@ -660,8 +667,25 @@ class Server:
             self._current_task_id.v = tid
             # 排队下载被取消后也要及时结算，不能一直等其他批次让出槽位。
             acquired = False
+            batch = self._batches.get(batch_id) if kind == "download" else None
+            slot = False
             while not acquired and not task["stop"].is_set():
-                acquired = sem.acquire(timeout=0.2 if on_skip else None)
+                if batch:
+                    if not batch.admitted.wait(0.1):
+                        continue
+                    if task["pause"].is_set():
+                        task["stop"].wait(0.1)
+                        continue
+                    slot = batch.slots.acquire(timeout=0.1)
+                    if not slot:
+                        continue
+                acquired = sem.acquire(timeout=0.1 if kind == "search" or on_skip else None)
+                if acquired and batch and task["pause"].is_set():
+                    sem.release()
+                    acquired = False
+                if slot and not acquired:
+                    batch.slots.release()
+                    slot = False
             try:
                 if task["stop"].is_set():
                     with self._task_lock:
@@ -672,6 +696,7 @@ class Server:
                 # 排队期间被暂停的任务: 进槽后保持 pause 态, 不覆盖为 run
                 # (status 写入统一走 _task_lock, 与 task.pause 命令互斥)。
                 with self._task_lock:
+                    task["started"] = True
                     task["status"] = "pause" if task["pause"].is_set() \
                         else "run"
                 try:
@@ -685,23 +710,25 @@ class Server:
                     with self._task_lock:
                         if task["stop"].is_set():
                             task["status"] = "cancel"
-                        elif task["status"] != "pause":
+                        elif task["status"] in ("run", "queued"):
                             task["status"] = "done"
             finally:
                 if acquired:
                     sem.release()
+                if slot:
+                    batch.slots.release()
 
         th = threading.Thread(target=run, daemon=True)
         task["_thread"] = th
-        th.start()
         self.ack_task(tid)
+        th.start()
         return tid
 
     def ack_task(self, tid):
         task = self._tasks.get(tid)
         if task:
             self.ack("task", id=tid, kind=task["kind"], title=task["title"],
-                     batch_id=task.get("batch_id"))
+                     batch_id=task.get("batch_id"), meta=task.get("meta"))
 
     def _task_payload(self, task):
         return {"id": task["id"], "kind": task["kind"], "title": task["title"],
@@ -740,17 +767,24 @@ class Server:
                 targets = [t for t in self._tasks.values()
                            if t.get("batch_id") == batch_id]
             self._mark_batch_canceled(batch_id)
-            for t in targets:
-                t["stop"].set()
-                t["pause"].clear()
+            with self._task_lock:
+                for t in targets:
+                    if t["status"] in ("run", "pause", "queued"):
+                        t["stop"].set()
+                        t["pause"].clear()
+                        t["status"] = "cancel"
             self.ack("task.stop", batch_id=batch_id, stopping=True,
                      count=len(targets))
             return
         task = self._get_task(msg.get("id"), "task.stop")
         if task is None:
             return
-        task["stop"].set()
-        task["pause"].clear()
+        with self._task_lock:
+            if task["status"] not in ("done", "fail", "cancel"):
+                if task["kind"] in ("search", "download"):
+                    task["status"] = "cancel"
+                task["stop"].set()
+                task["pause"].clear()
         self.ack("task.stop", id=task["id"], stopping=True)
 
     def _mark_batch_canceled(self, batch_id):
@@ -760,15 +794,28 @@ class Server:
             coord.mark_canceled()
 
     def _cmd_task_pause(self, msg):
+        if "batch_id" in msg:
+            batch_id = msg["batch_id"]
+            with self._task_lock:
+                targets = [t for t in self._tasks.values()
+                           if batch_id is not None and t.get("batch_id") == batch_id]
+            for t in targets:
+                self._pause_download(t, msg, batch=True)
+            self.ack("task.pause", batch_id=batch_id, paused=bool(msg.get("value", True)))
+            return
         task = self._get_task(msg.get("id"), "task.pause")
         if task is None:
             return
+        if task["kind"] == "download":
+            self._pause_download(task, msg, batch=False)
+            self.ack("task.pause", id=task["id"], paused=task["pause"].is_set())
+            return
         want = bool(msg.get("value", True))
-        if want:
-            task["pause"].set()
-        else:
-            task["pause"].clear()
         with self._task_lock:
+            if want and task["status"] not in ("done", "cancel", "fail"):
+                task["pause"].set()
+            else:
+                task["pause"].clear()
             # 线程已收尾或已处终态的任务不改写状态 —— 防止刚完结的瞬间
             # 收到 pause 把终态覆盖成"已暂停"永久卡显示(与 run() 的收尾
             # 写入互斥, 消除 TOCTOU)。
@@ -781,19 +828,32 @@ class Server:
                     task["status"] = "run"
         self.ack("task.pause", id=task["id"], paused=task["pause"].is_set())
 
+    def _pause_download(self, task, msg, *, batch):
+        with self._task_lock:
+            if task["stop"].is_set() or task["status"] in ("done", "fail", "cancel"):
+                return
+            key = "batch_pause" if batch else "book_pause"
+            task[key] = bool(msg.get("value", True))
+            if not batch:
+                task["note"] = "已停止" if msg.get("stopped") and task[key] else ""
+            if task.get("batch_pause") or task.get("book_pause"):
+                task["pause"].set()
+                task["status"] = "pause"
+            else:
+                task["pause"].clear()
+                task["status"] = "run" if task.get("started") else "queued"
+
     def _cmd_task_remove(self, msg):
         task = self._get_task(msg.get("id"), "task.remove")
         if task is None:
             return
-        task["stop"].set()
-        task["pause"].clear()
-        if task["_thread"] is not None and task["_thread"].is_alive():
-            self.ack("task.remove", id=task["id"], removed=False,
-                     note="任务仍在收尾, 稍后再移除")
-            return
         with self._task_lock:
-            self._tasks.pop(task["id"], None)
-        self.ack("task.remove", id=task["id"], removed=True)
+            finished = task["status"] in ("done", "cancel", "fail")
+            settled = task["_thread"] is None or not task["_thread"].is_alive()
+            removed = finished and settled
+            if removed:
+                self._tasks.pop(task["id"], None)
+        self.ack("task.remove", id=task["id"], removed=removed)
 
     def _cmd_tasks_clear(self, msg):
         removed = []
@@ -1240,20 +1300,40 @@ class Server:
             "search", "搜索 " + key, ("模糊搜索 · " if fuzzy else "精确 · ") + group,
             lambda stop, pause: self._run_search(
                 key, fuzzy, rel, domain, deep_only, group, stop,
-                workers=_clamp_workers(msg.get("workers"))), keyword=key)
+                workers=_clamp_workers(msg.get("workers")), pause=pause),
+            keyword=key, on_skip=lambda: self.reply(
+                "event", scope="search", kind="sres", payload=(0, fuzzy, [], True),
+                task_id=self._current_task_id.v, stopped=True))
 
     def _run_search(self, key, fuzzy, rel, domain, deep_only, group, stop,
-                    workers=None):
+                    workers=None, pause=None):
         tid = getattr(self._current_task_id, "v", None)
         task = self._tasks.get(tid) if tid is not None else None
+        progress = None
 
         def emit2(ev):
             kind, payload = ev
-            if task is not None and kind == "sres":
-                task["done"] = task["total"]
+            # 一次书源可返回多条命中，逐条检查。停止时不再发布进度、命中或排序。
+            while True:
+                with self._task_lock:
+                    stopped = stop.is_set()
+                    if stopped and kind != "sres":
+                        return
+                    if stopped or pause is None or not pause.is_set():
+                        if kind == "sprog" and task is not None and progress is not None:
+                            task["done"], task["total"] = progress
+                        if kind == "sres":
+                            if stopped:
+                                payload = (payload[0], payload[1], [], True)
+                            if task is not None:
+                                task["status"] = "cancel" if stopped else "done"
+                                if not stopped:
+                                    task["done"] = task["total"]
+                        break
+                stop.wait(0.05)
             self.reply("event", scope=_scope_of(kind), kind=kind,
                        payload=_project_payload(kind, payload), task_id=tid,
-                       **({"stopped": stop.is_set()} if kind == "sres" else {}))
+                       **({"stopped": stopped} if kind == "sres" else {}))
 
         srcs = _merge_sources(self.source_dir, self._checked(),
                               log=lambda m: self.emit_log(m, scope="search"),
@@ -1274,10 +1354,13 @@ class Server:
             emit2(("sres", (0, fuzzy, [])))
             return
         keep = (lambda h: relevant(h, key, domain)) if rel else None
-        progress_cb = (lambda d, t, m: task.update(done=d, total=t)) \
-            if task is not None else None
+
+        def progress_cb(d, t, m):
+            nonlocal progress
+            progress = (d, t)
+
         search_run(srcs, key, emit=emit2, stop=stop, fuzzy=fuzzy, keep=keep,
-                   workers=workers, progress_cb=progress_cb)
+                   workers=workers, progress_cb=progress_cb, pause=pause)
 
     def _cmd_verify(self, msg):
         deep = bool(msg.get("deep", False))
@@ -1341,6 +1424,11 @@ class Server:
             core.set_deep(load_deep_tables([fn for fn, _ in fl]))
             self.emit_log("深度判定表已重载。", scope="verify")
 
+    def _admit_batches(self):
+        """调用方持有 _task_lock，按创建顺序放行最多两个未结束批次。"""
+        for coord in list(self._batches.values())[:MAX_DL_BATCHES]:
+            coord.admitted.set()
+
     def _cmd_download(self, msg):
         hits = msg.get("hits")
         if not isinstance(hits, list) or not hits:
@@ -1364,7 +1452,8 @@ class Server:
         try:
             Path(out).mkdir(parents=True, exist_ok=True)
         except Exception as e:
-            self.error("导出目录创建失败: %s" % e, cmd="download")
+            self.reply("error", message="导出目录创建失败: %s" % e,
+                       cmd="download", request_id=msg.get("request_id"))
             return
         workers = _clamp_workers(msg.get("workers"))
 
@@ -1372,8 +1461,11 @@ class Server:
         with self._task_lock:
             self._batch_seq += 1
             batch_id = self._batch_seq
-        coord = _DownloadBatch(self, batch_id, hits, mode, fmt)
-        self._batches[batch_id] = coord
+            coord = _DownloadBatch(self, batch_id, hits, mode, fmt)
+            self._batches[batch_id] = coord
+            self._admit_batches()
+        if msg.get("request_id") is not None:
+            self.ack("download", request_id=msg["request_id"], batch_id=batch_id)
         for bi, h in enumerate(hits if mode == "batch" else hits[:1]):
             srcname = (h.get("source") or {}).get("bookSourceName", "?") \
                 if isinstance(h.get("source"), dict) else "?"
@@ -1385,7 +1477,8 @@ class Server:
             tid = self._spawn_task(
                 "download", title,
                 {"mode": mode, "fmt": fmt, "n": len(hits), "batch_id": batch_id,
-                 "book_index": bi, "book_count": len(hits)},
+                 "book_index": bi, "book_count": len(hits),
+                 "name": name, "source": srcname},
                 lambda stop, pause, _bi=bi, _h=h: self._run_download_single(
                     coord, _bi, _h, out, mode, fmt, stop, pause, workers),
                 batch_id=batch_id, on_skip=coord.task_finished)
@@ -1410,19 +1503,39 @@ class Server:
             # 子任务事件补 task_id; dlbook/dlprog 的书籍序号已由协调器改写。
             kind, payload = ev
             if task is not None:
+                if kind in ("dlprog", "dlbook"):
+                    while gate():
+                        stop.wait(0.1)
+                    if stop.is_set():
+                        return
                 if kind == "dlprog" and isinstance(payload, tuple) and \
                         len(payload) >= 2:
                     task["done"], task["total"] = payload[0], payload[1]
                 elif kind == "dlbook" and isinstance(payload, tuple) and \
                         len(payload) >= 2:
                     task["total"] = task["total"] or payload[1]
-                elif kind in ("dldone", "dlcancel"):
-                    task["done"] = task["total"]
+                elif kind == "dlone":
+                    with self._task_lock:
+                        if not stop.is_set():
+                            task["status"] = "done"
+                            task["done"] = task["total"]
+                elif kind == "dldone":
+                    _, _, ok, fail = payload
+                    with self._task_lock:
+                        if not stop.is_set() and ok:
+                            task["status"] = "done"
+                            task["done"] = task["total"]
+                        elif not stop.is_set() and fail:
+                            task["status"] = "fail"
+                            task["note"] = fail[-1][-1]
+                    if not ok and fail and not stop.is_set():
+                        emit2(("dlerr", task["note"]))
             payload = coord.remap(kind, payload)
             if payload is None:
                 return                # 协调器吞掉子任务的 dldone/dlcancel
             self.reply("event", scope=_scope_of(kind) or "download", kind=kind,
-                       payload=_project_payload(kind, payload), task_id=tid)
+                       payload=_project_payload(kind, payload), task_id=tid,
+                       batch_id=coord.batch_id)
 
         try:
             if mode == "single":

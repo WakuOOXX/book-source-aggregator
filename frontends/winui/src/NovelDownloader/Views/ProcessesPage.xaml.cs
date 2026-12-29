@@ -77,14 +77,22 @@ public sealed partial class ProcessesPage : Page
         }
 
         bool showKind = width >= 730;
-        bool showMode = width >= 870;
+        bool showMode = width >= 930;
         var columns = grid.ColumnDefinitions;
         columns[0].Width = new GridLength(showKind ? 60 : 0);
         columns[1].Width = new GridLength(1, GridUnitType.Star);
         columns[2].Width = new GridLength(showMode ? 90 : 0);
         columns[3].Width = new GridLength(width >= 730 ? 124 : 88);
         columns[4].Width = new GridLength(width >= 730 ? 148 : 86);
-        columns[5].Width = new GridLength(198);
+        columns[5].Width = new GridLength(226);
+        foreach (var source in grid.Children.OfType<Grid>().Where(c => Grid.GetColumn(c) == 1))
+        {
+            source.ColumnDefinitions[1].Width = new GridLength(showMode ? 136 : 0);
+        }
+        if (grid == TaskHeader)
+        {
+            SourceHeader.Visibility = showMode ? Visibility.Visible : Visibility.Collapsed;
+        }
         foreach (FrameworkElement child in grid.Children)
         {
             int column = Grid.GetColumn(child);
@@ -304,7 +312,21 @@ public sealed partial class ProcessesPage : Page
     private TaskGroup? GroupOf(object sender)
         => (sender as FrameworkElement)?.DataContext as TaskGroup;
 
-    /// <summary>v1.45.0 停止整批: 发 task.stop{batch_id} (后端停掉该批全部子任务)。</summary>
+    private void Expand_Click(object sender, RoutedEventArgs e)
+    {
+        if (GroupOf(sender) is { } group) group.IsExpanded = !group.IsExpanded;
+    }
+
+    private async void PauseBatch_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("暂停或继续批次", async () =>
+        {
+            if (GroupOf(sender) is { BatchId: { } id } group && Backend is { IsRunning: true } backend)
+            {
+                await backend.TaskPauseBatchAsync(id, group.ShowBatchPause);
+                await backend.TasksListAsync();
+            }
+        });
+
     private async void StopBatch_Click(object sender, RoutedEventArgs e)
         => await Services.UiGuard.Run("停止整批", () => StopBatch_ClickAsync(sender, e));
 
@@ -340,6 +362,11 @@ public sealed partial class ProcessesPage : Page
             return;
         }
 
+        if (row.KindRaw == "search")
+        {
+            App.MainVM?.SetSearchPaused(row.Id, true);
+            ViewModel.ApplyPauseAck(row.Id, true);
+        }
         await backend.TaskPauseAsync(row.Id, value: true);
     }
 
@@ -354,6 +381,7 @@ public sealed partial class ProcessesPage : Page
         }
 
         await backend.TaskPauseAsync(row.Id, value: false);
+        if (row.KindRaw == "download") await backend.TasksListAsync();
     }
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
@@ -366,10 +394,41 @@ public sealed partial class ProcessesPage : Page
             return;
         }
 
+        if (row.KindRaw == "download")
+        {
+            await backend.TaskSuspendAsync(row.Id);
+            await backend.TasksListAsync();
+            return;
+        }
+        if (row.KindRaw == "search")
+        {
+            App.MainVM?.StopSearch(row.Id);
+            ViewModel.ApplyStopAck(row.Id);
+        }
         await backend.TaskStopAsync(row.Id);
         // 中断后立即全量刷新一次, 让 cancel 态尽快落表 (后端收尾是异步的)。
         await backend.TasksListAsync();
     }
+
+    private async void Cancel_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("取消下载", async () =>
+        {
+            if (RowOf(sender) is { } row && Backend is { IsRunning: true } backend)
+            {
+                await backend.TaskStopAsync(row.Id);
+                await backend.TasksListAsync();
+            }
+        });
+
+    private async void RemoveBatch_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("移除批次记录", async () =>
+        {
+            if (GroupOf(sender) is not { ShowRemoveBatch: true } group || Backend is not { IsRunning: true } backend)
+                return;
+
+            foreach (int id in group.Children.Select(child => child.Id).ToArray())
+                await backend.TaskRemoveAsync(id);
+        });
 
     private async void Remove_Click(object sender, RoutedEventArgs e)
         => await Services.UiGuard.Run("移除任务", () => Remove_ClickAsync(sender, e));
@@ -385,7 +444,6 @@ public sealed partial class ProcessesPage : Page
         // removed=false (仍在收尾) 时 ack 不移行, 状态行提示稍后再试。
     }
 
-    /// <summary>返回搜索: 填书名进搜索框 (取标题的「书名 等 N 本」第一段) 并导航。</summary>
     private void OpenSearch_Click(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row)
@@ -393,14 +451,14 @@ public sealed partial class ProcessesPage : Page
             return;
         }
 
-        var keyword = row.TitleDisplay.StartsWith("搜索 ", StringComparison.Ordinal)
-            ? row.TitleDisplay[3..] : row.TitleDisplay;
-        (App.Window as MainWindow)?.NavigateToSearchWithKeyword(keyword);
+        if (App.MainVM is not { } vm || vm.SessionOf(row.Id) is null)
+        {
+            ViewModel.Status = "该搜索会话已失效，请重新搜索。";
+            return;
+        }
+        vm.SwitchSession(row.Id);
+        (App.Window as MainWindow)?.NavigateToTag("search");
     }
-
-    /// <summary>查看书籍: 下载完成后跳转下载页 (v1.43, 消除"返回搜索"歧义)。</summary>
-    private void OpenBook_Click(object sender, RoutedEventArgs e)
-        => (App.Window as MainWindow)?.NavigateToTag("downloads");
 
     /// <summary>返回校验: 带 ardone 记下的报告文件名进校验页并拉报告。</summary>
     private void OpenReview_Click(object sender, RoutedEventArgs e)

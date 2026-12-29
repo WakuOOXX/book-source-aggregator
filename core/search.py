@@ -88,7 +88,7 @@ def score_hit(h, key):
 
 # ------------------------------------------------------------- 搜索编排 ----
 def search_run(srcs, key, *, emit, stop, fuzzy=True, workers=None, keep=None,
-               progress_cb=None):
+               progress_cb=None, pause=None):
     """并发搜索并按事件上报。返回引擎全量结果列表。
 
     - 进度 → ("sprog", "done/total 源 · msg");v1.43 新增可选 progress_cb
@@ -131,11 +131,12 @@ def search_run(srcs, key, *, emit, stop, fuzzy=True, workers=None, keep=None,
     try:
         hits = engine.search_sources(srcs, key, on_progress=prog, stop=stop,
                                      workers=workers, on_hit=onhit, fuzzy=fuzzy,
-                                     enough=keep)
+                                     enough=keep, pause=pause)
     except Exception as e:
         emit(("log", "搜索异常: %s" % e))
         hits = []
-    emit(("sres", (len(hits), fuzzy, _final_order(emitted))))
+    order = [] if stop is not None and stop.is_set() else _final_order(emitted)
+    emit(("sres", (len(hits), fuzzy, order)))
     return hits
 
 

@@ -240,6 +240,10 @@ public sealed class EventRouter : IDisposable
             {
                 StatusChanged?.Invoke("后端错误: " + msg);
                 Vm()?.AppendLog("[失败] [后端] " + msg);
+                if (errCmd == "download" && ExtraInt(env, "request_id") is int requestId)
+                {
+                    Vm()?.RejectDownload(requestId, msg);
+                }
                 // auth 命令族错误路由到登录头页 (auth.fetch 失败要复位抓取态)。
                 if (errCmd.StartsWith("auth.", StringComparison.Ordinal))
                 {
@@ -491,6 +495,18 @@ public sealed class EventRouter : IDisposable
 
         // ---------------- 任务化 / 校验审查 ack (v1.42) ----------------
 
+        if (env.Cmd == "download" && ExtraInt(env, "request_id") is int requestId
+            && ExtraInt(env, "batch_id") is int downloadBatch)
+        {
+            return new ActionOp(() =>
+            {
+                if (Vm()?.AcceptDownload(requestId, downloadBatch) == true)
+                {
+                    _ = _client.TaskStopBatchAsync(downloadBatch);
+                }
+            });
+        }
+
         if (env.Cmd == "task")
         {
             // 受理 ack: {"cmd":"task","id":N,"kind":...,"title":...}
@@ -504,14 +520,15 @@ public sealed class EventRouter : IDisposable
                     return;
                 }
 
-                ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title, t.BatchId);
+                var meta = env.Extra is not null && env.Extra.TryGetValue("meta", out var data) ? data : default;
+                ProcessesVm()?.ApplyTaskAck(t.Id, t.Kind, t.Title, t.BatchId, meta);
                 if (t.Kind == "search")
                 {
                     Vm()?.OnSearchTaskAccepted(t.Id, t.Title);
                 }
                 else if (t.Kind == "download")
                 {
-                    Vm()?.OnDownloadTaskAccepted(t.Id);
+                    Vm()?.OnDownloadTaskAccepted(t.Id, t.BatchId);
                 }
             });
         }
@@ -527,7 +544,10 @@ public sealed class EventRouter : IDisposable
                 return new ActionOp(() => ProcessesVm()?.ApplyStopBatchAck(b, count));
             }
 
-            return NullOp;
+            var id = ExtraInt(env, "id");
+            return id is int taskId
+                ? new ActionOp(() => ProcessesVm()?.ApplyStopAck(taskId))
+                : NullOp;
         }
 
         if (env.Cmd == "tasks.list")
@@ -546,7 +566,11 @@ public sealed class EventRouter : IDisposable
         {
             var id = env.TaskId ?? ExtraInt(env, "id") ?? -1;
             var paused = ExtraBool(env, "paused") ?? false;
-            return new ActionOp(() => ProcessesVm()?.ApplyPauseAck(id, paused));
+            return new ActionOp(() =>
+            {
+                Vm()?.SetSearchPaused(id, paused);
+                ProcessesVm()?.ApplyPauseAck(id, paused);
+            });
         }
 
         if (env.Cmd == "task.remove")
@@ -828,6 +852,7 @@ public sealed class EventRouter : IDisposable
             Vm()?.AppendLog(msg);
             // 进程没了, 搜索/校验态必须解锁, 否则按钮会永远停在「停止」。
             Vm()?.AbortSearch("后端进程已退出");
+            Vm()?.AbortAllDownloads("后端进程已退出");
             SourcesVm()?.AbortVerify("后端进程已退出");
             // 登录头页: 抓取浏览器也没了, 复位抓取/批量态。
             AuthVm()?.AbortAll("后端进程已退出");
@@ -988,6 +1013,7 @@ public sealed class EventRouter : IDisposable
                     if (sAnchor == idx && vm is not null)
                     {
                         vm.ApplySearchProgress(prog.Text, prog.TaskId);
+                        ProcessesVm()?.ApplyTaskEvent(prog);
                     }
 
                     idx++;

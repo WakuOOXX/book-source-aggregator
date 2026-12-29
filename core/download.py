@@ -169,6 +169,13 @@ def try_one(h, prog, out, fmt, batch, *, emit, stop, workers=None, gate=None,
 def _try_one_locked(h, prog, out, fmt, batch, *, emit, stop, workers=None,
                     gate=None, book_deadline=None):
     """try_one 的主体(每域名额已持有)。真正的探测 + 抓取 + 导出。"""
+    def wait_for_resume():
+        while gate and gate() and not stop.is_set():
+            stop.wait(0.1)
+        if stop.is_set():
+            raise RuntimeError("已取消")
+
+    wait_for_resume()
     srcname = h["source"].get("bookSourceName", "?")
     # P1 元数据补全:详情页按语义标签抽取,比搜索列表干净;失败回退搜索值。
     # 只影响导出文件的书名/作者/分类/最新章节,不影响该行选中(键=源+URL)。
@@ -181,8 +188,10 @@ def _try_one_locked(h, prog, out, fmt, batch, *, emit, stop, workers=None,
             if info.get(k):
                 h[k] = info[k]
         emit(("log", "↻ 元数据已按详情页修正: [%s]《%s》" % (srcname, h["name"])))
+    wait_for_resume()
     toc = engine.fetch_toc(h["source"], h["book_url"], stop=stop,
                            timeout=6, deadline=time.time() + 15)
+    wait_for_resume()
     if not toc:
         raise RuntimeError("目录为空(书源被封或需登录)")
     # 正文阶段整本限时: 到点置位 book_stop, load_book 每章检查后会提前收尾。
@@ -192,8 +201,14 @@ def _try_one_locked(h, prog, out, fmt, batch, *, emit, stop, workers=None,
 
     if limit and limit > 0:
         def _watch():
-            if book_stop.wait(float(limit)):
-                return                  # 正文已结束(被主流程置位), 不判超时
+            # 等待用户继续时不计入单本超时，避免恢复后只能拿到半本。
+            remaining = float(limit)
+            while remaining > 0:
+                started = time.monotonic()
+                if book_stop.wait(min(0.2, remaining)):
+                    return
+                if not gate or not gate():
+                    remaining -= time.monotonic() - started
             timed_out["hit"] = True
             book_stop.set()
 
@@ -208,9 +223,7 @@ def _try_one_locked(h, prog, out, fmt, batch, *, emit, stop, workers=None,
                                 workers=workers or DOWNLOAD_WORKERS, gate=gate)
     finally:
         book_stop.set()                 # 通知 watcher 退出
-    if stop.is_set():
-        # 用户取消整批: 什么都不产出, 交给调用方按"取消"收尾。
-        raise RuntimeError("已取消")
+    wait_for_resume()
     # book["stopped"] 也可能是这一本被时限中止(load_book 不再抛异常, 只置标志)。
     stopped = bool(book.get("stopped")) or timed_out["hit"]
     if stopped and book["ok"] == 0:

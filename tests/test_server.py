@@ -147,7 +147,7 @@ class TestEventSerialization(unittest.TestCase):
             srv, buf = make_server(td)
 
             def fake_search(srcs, key, *, emit, stop, fuzzy=True,
-                            workers=None, keep=None, progress_cb=None):
+                            workers=None, keep=None, progress_cb=None, pause=None):
                 emit(("log", "你好"))
                 emit(("sres", (1, fuzzy)))
 
@@ -186,7 +186,7 @@ class TestEventSerialization(unittest.TestCase):
             srv, buf = make_server(td)
 
             def bad_search(srcs, key, *, emit, stop, fuzzy=True,
-                           workers=None, keep=None, progress_cb=None):
+                           workers=None, keep=None, progress_cb=None, pause=None):
                 emit("log", "两参误用")          # 真 bug:不是单元组
 
             with patch.object(server, "search_run", side_effect=bad_search):
@@ -225,7 +225,7 @@ class TestEventSerialization(unittest.TestCase):
 class TestBusyAndStop(unittest.TestCase):
     def _blocking_search(self, started):
         def fake(srcs, key, *, emit, stop, fuzzy=True, workers=None, keep=None,
-                 progress_cb=None):
+                 progress_cb=None, pause=None):
             started.set()
             while not stop.is_set():
                 time.sleep(0.01)
@@ -248,6 +248,67 @@ class TestBusyAndStop(unittest.TestCase):
             busy = [o for o in rows if o.get("type") == "busy"]
             self.assertTrue(busy, rows)
             self.assertEqual(busy[0]["cmd"], "auth.fetch")
+
+    def test_paused_search_holds_replies_until_resume_or_stop(self):
+        """在途请求暂停后返回；继续补发，直接停止则丢弃缓存。"""
+        for resume in (True, False):
+            with self.subTest(resume=resume), tempfile.TemporaryDirectory() as td:
+                prep_sources(td)
+                srv, buf = make_server(td)
+                started, release, replied = (threading.Event() for _ in range(3))
+
+                def request(src, key):
+                    started.set()
+                    release.wait(3)
+                    replied.set()
+                    return [dict(HIT)], ""
+
+                with patch.object(server.engine, "_searchable", return_value=True), \
+                     patch.object(server.engine, "_search_task", side_effect=request):
+                    feed(srv, {"cmd": "search", "keyword": "斗破", "fuzzy": False,
+                               "rel": False})
+                    self.assertTrue(started.wait(2))
+                    tid = next(o["id"] for o in objs(buf) if o.get("cmd") == "task")
+                    feed(srv, {"cmd": "task.pause", "id": tid})
+                    release.set()
+                    self.assertTrue(replied.wait(2))
+                    self.assertFalse(srv.join(0.15))
+                    self.assertFalse(any(o.get("kind") in ("hit", "sprog", "sres")
+                                         for o in objs(buf)))
+                    feed(srv, {"cmd": "task.pause", "id": tid, "value": False}
+                         if resume else {"cmd": "task.stop", "id": tid})
+                    self.assertTrue(srv.join(2))
+                    rows = objs(buf)
+                    self.assertEqual(sum(o.get("kind") == "hit" for o in rows), int(resume))
+                    result, = [o for o in rows if o.get("kind") == "sres"]
+                    self.assertEqual(result["stopped"], not resume)
+                    if not resume:
+                        self.assertEqual(result["payload"][2:], [[], True])
+                        self.assertEqual(srv._tasks[tid]["done"], 0)
+
+    def test_search_stop_does_not_wait_for_inflight_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            prep_sources(td)
+            srv, buf = make_server(td)
+            started, release = threading.Event(), threading.Event()
+
+            def request(src, key):
+                started.set()
+                release.wait(5)
+                return [dict(HIT)], ""
+
+            with patch.object(server.engine, "_searchable", return_value=True), \
+                 patch.object(server.engine, "_search_task", side_effect=request):
+                try:
+                    feed(srv, {"cmd": "search", "keyword": "斗破"})
+                    self.assertTrue(started.wait(2))
+                    tid = next(o["id"] for o in objs(buf) if o.get("cmd") == "task")
+                    feed(srv, {"cmd": "task.stop", "id": tid})
+                    self.assertTrue(srv.join(1))
+                    self.assertEqual(srv._tasks[tid]["status"], "cancel")
+                    self.assertFalse(any(o.get("kind") == "hit" for o in objs(buf)))
+                finally:
+                    release.set()
 
     def test_search_tasks_run_concurrent_and_stop(self):
         """v1.43 多会话: 两个 search 任务并发受理, task.stop 可停其中一个。"""
@@ -355,7 +416,7 @@ class TestCommandSemantics(unittest.TestCase):
             cap = {}
 
             def fake_search(srcs, key, *, emit, stop, fuzzy=True,
-                            workers=None, keep=None, progress_cb=None):
+                            workers=None, keep=None, progress_cb=None, pause=None):
                 cap["srcs"] = srcs
                 emit(("sres", (len(srcs), fuzzy)))
 
@@ -383,7 +444,7 @@ class TestCommandSemantics(unittest.TestCase):
             cap = {}
 
             def fake_search(srcs_, key, *, emit, stop, fuzzy=True,
-                            workers=None, keep=None, progress_cb=None):
+                            workers=None, keep=None, progress_cb=None, pause=None):
                 cap["srcs"] = srcs_
                 emit(("sres", (len(srcs_), fuzzy)))
 
@@ -1007,6 +1068,29 @@ class TestTaskRegistry(unittest.TestCase):
             finally:
                 server._config.SOURCE_DIR = old_src
 
+    def test_failed_book_keeps_chapter_progress_in_process_history(self):
+        with tempfile.TemporaryDirectory() as td:
+            prep_sources(td)
+            srv, buf = make_server(td)
+
+            def fail(hits, out, mode, fmt, *, emit, **kwargs):
+                emit(("dlprog", (2, 9, "第2章")))
+                emit(("dldone", (mode, fmt, [], [(0, "书", "源", "书源超时")])))
+
+            with patch.object(server, "download_run", side_effect=fail):
+                feed(srv, {"cmd": "download", "hits": [dict(HIT)],
+                           "out": str(Path(td) / "o")})
+                self.assertTrue(srv.join(5))
+            feed(srv, {"cmd": "tasks.list"})
+            rows = objs(buf)
+            task, = next(row["items"] for row in rows if row.get("cmd") == "tasks.list")
+            self.assertEqual((task["status"], task["done"], task["total"]),
+                             ("fail", 2, 9))
+            self.assertTrue(any(row.get("kind") == "dlerr" and
+                                row.get("task_id") == task["id"] for row in rows))
+            feed(srv, {"cmd": "task.remove", "id": task["id"]})
+            self.assertTrue(objs(buf)[-1]["removed"])
+
     def test_download_task_fail_on_error(self):
         """download_run 异常 → 任务标 fail(不能假装 done)。"""
         with tempfile.TemporaryDirectory() as td:
@@ -1038,19 +1122,24 @@ class TestTaskRegistry(unittest.TestCase):
                      gate=None, **kw):
                 hold.wait(5)
             with patch.object(server, "download_run", side_effect=slow):
-                for i in range(server.MAX_DL_TASKS + 1):   # 前 2 占满, 第 3 排队
+                for i in range(server.MAX_DL_BATCHES + 1):
                     feed(srv, {"cmd": "download", "hits": [dict(HIT)],
                                "out": str(Path(td) / ("o%d" % i))})
                 tid = [o for o in objs(buf)
                        if o.get("cmd") == "task"][-1]["id"]
                 feed(srv, {"cmd": "task.pause", "id": tid, "value": True})
                 hold.set()                                # 释放槽位
+                batch = srv._batches[srv._tasks[tid]["batch_id"]]
+                self.assertTrue(batch.admitted.wait(2))
+                self.assertEqual(srv._tasks[tid]["status"], "pause")
+                self.assertFalse(srv._tasks[tid].get("started"))
+                feed(srv, {"cmd": "task.pause", "id": tid, "value": False})
                 self.assertTrue(srv.join(5))
             feed(srv, {"cmd": "tasks.list"})
             rows = {t["id"]: t for t in
                     [o for o in objs(buf) if o.get("cmd") == "tasks.list"][
                         0]["items"]}
-            self.assertEqual(rows[tid]["status"], "pause")
+            self.assertEqual(rows[tid]["status"], "done")
 
     def test_task_pause_after_finish_not_stuck(self):
         """已完结的任务收到 pause 不被覆盖成"已暂停"(防 TOCTOU 卡显示)。"""

@@ -27,6 +27,47 @@ public class ProcessesViewModelTests
     // ------------------------------------------------------------ 受理/刷新 --
 
     [Fact]
+    public void CanceledSearchRetainsProgressAndReturnAction()
+    {
+        var vm = new ProcessesViewModel();
+        vm.ApplyTaskAck(57, "search", "搜索 亵渎");
+        vm.ApplyTaskEvent(new SearchProgressEvent("275/809 源") { TaskId = 57 });
+        var row = vm.Tasks.Single();
+        vm.ApplyTaskEvent(new SearchResultEvent(0, true, Array.Empty<System.Collections.Generic.IReadOnlyList<string>>(), true) { TaskId = 57 });
+        Assert.Equal("cancel", row.StatusRaw);
+        Assert.True(row.ShowBackSearch);
+        Assert.True(row.ShowRemove);
+        Assert.Equal("275/809", row.ProgressText);
+    }
+
+    [Fact]
+    public void DownloadBatchActionsUpdateAsBooksFinish()
+    {
+        var vm = new ProcessesViewModel();
+        vm.ApplyTaskAck(1, "download", "书一", batchId: 2);
+        vm.ApplyTaskAck(2, "download", "书二", batchId: 2);
+        var group = vm.Groups.Single();
+        var first = vm.Tasks[0];
+        Assert.True(first.ShowCancel);
+        Assert.True(first.ShowStop);
+        Assert.True(group.ShowStopBatch);
+        Assert.False(group.ShowRemoveBatch);
+
+        vm.ApplyTaskEvent(DlProg(5, 9));
+        Assert.True(group.ShowBatchPause);
+        vm.ApplyTaskEvent(new DownloadOneEvent(new BookSummaryDto(), "", 0, 2) { TaskId = 1, BatchId = 2 });
+        Assert.Equal("1/2 本", group.ProgressText);
+        Assert.True(first.ShowRemove);
+        Assert.False(first.ShowCancel);
+        Assert.False(first.ShowStop);
+
+        vm.ApplyStopAck(2);
+        Assert.True(group.ShowRemoveBatch);
+        Assert.False(group.ShowStopBatch);
+        Assert.Equal("cancel", group.BatchStatus);
+    }
+
+    [Fact]
     public void ApplyTaskAck_CreatesQueuedRowWithKindDisplay()
     {
         var vm = new ProcessesViewModel();
@@ -83,7 +124,8 @@ public class ProcessesViewModelTests
         vm.ApplyTaskEvent(new DownloadDoneEvent("batch", "epub", Array.Empty<DownloadOkItemDto>(), Array.Empty<DownloadFailItemDto>()) { TaskId = 1 });
         Assert.Equal("done", vm.Tasks[0].StatusRaw);
         Assert.Equal(0, vm.RunningCount);
-        Assert.True(vm.Tasks[0].ShowOpenBook);
+        Assert.True(vm.Tasks[0].ShowRemove);
+        Assert.False(vm.Tasks[0].ShowCancel);
         Assert.False(vm.Tasks[0].ShowOpenReview);
     }
 
@@ -137,7 +179,6 @@ public class ProcessesViewModelTests
         Assert.Equal("诡秘之主.review.json", vm.Tasks[0].ReportFileName);
         Assert.Equal("诡秘之主.review.json", reportedName);
         Assert.True(vm.Tasks[0].ShowOpenReview);
-        Assert.False(vm.Tasks[0].ShowOpenBook);
     }
 
     [Fact]

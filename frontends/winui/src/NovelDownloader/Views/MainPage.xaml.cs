@@ -135,6 +135,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        ViewModel.StopSearch(tid);
         _ = backend.TaskStopAsync(tid);
     }
 
@@ -223,12 +224,15 @@ public sealed partial class MainPage : Page
 
     // ------------------------------------------------------------- 下载 (M2) --
 
-    private void Download_Click(object sender, RoutedEventArgs e)
+    private async void Download_Click(object sender, RoutedEventArgs e)
+        => await Services.UiGuard.Run("下载选中书籍", DownloadSelectionAsync);
+
+    private async System.Threading.Tasks.Task DownloadSelectionAsync()
     {
         if (ViewModel.IsDownloading)
         {
             // 停止下载
-            _ = StopDownloadAsync();
+            await StopDownloadAsync();
             return;
         }
 
@@ -256,9 +260,16 @@ public sealed partial class MainPage : Page
             ? System.IO.Path.Combine(AppContext.BaseDirectory, "downloads")
             : ViewModel.OutDir;
 
-        ViewModel.BeginDownload(selectedHits.Count, mode, fmt);
-        _ = backend.DownloadAsync(selectedHits, mode, fmt, outDir,
-            workers: ViewModel.DownloadWorkers);
+        var requestId = ViewModel.BeginDownload(selectedHits.Count, mode, fmt);
+        try
+        {
+            await backend.DownloadAsync(selectedHits, mode, fmt, outDir,
+                workers: ViewModel.DownloadWorkers, requestId: requestId);
+        }
+        catch (Exception error)
+        {
+            ViewModel.RejectDownload(requestId, error.Message);
+        }
     }
 
     private async System.Threading.Tasks.Task StopDownloadAsync()
@@ -269,15 +280,11 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        // v1.43 修复: 下载是任务, 停止发 task.stop (旧 cmd=stop 只停单槽重操作)。
+        // 未受理时由任务回执处理待发的停止请求。
         ViewModel.RequestDownloadStop();
-        if (ViewModel.CurrentDownloadTaskId is { } tid)
+        if (ViewModel.CurrentDownloadBatchId is { } batchId)
         {
-            await backend.TaskStopAsync(tid);
-        }
-        else
-        {
-            await backend.StopAsync();      // 兜底: 任务 id 未知时停单槽重操作
+            await backend.TaskStopBatchAsync(batchId);
         }
     }
 

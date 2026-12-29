@@ -76,6 +76,41 @@ class BatchSpawnTests(unittest.TestCase):
         done = [row["payload"] for row in rows if row.get("kind") == "dldone"]
         self.assertEqual(len(done[0][2]), 2)
 
+    def test_two_batches_and_fifo_handoff(self):
+        with tempfile.TemporaryDirectory() as td:
+            srv, buf = make_server(td)
+            started = [threading.Event() for _ in range(3)]
+
+            def hold(hits, *args, stop, **kwargs):
+                started[int(hits[0]["name"])].set()
+                stop.wait(5)
+
+            with patch.object(server, "download_run", side_effect=hold):
+                for i in range(3):
+                    feed(srv, {"cmd": "download", "hits": [_hit(str(i))],
+                               "request_id": i, "out": td})
+                self.assertTrue(started[0].wait(2))
+                self.assertTrue(started[1].wait(2))
+                self.assertFalse(started[2].is_set())
+                rows = [o for o in objs(buf) if o.get("cmd") == "download"]
+                ids = [r["batch_id"] for r in rows]
+                self.assertEqual([r["request_id"] for r in rows], [0, 1, 2])
+                tid = next(o["id"] for o in objs(buf) if o.get("cmd") == "task")
+                feed(srv, {"cmd": "task.pause", "id": tid, "stopped": True})
+                feed(srv, {"cmd": "task.pause", "batch_id": ids[0], "value": True})
+                feed(srv, {"cmd": "task.pause", "batch_id": ids[0], "value": False})
+                self.assertTrue(srv._tasks[tid]["pause"].is_set())
+                self.assertEqual(srv._tasks[tid]["note"], "已停止")
+                feed(srv, {"cmd": "task.pause", "id": tid, "value": False})
+                self.assertFalse(srv._tasks[tid]["pause"].is_set())
+                feed(srv, {"cmd": "task.stop", "batch_id": ids[0]})
+                self.assertTrue(started[2].wait(2))
+                self.assertIn(ids[1], srv._batches)
+                for bid in ids[1:]:
+                    feed(srv, {"cmd": "task.stop", "batch_id": bid})
+                self.assertTrue(srv.join(5))
+                self.assertFalse(srv._batches)
+
     def test_cancel_queued_batch_finishes_once(self):
         with tempfile.TemporaryDirectory() as td:
             srv, buf = make_server(td)

@@ -14,6 +14,93 @@ namespace NovelDownloader.Tests;
 /// </summary>
 public class MainViewModelTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PausedSearchHoldsLateResultsAndProgressUntilResumed(bool stop)
+    {
+        var vm = new MainViewModel();
+        vm.BeginSearch("亵渎");
+        vm.OnSearchTaskAccepted(19, "搜索 亵渎");
+        vm.AddHit(NewHit("亵渎外传", "源一"), 19);
+        vm.ApplySearchProgress("1/3 源", 19);
+
+        vm.SetSearchPaused(19, true);
+        vm.AddHitsRange(new[] { NewHit("亵渎", "源二") }, 19);
+        vm.ApplySearchProgress("2/3 源", 19);
+        Assert.Single(vm.Hits);
+        Assert.Equal("1/3 源", vm.SearchProgress);
+        Assert.True(vm.HasCurrentSearch);
+
+        if (stop)
+        {
+            vm.StopSearch(19);
+            vm.AddHit(NewHit("亵渎", "源三"), 19);
+            vm.ApplySearchProgress("3/3 源", 19);
+            vm.ApplyEvent(new SearchResultEvent(3, true, System.Array.Empty<System.Collections.Generic.IReadOnlyList<string>>()) { TaskId = 19 });
+            vm.SwitchSession(19);
+            Assert.Single(vm.Hits);
+            Assert.Contains("1/3 源", vm.SearchProgress);
+            Assert.Contains("已取消", vm.SessionBadge);
+        }
+        else
+        {
+            vm.SetSearchPaused(19, false);
+            Assert.Equal(new[] { "亵渎", "亵渎外传" }, vm.Hits.Select(hit => hit.Name));
+            Assert.Equal("2/3 源", vm.SearchProgress);
+        }
+    }
+
+    [Fact]
+    public void ConcurrentDownloadsKeepProgressWithTheirOwnSession()
+    {
+        var vm = new MainViewModel();
+        vm.BeginSearch("亵渎");
+        vm.OnSearchTaskAccepted(19, "搜索 亵渎");
+        var first = vm.BeginDownload(1, "全部下载", "TXT");
+        vm.BeginSearch("历史的尘埃");
+        vm.OnSearchTaskAccepted(20, "搜索 历史的尘埃");
+        Assert.False(vm.IsDownloading);
+        var second = vm.BeginDownload(1, "全部下载", "TXT");
+        vm.AcceptDownload(first, 1);
+        vm.AcceptDownload(second, 2);
+        vm.ApplyEvent(new DownloadProgressEvent(40, 100, "短") { TaskId = 51, BatchId = 1 });
+        vm.ApplyEvent(new DownloadProgressEvent(12, 100, "章节标题较长") { TaskId = 52, BatchId = 2 });
+        Assert.Equal(12, vm.DownloadProgress);
+        vm.SwitchSession(19);
+        Assert.Equal(1, vm.CurrentDownloadBatchId);
+        Assert.Equal(40, vm.DownloadProgress);
+        vm.ApplyEvent(new DownloadProgressEvent(10, 100, "迟到进度") { TaskId = 51, BatchId = 1 });
+        Assert.Equal(40, vm.DownloadProgress);
+    }
+
+    [Fact]
+    public void DownloadBatches_FollowTheirSessionEvenWithInterleavedBooks()
+    {
+        var vm = new MainViewModel();
+        vm.BeginSearch("亵渎");
+        vm.OnSearchTaskAccepted(20, "搜索 亵渎");
+        var first = vm.BeginDownload(2, "全部下载", "TXT");
+        vm.BeginSearch("历史的尘埃");
+        vm.OnSearchTaskAccepted(21, "搜索 历史的尘埃");
+        Assert.False(vm.IsDownloading);
+        Assert.Contains("下载选中", vm.DownloadButtonText);
+        var second = vm.BeginDownload(1, "全部下载", "TXT");
+        vm.AcceptDownload(first, 1);
+        vm.AcceptDownload(second, 2);
+        vm.ApplyLine("""{"type":"event","kind":"dlprog","task_id":70,"batch_id":1,"payload":[50,100,"长标题"]}""");
+        vm.ApplyLine("""{"type":"event","kind":"dlprog","task_id":71,"batch_id":1,"payload":[20,100,"短"]}""");
+        Assert.Equal(0, vm.DownloadProgress);
+        vm.SwitchSession(20);
+        Assert.Equal(35, vm.DownloadProgress, 3);
+        Assert.Equal(1, vm.CurrentDownloadBatchId);
+        vm.ApplyLine("""{"type":"event","kind":"dlcancel","batch_id":1,"payload":[[],[]]}""");
+        Assert.False(vm.IsDownloading);
+        vm.SwitchSession(21);
+        Assert.True(vm.IsDownloading);
+        Assert.Equal(2, vm.CurrentDownloadBatchId);
+    }
+
     // ----------------------------------------------------------- 工具方法 --
 
     private static string HelloLine(int sources = 1292) =>
@@ -31,6 +118,26 @@ public class MainViewModelTests
 
     private static IReadOnlyList<IReadOnlyList<string>> Order(params (string Url, string Src)[] keys)
         => keys.Select(k => (IReadOnlyList<string>)new[] { k.Url, k.Src }).ToArray();
+
+    [Fact]
+    public void ExactTitleStaysFirstWhenReturningToCanceledSession()
+    {
+        var vm = new MainViewModel();
+        vm.BeginSearch("亵渎");
+        vm.OnSearchTaskAccepted(20, "搜索 亵渎");
+        vm.AddHitsRange(new[] { new HitItem { Name = "从圣女开始亵渎神明" } }, 20);
+        vm.BeginSearch("亵渎");
+        vm.OnSearchTaskAccepted(21, "搜索 亵渎");
+        vm.AddHitsRange(new[] { new HitItem { Name = "亵渎" } }, 20);
+        vm.FinishSearch(new SearchResultEvent(2, true, Order(), true) { TaskId = 20 });
+        Assert.Empty(vm.Hits);
+        vm.SwitchSession(20);
+        Assert.Equal("亵渎", vm.Hits[0].Name);
+        Assert.Equal(2, vm.HitCount);
+        Assert.Equal("已取消", vm.CurrentSession!.State);
+        vm.SwitchSession(21);
+        Assert.Empty(vm.Hits);
+    }
 
     // ------------------------------------------------- 搜完相关度重排 (v1.39) --
 

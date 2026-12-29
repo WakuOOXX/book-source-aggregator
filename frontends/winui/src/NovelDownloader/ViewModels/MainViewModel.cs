@@ -64,18 +64,43 @@ public sealed class MainViewModel : ObservableObject
     }
 
     // 下载状态
-    private bool _isDownloading;
+    // 一个搜索会话拥有一个下载批次；后台事件始终按批次投递。
+    internal sealed class DownloadState
+    {
+        public int? TaskId;
+        public int? BatchId;
+        public bool Running;
+        public bool Stopping;
+        public int Count;
+        public int Index;
+        public string Status = "";
+        public double Percent;
+        public bool Indeterminate = true;
+        public readonly Dictionary<int, double> Fractions = new();
+        public ObservableCollection<DownloadQueueItem> Queue { get; } = new();
+    }
+
+    private readonly DownloadState _standalone = new();
+    private DownloadState Download => _currentSession?.Download ?? _standalone;
+    private readonly Dictionary<int, DownloadState> _pendingDownloads = new();
+    private readonly Dictionary<int, DownloadState> _batches = new();
+    private int _nextRequestId;
+
+    private void RefreshDownload()
+    {
+        OnPropertyChanged(nameof(DownloadButtonText));
+        OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(IsDownloading));
+        OnPropertyChanged(nameof(IsDownloadStopping));
+        OnPropertyChanged(nameof(DownloadStatus));
+        OnPropertyChanged(nameof(DownloadProgress));
+        OnPropertyChanged(nameof(IsDownloadIndeterminate));
+        OnPropertyChanged(nameof(DownloadQueue));
+    }
+
     private string _downloadMode = "万里挑一";
     private string _exportFormat = "TXT";
     private string _outDir = "";
-    private int _downloadBookCount;
-    private int _downloadBookIndex;
-    private int _downloadChapterDone;
-    private int _downloadChapterTotal;
-    private string _downloadStatus = "";
-    private double _downloadProgress;
-    private bool _downloadIndeterminate = true;
-
     // v1.43: 同书分组游标移入 SearchSession (多会话并发各自维护)。
 
     /// <summary>
@@ -85,13 +110,20 @@ public sealed class MainViewModel : ObservableObject
     /// </summary>
     public sealed class SearchSession
     {
+        internal DownloadState Download { get; } = new();
         public int TaskId { get; set; } = -1;
         public string Keyword { get; }
         public RangeObservableCollection<HitItem> Hits { get; } = new();
         public string State { get; set; } = "搜索中";
         public string LastProgress { get; set; } = "";
+        internal List<HitItem> DeferredHits { get; } = new();
+        internal int EngineHitCount;
+        internal string? DeferredProgress;
+        internal SearchResultEvent? DeferredResult;
+        internal bool CanStop => State is "搜索中" or "已暂停";
 
         // 相邻同名分组游标 (AddHitCore 用)
+        public int ExactCount;
         public string? LastHitName;
         public int GroupIndex = -1;
         public bool CurrentGroupAlt;
@@ -125,9 +157,11 @@ public sealed class MainViewModel : ObservableObject
             }
 
             _currentSession = value;
+            RefreshDownload();
             OnPropertyChanged(nameof(Hits));
             OnPropertyChanged(nameof(SessionBadge));
             OnPropertyChanged(nameof(HasCurrentSession));
+            OnPropertyChanged(nameof(HasCurrentSearch));
         }
     }
 
@@ -153,6 +187,9 @@ public sealed class MainViewModel : ObservableObject
             Keyword = s.Keyword;
             HitCount = s.Hits.Count;
             SearchProgress = s.LastProgress;
+            EngineHitCount = s.EngineHitCount;
+            RefreshSearchingFlag();
+            OnPropertyChanged(nameof(HasCurrentSearch));
             OnPropertyChanged(nameof(HasCurrentSession));
         }
     }
@@ -161,7 +198,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<string> LogBuffer { get; } = new();
 
     /// <summary>下载队列: 下载中/完成/失败的书目列表 (M2)。</summary>
-    public ObservableCollection<DownloadQueueItem> DownloadQueue { get; } = new();
+    public ObservableCollection<DownloadQueueItem> DownloadQueue => Download.Queue;
 
     /// <summary>搜索域下拉数据源。</summary>
     public IReadOnlyList<string> Domains { get; } = new[] { "自动", "书名", "作者", "分类" };
@@ -314,32 +351,21 @@ public sealed class MainViewModel : ObservableObject
     // ------------------------------------------------------------- 下载属性 (M2) --
 
     /// <summary>是否正在下载中。</summary>
-    public bool IsDownloading
-    {
-        get => _isDownloading;
-        private set
-        {
-            if (SetProperty(ref _isDownloading, value))
-            {
-                OnPropertyChanged(nameof(DownloadButtonText));
-                OnPropertyChanged(nameof(CanDownload));
-            }
-        }
-    }
+    public bool IsDownloading => Download.Running;
 
     /// <summary>下载按钮文案: 下载中变「停止下载」。</summary>
     public string DownloadButtonText
     {
         get
         {
-            if (_downloadStopping)
+            if (Download.Stopping)
             {
                 return "停止中…";
             }
 
-            if (_isDownloading)
+            if (Download.Running)
             {
-                return $"停止下载（{_downloadBookIndex + 1}/{_downloadBookCount}）";
+                return $"停止下载（{Download.Index + 1}/{Download.Count}）";
             }
 
             return $"下载选中（{_selectedCount}）";
@@ -347,28 +373,9 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>当前下载进度: 已完成章数/总章数。</summary>
-    public string DownloadStatus
-    {
-        get => _downloadStatus;
-        set => SetProperty(ref _downloadStatus, value);
-    }
-
-    /// <summary>
-    /// 整轮下载进度 0-100: (已完成本数 + 当前本章节占比) / 总本数。
-    /// 供 ProgressBar 平滑走动; 章节总数未知时停在当前本起点并走不确定模式。
-    /// </summary>
-    public double DownloadProgress
-    {
-        get => _downloadProgress;
-        private set => SetProperty(ref _downloadProgress, value);
-    }
-
-    /// <summary>章节总数未知 (准备/换书阶段) 时进度条走不确定模式。</summary>
-    public bool IsDownloadIndeterminate
-    {
-        get => _downloadIndeterminate;
-        private set => SetProperty(ref _downloadIndeterminate, value);
-    }
+    public string DownloadStatus => Download.Status;
+    public double DownloadProgress => Download.Percent;
+    public bool IsDownloadIndeterminate => Download.Indeterminate;
 
     /// <summary>
     /// 整轮下载结束 (含取消), 参数 (成功本数, 失败本数)。
@@ -413,7 +420,7 @@ public sealed class MainViewModel : ObservableObject
 
     public string SelectedBadgeText => $"已选 {_selectedCount} 本";
 
-    public bool CanDownload => (_isDownloading && !_downloadStopping) || _selectedCount > 0;
+    public bool CanDownload => Download.Running ? !Download.Stopping : _selectedCount > 0;
 
     // --------------------------------------------------------------- 事件入口 --
 
@@ -427,67 +434,30 @@ public sealed class MainViewModel : ObservableObject
                 break;
 
             case SearchProgressEvent prog:
-                SearchProgress = prog.Text;
+                ApplySearchProgress(prog.Text, prog.TaskId);
                 break;
 
             case HitEvent hit:
-                AddHit(HitItem.FromDto(hit.Hit));
+                AddHit(HitItem.FromDto(hit.Hit), hit.TaskId);
                 break;
 
             case SearchResultEvent sres:
                 FinishSearch(sres);
                 break;
 
-            // ---- 下载事件 (M2) ----
-            case DownloadBookEvent dlbook:
-                _downloadBookIndex = dlbook.BookIndex;
-                _downloadBookCount = dlbook.BookCount;
-                DownloadStatus = $"{dlbook.Name} ({dlbook.Source}) {dlbook.Message}";
-                // 换书: 章节总数回到未知, 进度停在本书起点走不确定模式。
-                IsDownloadIndeterminate = true;
-                DownloadProgress = ComputeDownloadProgress(0, 0);
-                OnPropertyChanged(nameof(DownloadButtonText));
-                AppendLog($"[开始] 下载 [{dlbook.BookIndex + 1}/{dlbook.BookCount}] {dlbook.Name} · {dlbook.Source}");
-                break;
-
-            case DownloadProgressEvent dlprog:
-                _downloadChapterDone = dlprog.Done;
-                _downloadChapterTotal = dlprog.Total;
-                DownloadStatus = $"章节 {dlprog.Done}/{dlprog.Total} · {dlprog.Message}";
-                IsDownloadIndeterminate = dlprog.Total <= 0;
-                // 章节级更新(数千次/本)会让 ProgressBar 自带的平滑动画永远追不上,
-                // 表现为进度条"到后面不走" —— 按整数百分比刷新, 结算时仍定格 100。
-                var p = ComputeDownloadProgress(dlprog.Done, dlprog.Total);
-                if ((int)p != (int)DownloadProgress)
+            case DownloadBookEvent or DownloadProgressEvent or DownloadOneEvent
+                or DownloadDoneEvent or DownloadCancelEvent or DownloadErrorEvent:
+                if (ev.BatchId is int id)
                 {
-                    DownloadProgress = p;
+                    if (_batches.TryGetValue(id, out var batch))
+                    {
+                        ApplyDownloadEvent(batch, ev);
+                    }
                 }
-                break;
-
-            case DownloadOneEvent dlone:
-                DownloadQueue.Add(new DownloadQueueItem
+                else
                 {
-                    Name = dlone.Book.Title,
-                    Author = dlone.Book.Author,
-                    Source = dlone.Book.Source,
-                    Path = dlone.Path,
-                    Status = "完成",
-                });
-                AppendLog($"[完成] [{dlone.BookIndex + 1}/{dlone.BookCount}] {dlone.Book.Title} → {dlone.Path}");
-                break;
-
-            case DownloadDoneEvent dldone:
-                FinishDownload(dldone.Mode, dldone.Format, dldone.OkList, dldone.FailList);
-                break;
-
-            case DownloadCancelEvent dlcancel:
-                FinishDownload("cancel", "", dlcancel.OkList, dlcancel.FailList);
-                break;
-
-            case DownloadErrorEvent err:
-                // dlerr 后没有 dldone/dlcancel 终结 —— 不解锁会永远卡在
-                // "下载中"。AbortDownload 复位状态并记日志。
-                AbortDownload(err.Message);
+                    ApplyDownloadEvent(Download, ev);
+                }
                 break;
 
             // vfile/vprog/vfile_done/vdeep/vdone: M1 不接, 由 EventParsed 出口旁路。
@@ -526,7 +496,7 @@ public sealed class MainViewModel : ObservableObject
         SelectedCount = 0;
         SearchProgress = $"搜索中… ({_domain})";
 
-        var session = new SearchSession(keyword);
+        var session = new SearchSession(keyword) { LastProgress = SearchProgress };
         _pendingSessions.Enqueue(session);
         CurrentSession = session;
         HitCount = 0;                       // 新会话空视图
@@ -560,6 +530,7 @@ public sealed class MainViewModel : ObservableObject
         if (_currentSession == pending)
         {
             OnPropertyChanged(nameof(SessionBadge));
+            OnPropertyChanged(nameof(HasCurrentSearch));
         }
     }
 
@@ -570,17 +541,51 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>停止当前正在查看的会话 (页面调用, 发 task.stop)。</summary>
-    public int? CurrentSearchTaskId => _currentSession is { TaskId: > 0, State: "搜索中" }
+    public int? CurrentSearchTaskId => _currentSession is { TaskId: > 0, CanStop: true }
         ? _currentSession.TaskId
         : null;
 
     /// <summary>「停止本次搜索」按钮可用 = 当前会话在跑。</summary>
     public bool HasCurrentSearch => CurrentSearchTaskId is not null;
 
+    public void SetSearchPaused(int id, bool paused)
+    {
+        if (SessionOf(id) is not { CanStop: true } session) return;
+        session.State = paused ? "已暂停" : "搜索中";
+        if (!paused)
+        {
+            AddHitsRange(session.DeferredHits, id);
+            session.DeferredHits.Clear();
+            if (session.DeferredProgress is { } progress) ApplySearchProgress(progress, id);
+            session.DeferredProgress = null;
+            var result = session.DeferredResult;
+            session.DeferredResult = null;
+            if (result is not null) FinishSearch(result);
+        }
+        RefreshSearchingFlag();
+        if (session == _currentSession) OnPropertyChanged(nameof(SessionBadge));
+    }
+
+    public void StopSearch(int id)
+    {
+        if (SessionOf(id) is not { CanStop: true } session) return;
+        session.DeferredHits.Clear();
+        session.DeferredProgress = null;
+        session.DeferredResult = null;
+        FinishSearch(new SearchResultEvent(session.Hits.Count, Fuzzy, Array.Empty<IReadOnlyList<string>>())
+            { TaskId = id, Stopped = true });
+    }
+
     /// <summary>sres 结算: 会话标已完成; 当前视图同步进度与相关度重排。</summary>
     public void FinishSearch(SearchResultEvent sres)
     {
         var session = ev_session(sres);
+        if (session is { CanStop: false }) return;
+        if (session is { State: "已暂停" } && !sres.Stopped)
+        {
+            session.DeferredResult = sres;
+            return;
+        }
         // v1.43: 无会话 (旧后端/旧测试直调) 时以 _noHits 为视图, 行为与旧单会话一致。
         var hits = session?.Hits ?? _noHits;
         var isCurrent = session is null || _currentSession == session;
@@ -588,11 +593,12 @@ public sealed class MainViewModel : ObservableObject
         TraceLog.Write($"sres: task={session?.TaskId} ui={hits.Count} engine={sres.HitCount} fuzzy={sres.Fuzzy}");
         if (session is not null)
         {
-            session.State = "已完成";
-            session.LastProgress = $"搜索结束: 命中 {hits.Count} 本{(sres.Fuzzy ? "(模糊)" : "")}";
+            session.State = sres.Stopped ? "已取消" : "已完成";
+            session.EngineHitCount = sres.Stopped ? hits.Count : sres.HitCount;
+            session.LastProgress = sres.Stopped ? $"已取消 · 保留 {hits.Count} 本 · {session.LastProgress}" : $"搜索结束: 命中 {hits.Count} 本{(sres.Fuzzy ? "(模糊)" : "")}";
         }
 
-        EngineHitCount = sres.HitCount;
+        if (isCurrent) EngineHitCount = session?.EngineHitCount ?? sres.HitCount;
         if (isCurrent)
         {
             HitCount = hits.Count;
@@ -602,10 +608,11 @@ public sealed class MainViewModel : ObservableObject
                 ? $" · 引擎全量 {sres.HitCount} 本"
                 : "";
             SearchProgress = $"搜索结束: 命中 {hits.Count} 本{suffix}{extra}";
+            if (sres.Stopped) SearchProgress = session?.LastProgress ?? "已取消";
             AppendLog("[完成] " + SearchProgress);
         }
 
-        ReorderHitsByRelevance(sres.Order, session);
+        if (!sres.Stopped) ReorderHitsByRelevance(sres.Order, session);
         RefreshSearchingFlag();
         if (_currentSession == session)
         {
@@ -637,6 +644,12 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        if (!session.CanStop) return;
+        if (session.State == "已暂停")
+        {
+            session.DeferredProgress = text;
+            return;
+        }
         session.LastProgress = text;
         if (_currentSession == session)
         {
@@ -700,6 +713,9 @@ public sealed class MainViewModel : ObservableObject
                 reordered.Add(h);
             }
         }
+
+        if (session is { ExactCount: > 0 })
+            reordered = reordered.OrderByDescending(hit => ExactTitle(hit, session)).ToList();
 
         if (reordered.Count == hits.Count
             && reordered.Zip(hits, (a, b) => ReferenceEquals(a, b)).All(x => x))
@@ -767,6 +783,7 @@ public sealed class MainViewModel : ObservableObject
         HitCount = 0;
         if (_currentSession is not null)
         {
+            _currentSession.ExactCount = 0;
             _currentSession.LastHitName = null;
             _currentSession.GroupIndex = -1;
             _currentSession.CurrentGroupAlt = false;
@@ -823,13 +840,30 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        foreach (var item in items)
+        if (!session.CanStop) return;
+        if (session.State == "已暂停")
         {
-            MarkGrouping(item, session);
+            session.DeferredHits.AddRange(items);
+            return;
         }
 
-        session.Hits.AddRange(items);
-        session.LastProgress = $"已命中 {session.Hits.Count} 本";
+        // 精确书名先到达的结果保持原序，后到达的同名书紧随其后。
+        var tail = new List<HitItem>();
+        foreach (var hit in items)
+        {
+            if (ExactTitle(hit, session))
+            {
+                hit.IsGroupContinuation = session.ExactCount > 0;
+                hit.IsAltGroup = false;
+                session.Hits.Insert(session.ExactCount++, hit);
+            }
+            else
+            {
+                MarkGrouping(hit, session);
+                tail.Add(hit);
+            }
+        }
+        session.Hits.AddRange(tail);
         if (_currentSession == session)
         {
             HitCount = session.Hits.Count;
@@ -851,8 +885,13 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        if (!session.CanStop) return;
+        if (session.State == "已暂停")
+        {
+            session.DeferredHits.Add(item);
+            return;
+        }
         AddHitCore(item, session);
-        session.LastProgress = $"已命中 {session.Hits.Count} 本";
         if (_currentSession == session)
         {
             HitCount = session.Hits.Count;
@@ -866,10 +905,18 @@ public sealed class MainViewModel : ObservableObject
     /// 单条路径保留逐条 Add —— MainViewModelTests 断言"3 条命中触发 3 次
     /// CollectionChanged"; 批量路径走 <see cref="MarkGrouping"/> + 一次性入集。
     /// </summary>
+    private static bool ExactTitle(HitItem hit, SearchSession session) =>
+        string.Equals(hit.Name.Trim(), session.Keyword.Trim(), StringComparison.OrdinalIgnoreCase);
+
     private void AddHitCore(HitItem item, SearchSession? session)
     {
+        if (session is not null && ExactTitle(item, session))
+        {
+            item.IsGroupContinuation = session.ExactCount > 0;
+            session.Hits.Insert(session.ExactCount++, item);
+            return;
+        }
         MarkGrouping(item, session);
-
         if (session is not null)
         {
             session.Hits.Add(item);
@@ -1026,99 +1073,178 @@ public sealed class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------- 下载方法 (M2) --
 
-    /// <summary>开始下载: 进入下载态, 清空下载队列。</summary>
-    /// <summary>v1.43: 下载任务 id (task ack 到达时记录, 停止发 task.stop)。</summary>
-    public int? CurrentDownloadTaskId { get; private set; }
+    public int? CurrentDownloadTaskId => Download.TaskId;
+    public int? CurrentDownloadBatchId => Download.BatchId;
+    public bool IsDownloadStopping => Download.Stopping;
 
-    private bool _downloadStopping;
-
-    /// <summary>停止请求已发出 (按钮置灰为「停止中…」)。</summary>
-    public bool IsDownloadStopping
+    public bool AcceptDownload(int requestId, int batchId)
     {
-        get => _downloadStopping;
-        private set
+        if (!_pendingDownloads.Remove(requestId, out var batch)) return false;
+        batch.BatchId = batchId;
+        _batches[batchId] = batch;
+        return batch.Stopping;
+    }
+
+    public void RejectDownload(int requestId, string reason)
+    {
+        if (_pendingDownloads.Remove(requestId, out var batch))
         {
-            if (SetProperty(ref _downloadStopping, value))
-            {
-                OnPropertyChanged(nameof(CanDownload));
-            }
+            AbortDownload(batch, reason);
         }
     }
 
-    /// <summary>task ack (kind=download) 到达: 记录下载任务 id (停止要用)。</summary>
-    public void OnDownloadTaskAccepted(int taskId)
+    public void OnDownloadTaskAccepted(int taskId, int? batchId = null)
     {
-        CurrentDownloadTaskId = taskId;
+        if (batchId is null) Download.TaskId = taskId;
+        else if (_batches.TryGetValue(batchId.Value, out var batch)) batch.TaskId ??= taskId;
     }
 
-    /// <summary>v1.43: 请求停止当前下载任务 (task.stop), 置「停止中」态。</summary>
     public void RequestDownloadStop()
     {
-        if (CurrentDownloadTaskId is { } id && IsDownloading)
+        if (!IsDownloading) return;
+        Download.Stopping = true;
+        RefreshDownload();
+    }
+
+    public int BeginDownload(int bookCount, string mode, string fmt)
+    {
+        var batch = Download;
+        batch.Queue.Clear();
+        batch.Fractions.Clear();
+        // 选多个候选源时，单本模式仍只产生一本成品。
+        batch.Count = BackendClient.MapMode(mode) == "merge" || mode == "batch" ? bookCount : 1;
+        batch.Index = 0;
+        batch.TaskId = null;
+        batch.BatchId = null;
+        DownloadMode = mode;
+        ExportFormat = fmt;
+        batch.Status = $"准备下载 {bookCount} 本 ({mode}/{fmt})…";
+        batch.Percent = 0;
+        batch.Indeterminate = true;
+        batch.Stopping = false;
+        batch.Running = true;
+        int request = ++_nextRequestId;
+        _pendingDownloads[request] = batch;
+        RefreshDownload();
+        AppendLog($"[开始] 下载: {bookCount} 本 · 模式 {mode} · 格式 {fmt}");
+        return request;
+    }
+
+    private void ApplyDownloadEvent(DownloadState batch, BackendEvent ev)
+    {
+        var key = ev.TaskId ?? 0;
+        switch (ev)
         {
-            IsDownloadStopping = true;
+            case DownloadBookEvent book:
+                // 单本自动换源的候选序号仅用于日志，不计作多本书。
+                if (ev.BatchId is null || batch.Count > 1)
+                {
+                    batch.Index = book.BookIndex;
+                    batch.Count = book.BookCount;
+                }
+                batch.Status = $"{book.Name} ({book.Source}) {book.Message}";
+                AppendLog($"[开始] 下载 [{book.BookIndex + 1}/{book.BookCount}] {book.Name} · {book.Source}");
+                break;
+            case DownloadProgressEvent progress:
+                batch.Status = $"章节 {progress.Done}/{progress.Total} · {progress.Message}";
+                if (progress.Total > 0)
+                {
+                    batch.Indeterminate = false;
+                    batch.Fractions[key] = Math.Clamp((double)progress.Done / progress.Total, 0, 1);
+                }
+                break;
+            case DownloadOneEvent one:
+                batch.Fractions[key] = 1;
+                batch.Queue.Add(new DownloadQueueItem
+                {
+                    Name = one.Book.Title, Author = one.Book.Author, Source = one.Book.Source,
+                    Path = one.Path, Status = "完成",
+                });
+                AppendLog($"[完成] [{one.BookIndex + 1}/{one.BookCount}] {one.Book.Title} → {one.Path}");
+                break;
+            case DownloadDoneEvent done:
+                FinishBatch(batch, done.OkList, done.FailList);
+                return;
+            case DownloadCancelEvent canceled:
+                FinishBatch(batch, canceled.OkList, canceled.FailList, true);
+                return;
+            case DownloadErrorEvent error:
+                if (ev.BatchId.HasValue && ev.TaskId.HasValue)
+                {
+                    // 单本报错后仍有同批在途任务。协调器统一在 dldone 中汇总失败。
+                    AppendLog("[失败] " + error.Message);
+                    return;
+                }
+                AbortDownload(batch, error.Message);
+                return;
+        }
+
+        // 章节回调在多本书间交错，按任务分别累计，不能用最后到达的书号估算整批进度。
+        var count = Math.Max(1, batch.Count);
+        var fraction = batch.Fractions.Values.Sum();
+        var percent = Math.Clamp(100 * fraction / count, 0, 100);
+        if (percent > batch.Percent) batch.Percent = percent;
+        if (batch == Download)
+        {
+            OnPropertyChanged(nameof(DownloadStatus));
+            OnPropertyChanged(nameof(DownloadProgress));
+            OnPropertyChanged(nameof(IsDownloadIndeterminate));
+            if (ev is DownloadBookEvent) OnPropertyChanged(nameof(DownloadButtonText));
         }
     }
 
-    public void BeginDownload(int bookCount, string mode, string fmt)
-    {
-        DownloadQueue.Clear();
-        _downloadBookCount = bookCount;
-        _downloadBookIndex = 0;
-        _downloadChapterDone = 0;
-        _downloadChapterTotal = 0;
-        DownloadMode = mode;
-        ExportFormat = fmt;
-        DownloadStatus = $"准备下载 {bookCount} 本 ({mode}/{fmt})…";
-        DownloadProgress = 0;
-        IsDownloadIndeterminate = true;
-        IsDownloadStopping = false;
-        IsDownloading = true;
-        AppendLog($"[开始] 下载: {bookCount} 本 · 模式 {mode} · 格式 {fmt}");
-    }
-
-    /// <summary>下载完成: 退出下载态, 汇总结果。</summary>
     public void FinishDownload(string mode, string fmt,
         IReadOnlyList<DownloadOkItemDto> okList,
         IReadOnlyList<DownloadFailItemDto> failList)
+        => FinishBatch(Download, okList, failList, mode == "cancel");
+
+    private void ReleaseBatch(DownloadState batch)
     {
-        IsDownloading = false;
-        IsDownloadStopping = false;
-        CurrentDownloadTaskId = null;
+        if (batch.BatchId is int id) _batches.Remove(id);
+        batch.BatchId = null;
+        batch.TaskId = null;
+        batch.Running = false;
+        batch.Stopping = false;
+        batch.Indeterminate = false;
+    }
+
+    private void FinishBatch(DownloadState batch, IReadOnlyList<DownloadOkItemDto> okList,
+        IReadOnlyList<DownloadFailItemDto> failList, bool canceled = false)
+    {
+        ReleaseBatch(batch);
         var okCount = okList.Count;
         var failCount = failList.Count;
-        DownloadStatus = $"下载结束: 成功 {okCount} 本, 失败 {failCount} 本";
-        DownloadProgress = 100;
-        IsDownloadIndeterminate = false;
-        DownloadFinished?.Invoke(okCount, failCount);
-        AppendLog($"[完成] 下载结束: 成功 {okCount} 本, 失败 {failCount} 本");
-
+        batch.Status = $"{(canceled ? "已取消" : "下载结束")}: 成功 {okCount} 本, 失败 {failCount} 本";
+        if (!canceled) batch.Percent = 100;
+        if (batch == Download)
+        {
+            RefreshDownload();
+            DownloadFinished?.Invoke(okCount, failCount);
+        }
+        AppendLog($"[完成] {batch.Status}");
         foreach (var f in failList)
         {
             AppendLog($"  [失败] [{f.Index}] {f.Name} ({f.Source}): {f.Error}");
         }
     }
 
-    /// <summary>停止下载 (取消态)。</summary>
-    public void AbortDownload(string reason)
+    public void AbortAllDownloads(string reason)
     {
-        IsDownloading = false;
-        IsDownloadIndeterminate = true;
-        DownloadStatus = reason;
+        foreach (var batch in _pendingDownloads.Values.Concat(_batches.Values).ToArray())
+            AbortDownload(batch, reason);
+        _pendingDownloads.Clear();
+    }
+
+    public void AbortDownload(string reason) => AbortDownload(Download, reason);
+
+    private void AbortDownload(DownloadState batch, string reason)
+    {
+        ReleaseBatch(batch);
+        batch.Status = reason;
+        if (batch == Download) RefreshDownload();
         AppendLog("[失败] " + reason);
     }
 
-    /// <summary>整轮进度: (已完成本 + 当前本章节占比) / 总本数; 总本数未知时按当前本占比兜底。</summary>
-    private double ComputeDownloadProgress(int done, int total)
-    {
-        if (_downloadBookCount <= 0)
-        {
-            return total > 0 ? Math.Clamp(100.0 * done / total, 0, 100) : 0;
-        }
-
-        var bookFrac = total > 0 ? (double)done / total : 0;
-        return Math.Clamp(100.0 * (_downloadBookIndex + bookFrac) / _downloadBookCount, 0, 100);
-    }
 }
 
 /// <summary>下载队列中的单条记录 (M2)。</summary>

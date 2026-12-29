@@ -146,7 +146,14 @@
                             <ColumnDefinition />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="类型" Style="{StaticResource TableHeaderTextStyle}" />
-                        <TextBlock Grid.Column="1" Text="任务名称" Style="{StaticResource TableHeaderTextStyle}" />
+                        <Grid Grid.Column="1" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="136" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource TableHeaderTextStyle}" Text="任务名称" />
+                            <TextBlock x:Name="SourceHeader" Grid.Column="1" Text="来源" Style="{StaticResource TableHeaderTextStyle}" />
+                        </Grid>
                         <TextBlock Grid.Column="2" Text="方式" Style="{StaticResource TableHeaderTextStyle}" />
                         <TextBlock Grid.Column="3" Text="状态" Style="{StaticResource TableHeaderTextStyle}" />
                         <TextBlock Grid.Column="4" Text="进度" Style="{StaticResource TableHeaderTextStyle}" />
@@ -179,18 +186,24 @@
 
                                 <!-- 类型: 图标 + 文字 -->
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
-                                    <FontIcon Glyph="{Binding KindGlyph}" FontSize="14"
+                                    <FontIcon Visibility="{Binding ShowKind, Converter={StaticResource BoolToVisibilityConverter}}" Glyph="{Binding KindGlyph}" FontSize="14"
                                               Foreground="{ThemeResource AccentBrush}" />
-                                    <TextBlock Text="{Binding KindDisplay}" VerticalAlignment="Center"
+                                    <TextBlock Visibility="{Binding ShowKind, Converter={StaticResource BoolToVisibilityConverter}}" Text="{Binding KindDisplay}" VerticalAlignment="Center"
                                                FontSize="{ThemeResource FontSizeCaption}"
                                                Foreground="{ThemeResource TextSecondaryBrush}" />
                                 </StackPanel>
 
                                 <!-- 名称 (备注悬停可见) -->
-                                <TextBlock Grid.Column="1" Text="{Binding TitleDisplay}" VerticalAlignment="Center"
-                                           FontSize="{ThemeResource FontSizeBody}"
-                                           Foreground="{ThemeResource TextPrimaryBrush}"
-                                           TextTrimming="CharacterEllipsis" />
+                                <Grid Grid.Column="1" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding TitleDisplay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Source}" TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding HasSource, Converter={StaticResource BoolToVisibilityConverter}}" VerticalAlignment="Center"
+                                               FontSize="{ThemeResource FontSizeCaption}" Foreground="{ThemeResource TextSecondaryBrush}" />
+                                </Grid>
 
                                 <!-- 方式 -->
                                 <TextBlock Grid.Column="2" Text="{Binding MetaDisplay}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
@@ -229,18 +242,12 @@
                                             Visibility="{Binding ShowStop, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     <Button Padding="7,4" MinWidth="44" Content="返回搜索页" Style="{StaticResource AccentButtonStyle}" Click="OpenSearch_Click"
                                             Visibility="{Binding ShowBackSearch, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <Button Padding="7,4" MinWidth="44" Content="查看书籍" Click="OpenBook_Click"
-                                            Visibility="{Binding ShowOpenBook, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Padding="7,4" MinWidth="44" Content="取消" Click="Cancel_Click"
+                                            Visibility="{Binding ShowCancel, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     <Button Padding="7,4" MinWidth="44" Content="返回校验页" Style="{StaticResource AccentButtonStyle}" Click="OpenReview_Click"
                                             Visibility="{Binding ShowOpenReview, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <Button Padding="7,4" MinWidth="44" Content="更多" AutomationProperties.Name="更多任务操作"
-                                            Visibility="{Binding ShowRemove, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <Button.Flyout>
-                                            <MenuFlyout>
-                                                <MenuFlyoutItem Text="移除记录" Click="Remove_Click" />
-                                            </MenuFlyout>
-                                        </Button.Flyout>
-                                    </Button>
+                                    <Button Padding="7,4" MinWidth="44" Content="移除记录" Click="Remove_Click"
+                                            Visibility="{Binding ShowRemove, Converter={StaticResource BoolToVisibilityConverter}}" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -258,33 +265,60 @@
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="vm:TaskGroup">
                             <StackPanel>
-                                <Grid Padding="8,4" ColumnSpacing="8" Background="{ThemeResource CardSoftBrush}"
-                                      Visibility="{Binding IsBatch, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid Padding="8,4" ColumnSpacing="6" SizeChanged="TaskGrid_SizeChanged"
+                                      Visibility="{Binding HasHeader, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition />
                                     </Grid.ColumnDefinitions>
-                                    <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}"
-                                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                                  AutomationProperties.Name="{Binding Title}"
-                                                  ToolTipService.ToolTip="展开或收起批次">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="{Binding ExpandGlyph}" FontSize="12" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                                        </Grid>
-                                    </ToggleButton>
-                                    <TextBlock Grid.Column="1" Text="{Binding ProgressText}" VerticalAlignment="Center"
-                                               FontSize="{ThemeResource FontSizeCaption}"
-                                               Foreground="{ThemeResource TextSecondaryBrush}" />
-                                    <Button Grid.Column="2" Content="停止整批"
-                                            Style="{StaticResource DangerButtonStyle}" Click="StopBatch_Click"
-                                            Visibility="{Binding ShowStopBatch, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE896;" FontSize="14" Foreground="{ThemeResource AccentBrush}" />
+                                        <TextBlock Text="下载" FontSize="{ThemeResource FontSizeCaption}" Foreground="{ThemeResource TextSecondaryBrush}" />
+                                    </StackPanel>
+                                    <Grid Grid.Column="1" ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Padding="0,4" Background="Transparent" BorderThickness="0" Click="Expand_Click"
+                                                AutomationProperties.Name="{Binding BatchName}" ToolTipService.ToolTip="展开或收起批次">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding BatchName}" VerticalAlignment="Center" />
+                                                <FontIcon Glyph="{Binding ExpandGlyph}" FontSize="12" />
+                                            </StackPanel>
+                                        </Button>
+                                        <TextBlock Grid.Column="1" Text="{Binding BookCount}" VerticalAlignment="Center"
+                                                   FontSize="{ThemeResource FontSizeCaption}" Foreground="{ThemeResource TextSecondaryBrush}" />
+                                    </Grid>
+                                    <TextBlock Grid.Column="2" Text="{Binding Format}" VerticalAlignment="Center"
+                                               FontSize="{ThemeResource FontSizeCaption}" Foreground="{ThemeResource TextSecondaryBrush}" />
+                                    <Border Grid.Column="3" Style="{StaticResource PillStyle}"
+                                        Background="{Binding BatchStatus, Converter={StaticResource TaskStatusToPillBrushConverter}, ConverterParameter=bg}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                                                 Fill="{Binding BatchStatus, Converter={StaticResource TaskStatusToPillBrushConverter}}" />
+                                        <TextBlock Text="{Binding BatchStatusText}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding BatchStatusText}"
+                                                   FontSize="{ThemeResource FontSizeCaption}"
+                                                   Foreground="{Binding BatchStatus, Converter={StaticResource TaskStatusToPillBrushConverter}}" />
+                                    </StackPanel>
+                                </Border>
+                                    <StackPanel Grid.Column="4" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding ProgressText}" FontSize="{ThemeResource FontSizeCaption}"
+                                                   Foreground="{ThemeResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        <ProgressBar Maximum="100" Value="{Binding BatchProgress, Mode=OneWay}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button Padding="7,4" MinWidth="44" Content="暂停" Click="PauseBatch_Click" Visibility="{Binding ShowBatchPause, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Button Padding="7,4" MinWidth="44" Content="继续" Click="PauseBatch_Click" Visibility="{Binding ShowBatchResume, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Button Padding="7,4" MinWidth="44" Content="{Binding BatchAction}"
+                                                Style="{StaticResource DangerButtonStyle}" Click="StopBatch_Click" Visibility="{Binding ShowStopBatch, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Button Padding="7,4" MinWidth="44" Content="移除记录" Click="RemoveBatch_Click"
+                                                Visibility="{Binding ShowRemoveBatch, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    </StackPanel>
                                 </Grid>
 
                                 <!-- 批次子行与单项位于同一宽度的容器中。 -->

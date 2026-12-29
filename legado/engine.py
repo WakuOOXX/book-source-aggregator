@@ -6,6 +6,7 @@ import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from queue import Empty, SimpleQueue
 from urllib.parse import urljoin
 
 from . import rules
@@ -344,7 +345,7 @@ def _search_task(s, k, timeout=None):
 
 
 def search_sources(sources, key, on_progress=None, stop=None, workers=24,
-                   on_hit=None, fuzzy=False, enough=None):
+                   on_hit=None, fuzzy=False, enough=None, pause=None):
     """并发搜索。
 
     - 返回候选列表(同源同URL去重 + 跨源同书合并后)。每个候选为
@@ -371,21 +372,46 @@ def search_sources(sources, key, on_progress=None, stop=None, workers=24,
     def good_enough(hs):
         return any(enough(h) for h in hs) if enough else bool(hs)
 
+    def ready():
+        while pause is not None and pause.is_set() and not stop.is_set():
+            stop.wait(0.05)
+        return not stop.is_set()
+
     def run_round(cands, k, label):
         total = len(cands)
         done = 0
         round_hits, round_alive = [], []
 
         def one(s):
+            if not ready():
+                return s, [], False
             # 单源任务抽至 _search_task(深度校验 search_one 复用同一份逻辑)
             hs, err = _search_task(s, k)
             return s, hs, not err          # err 空 = 网络存活(旧 alive 口径)
 
-        with ThreadPoolExecutor(max_workers=max(2, workers)) as ex:
-            futs = {ex.submit(one, s): s for s in cands}
-            for fut in as_completed(futs):
+        # 暂停时只缓存已发出请求的回复；停止时不等待在途请求的网络超时。
+        remaining = iter(cands)
+        completed = SimpleQueue()
+        limit = max(2, workers)
+        ex = ThreadPoolExecutor(max_workers=limit)
+        futs = {}
+        try:
+            while done < total and ready():
+                while len(futs) < limit and ready():
+                    src = next(remaining, None)
+                    if src is None:
+                        break
+                    future = ex.submit(one, src)
+                    futs[future] = src
+                    future.add_done_callback(completed.put)
+                try:
+                    fut = completed.get(timeout=0.05)
+                except Empty:
+                    continue
+                if not ready():
+                    break
                 done += 1
-                s = futs[fut]
+                s = futs.pop(fut)
                 try:
                     _, hs, ok = fut.result()
                 except Exception:
@@ -395,19 +421,19 @@ def search_sources(sources, key, on_progress=None, stop=None, workers=24,
                 round_hits.extend(hs)
                 if on_hit:
                     for h in hs:
+                        if not ready():
+                            break
                         try:
                             on_hit(h)
                         except Exception:
                             pass
-                if on_progress:
+                if on_progress and ready():
                     try:
                         on_progress(done, total, "%s%s ×%d" % (label, s.get("bookSourceName", "?"), len(hs)))
                     except Exception:
                         pass
-                if stop.is_set():
-                    for f2 in futs:
-                        f2.cancel()
-                    break
+        finally:
+            ex.shutdown(wait=not stop.is_set(), cancel_futures=True)
         return round_hits, round_alive
 
     alive = list(usable)
@@ -416,7 +442,7 @@ def search_sources(sources, key, on_progress=None, stop=None, workers=24,
     # 变体命中累加而非覆盖,直搜结果仍有价值)
     if fuzzy and not good_enough(all_hits) and alive and not stop.is_set():
         for v in make_key_variants(key):
-            if stop.is_set():
+            if not ready():
                 break
             if on_progress:
                 try:

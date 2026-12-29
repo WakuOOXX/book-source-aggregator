@@ -307,9 +307,9 @@
         <!-- ==================== 状态栏 ==================== -->
         <Grid Grid.Row="6" Margin="0,8,0,0" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="18" />
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="2*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <muxc:ProgressRing IsActive="{Binding IsSearching}" Width="18" Height="18"
