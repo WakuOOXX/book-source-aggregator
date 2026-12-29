@@ -133,7 +133,8 @@ class TestProtocol(unittest.TestCase):
                   "deep_keyword", "auto_para_tabs", "source_dir",
                   "default_out", "state_file", "version", "js"):
             self.assertIn(k, o)
-        self.assertEqual(o["search_workers"], 384)
+        self.assertEqual(o["search_workers"], 400)
+        self.assertEqual(o["verify_workers"], 384)
         self.assertEqual(o["download_workers"], 10)
 
 

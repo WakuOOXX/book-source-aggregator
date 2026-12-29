@@ -44,7 +44,7 @@ class TestArgParsing(unittest.TestCase):
         self.assertTrue(a.fuzzy)
         self.assertEqual(a.domain, "自动")
         self.assertTrue(a.rel)
-        self.assertEqual(a.workers, 384)          # core.config SEARCH_WORKERS 口径
+        self.assertEqual(a.workers, 400)          # core.config SEARCH_WORKERS 口径
         a2 = cli.build_parser().parse_args(
             ["search", "剑来", "--no-fuzzy", "--domain", "书名", "--no-rel"])
         self.assertFalse(a2.fuzzy)
@@ -64,6 +64,8 @@ class TestArgParsing(unittest.TestCase):
     def test_workers_override(self):
         a = cli.build_parser().parse_args(["verify", "--workers", "64"])
         self.assertEqual(a.workers, 64)
+        search = cli.build_parser().parse_args(["search", "剑来", "--workers", "384"])
+        self.assertEqual(search.workers, 384)
 
 
 class TestDiscoverFiles(unittest.TestCase):

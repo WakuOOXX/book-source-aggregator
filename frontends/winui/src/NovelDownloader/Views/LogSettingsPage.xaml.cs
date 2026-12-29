@@ -152,11 +152,34 @@ public sealed partial class LogSettingsPage : Page
             var top = source.TransformToVisual(SettingsScroll).TransformPoint(default).Y;
             if (source.ActualHeight <= 0 || top < 0 ||
                 top + source.ActualHeight > SettingsScroll.ViewportHeight ||
-                !source.Focus(FocusState.Keyboard))
+                !FocusWithoutScrolling(source))
                 SettingsSearch.Focus(FocusState.Keyboard);
-            SettingsScroll.ChangeView(null, location.Offset, null, true);
             _restoring = false;
         });
+    }
+
+    // 按钮已完整可见。WinUI 可能在下一帧之后才为键盘焦点请求额外边距，
+    // 只拦截本次焦点引起的请求；失焦后恢复控件原本的滚动行为。
+    private static bool FocusWithoutScrolling(Button source)
+    {
+        source.BringIntoViewRequested += KeepViewport;
+        source.LostFocus += Release;
+        if (source.Focus(FocusState.Keyboard)) return true;
+        Release(source, null);
+        return false;
+
+        void KeepViewport(UIElement sender, BringIntoViewRequestedEventArgs args)
+        {
+            if (args.TargetElement != source) return;
+            args.Handled = true;
+            Release(source, null);
+        }
+
+        void Release(object sender, RoutedEventArgs? args)
+        {
+            source.BringIntoViewRequested -= KeepViewport;
+            source.LostFocus -= Release;
+        }
     }
 
     private void AccentChoice_Changed(object sender, SelectionChangedEventArgs e)
@@ -236,10 +259,7 @@ public sealed partial class LogSettingsPage : Page
         foreach (var group in _sections.Values)
             SettingsSections.Children.Remove(group);
         foreach (var id in _order)
-        {
-            if (!_hidden.Contains(id)) SettingsNavigation.Children.Add(_links[id]);
             SettingsSections.Children.Add(_sections[id]);
-        }
         ApplySettingsFilter();
     }
 
@@ -248,9 +268,76 @@ public sealed partial class LogSettingsPage : Page
         var compact = e.NewSize.Width < 820;
         DirectoryColumn.Width = new GridLength(compact ? 112 : 164);
         SettingsBody.ColumnSpacing = compact ? 8 : 16;
+        TitleColumn.Width = DirectoryColumn.Width;
+        SettingsHeader.ColumnSpacing = SettingsBody.ColumnSpacing;
         foreach (var link in _links.Values)
             link.Padding = new Thickness(compact ? 6 : 14, 6, 6, 6);
         UpdateLastSection();
+    }
+
+    private void SettingRow_Loading(FrameworkElement sender, object args)
+    {
+        var row = (Grid)sender;
+        if (row.ColumnDefinitions.Count > 0) return;
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetColumn((FrameworkElement)row.Children[1], 1);
+    }
+
+    // 按行测量，标题和控件放不下时换行，单选组用满整行后再改为纵排。
+    private void SettingRow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var row = (Grid)sender;
+        var label = (TextBlock)row.Children[0];
+        var value = (FrameworkElement)row.Children[1];
+        var available = e.NewSize.Width;
+        var natural = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        label.Measure(natural);
+        double width;
+        if (value is StackPanel options)
+        {
+            width = options.Spacing * (options.Children.Count - 1);
+            foreach (var option in options.Children)
+            {
+                option.Measure(natural);
+                width += option.DesiredSize.Width;
+            }
+            options.Orientation = width <= available ? Orientation.Horizontal : Orientation.Vertical;
+        }
+        else
+        {
+            value.Measure(natural);
+            width = value.DesiredSize.Width;
+        }
+        var stacked = label.DesiredSize.Width + 16 + width > available;
+        Grid.SetRow(value, stacked ? 1 : 0);
+        Grid.SetColumn(value, stacked ? 0 : 1);
+        value.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        row.ColumnSpacing = stacked ? 0 : 16;
+        row.RowSpacing = stacked ? 6 : 0;
+    }
+
+    private void Workers_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        // 等数字框完成双向绑定后再回填，否则控件自身会把文字清空。
+        if (!double.IsNaN(args.NewValue)) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!double.IsNaN(sender.Value)) return;
+            sender.Value = sender == SearchWorkersBox ? ViewModel.SearchWorkers :
+                sender == VerifyWorkersBox ? ViewModel.VerifyWorkers : ViewModel.DownloadWorkers;
+        });
+    }
+
+    private void AdjustWorkers_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: NumberBox box } button)
+        {
+            var step = Grid.GetColumn(button) == 0 ? -box.SmallChange : box.SmallChange;
+            box.Value = Math.Clamp(box.Value + step, box.Minimum, box.Maximum);
+        }
     }
 
     private void UpdateLastSection()
@@ -280,15 +367,32 @@ public sealed partial class LogSettingsPage : Page
 
     private void JumpTo(string id)
     {
-        SettingsSearch.Text = "";
-        if (_appliedQuery.Length > 0) ApplySettingsFilter();
+        if (!_hidden.Contains(id))
+        {
+            SettingsSearch.Text = "";
+            if (_appliedQuery.Length > 0) ApplySettingsFilter();
+        }
+        ScrollToCategory(id, 0, true);
+    }
+
+    private void ScrollToCategory(string id, double offset, bool allowAnimation)
+    {
         SettingsScroll.UpdateLayout();
-        var y = _sections[id].TransformToVisual(SettingsSections).TransformPoint(default).Y;
+        var y = _sections[id].TransformToVisual(SettingsSections).TransformPoint(default).Y + offset;
         Highlight(id);
-        var animate = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        var animate = allowAnimation && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         _jumping = animate && Math.Abs(SettingsScroll.VerticalOffset - y) > 1;
         if (!SettingsScroll.ChangeView(null, y, null, !animate))
             _jumping = false;
+    }
+
+    private void SearchFocus_Changed(object sender, RoutedEventArgs e) => UpdateSearchClearButton();
+
+    private void UpdateSearchClearButton()
+    {
+        // 输入时用 TextBox 自带的清除键。移开焦点后才需要额外的按钮。
+        ClearSearchButton.Visibility = SettingsSearch.FocusState == FocusState.Unfocused && SettingsSearch.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ClearSearch_Click(object sender, RoutedEventArgs e)
@@ -300,8 +404,19 @@ public sealed partial class LogSettingsPage : Page
     private void SettingsFilter_Changed(object sender, TextChangedEventArgs e)
     {
         if (_sections.Count == 0 || _restoring || SettingsSearch.Text == _appliedQuery) return;
+        var temporary = _activeCategory != null && _hidden.Contains(_activeCategory) ? _activeCategory : null;
         ApplySettingsFilter();
-        SettingsScroll.ChangeView(null, 0, null, true);
+        if (temporary != null && _appliedQuery.Length == 0 && AdjacentCategory(temporary) is { } adjacent)
+            ScrollToCategory(adjacent, 0, false);
+        else
+            SettingsScroll.ChangeView(null, 0, null, true);
+    }
+
+    private string? AdjacentCategory(string id)
+    {
+        var index = _order.IndexOf(id);
+        return _order.Skip(index + 1).Concat(_order.Take(index).Reverse())
+            .FirstOrDefault(key => _sections[key].Visibility == Visibility.Visible);
     }
 
     private void ApplySettingsFilter()
@@ -309,6 +424,8 @@ public sealed partial class LogSettingsPage : Page
         _jumping = false;
         _appliedQuery = SettingsSearch.Text;
         var query = _appliedQuery.Trim();
+        UpdateSearchClearButton();
+        var linkIndex = 0;
         string? first = null;
         foreach (var id in _order)
         {
@@ -317,15 +434,26 @@ public sealed partial class LogSettingsPage : Page
             foreach (var card in group.Children.OfType<FrameworkElement>())
             {
                 if (card.Tag is not string keywords) continue;
-                var hit = !_hidden.Contains(id) && (query.Length == 0 ||
+                var hit = query.Length == 0 ? !_hidden.Contains(id) :
                     CategoryNames[id].Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                    keywords.Contains(query, StringComparison.OrdinalIgnoreCase));
+                    keywords.Contains(query, StringComparison.OrdinalIgnoreCase);
                 card.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
-                if (hit && query.Length > 0 && card is CommunityToolkit.WinUI.Controls.SettingsExpander expander)
+                if (!_restoring && hit && query.Length > 0 && card is CommunityToolkit.WinUI.Controls.SettingsExpander expander)
                     expander.IsExpanded = true;
                 found |= hit;
             }
             group.Visibility = found ? Visibility.Visible : Visibility.Collapsed;
+            // 只插入、移除临时项。键入时保留常驻目录项的焦点和原有顺序。
+            var link = _links[id];
+            if (found || !_hidden.Contains(id))
+            {
+                if (link.Parent == null) SettingsNavigation.Children.Insert(linkIndex, link);
+                linkIndex++;
+            }
+            else if (link.Parent != null)
+            {
+                SettingsNavigation.Children.Remove(link);
+            }
             // 无匹配仍允许点击目录退出搜索。
             _links[id].Opacity = found ? 1 : 0.48;
             if (found) first ??= id;
@@ -340,6 +468,8 @@ public sealed partial class LogSettingsPage : Page
 
     private async System.Threading.Tasks.Task ManageCategoriesAsync()
     {
+        var origin = _activeCategory;
+        var offset = origin == null ? 0 : -_sections[origin].TransformToVisual(SettingsScroll).TransformPoint(default).Y;
         var order = _order.ToList();
         var hidden = new HashSet<string>(_hidden);
         var rows = new StackPanel { Spacing = 6 };
@@ -395,14 +525,28 @@ public sealed partial class LogSettingsPage : Page
         }
 
         RenderRows();
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        _order.Clear();
-        _order.AddRange(order);
-        _hidden.Clear();
-        _hidden.UnionWith(hidden);
-        App.Settings?.SetOption(CategoriesKey, string.Join(",", order.Select(id => hidden.Contains(id) ? "-" + id : id)));
-        ArrangeCategories();
-        SettingsScroll.ChangeView(null, 0, null, true);
+        var accepted = await dialog.ShowAsync() == ContentDialogResult.Primary;
+        if (!IsLoaded) return;
+        _restoring = true;
+        if (accepted && (!_order.SequenceEqual(order) || !_hidden.SetEquals(hidden)))
+        {
+            _order.Clear();
+            _order.AddRange(order);
+            _hidden.Clear();
+            _hidden.UnionWith(hidden);
+            App.Settings?.SetOption(CategoriesKey, string.Join(",", order.Select(id => hidden.Contains(id) ? "-" + id : id)));
+            ArrangeCategories();
+        }
+        // 对话框关闭时焦点回到标题栏。布局稳定后按分类定位，排序变化时旧滚动值已失效。
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _restoring = false;
+            if (!IsLoaded || origin == null) return;
+            if (_sections[origin].Visibility == Visibility.Visible)
+                ScrollToCategory(origin, Math.Max(0, offset), false);
+            else if (AdjacentCategory(origin) is { } adjacent)
+                ScrollToCategory(adjacent, 0, false);
+        });
     }
 
     private void NormEquiv_Toggled(object sender, RoutedEventArgs e)

@@ -11,15 +11,12 @@
     Background="Transparent">
 
     <Page.Resources>
-        <Style x:Key="SectionCard" TargetType="toolkit:SettingsCard">
+        <Style x:Key="SectionCard" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource CardBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{ThemeResource CardCornerRadius}" />
             <Setter Property="Padding" Value="{ThemeResource CardPadding}" />
-            <Setter Property="Foreground" Value="{ThemeResource TextPrimaryBrush}" />
-            <Setter Property="ContentAlignment" Value="Vertical" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
         <Style x:Key="SectionExpander" TargetType="toolkit:SettingsExpander">
             <Setter Property="Background" Value="{ThemeResource CardBrush}" />
@@ -31,25 +28,32 @@
     </Page.Resources>
 
     <!-- PageMargin 只挂根 Grid 一次, 行间距离由 RowSpacing 统一给 (子元素再挂会叠加成 40px) -->
-    <Grid Margin="{ThemeResource PageMargin}" RowSpacing="{ThemeResource SpacingL}">
+    <Grid Margin="{ThemeResource PageMargin}" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid ColumnSpacing="12">
+        <Grid ColumnSpacing="16" x:Name="SettingsHeader">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="TitleColumn" Width="164" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="设置" VerticalAlignment="Center"
                        FontFamily="{ThemeResource DisplayFontFamily}"
                        FontSize="{ThemeResource FontSizeTitleLarge}" FontWeight="SemiBold" />
-            <TextBox Grid.Column="1" x:Name="SettingsSearch" PlaceholderText="搜索设置"
-                     MaxWidth="320" HorizontalAlignment="Stretch" MinWidth="100"
-                     AutomationProperties.Name="搜索设置" TextChanged="SettingsFilter_Changed" />
-            <Button Grid.Column="2" Content="清除搜索" Click="ClearSearch_Click" />
+            <Grid Grid.Column="1">
+                <TextBox x:Name="SettingsSearch" PlaceholderText="搜索设置" MinWidth="100"
+                         GotFocus="SearchFocus_Changed" LostFocus="SearchFocus_Changed"
+                         AutomationProperties.Name="搜索设置" TextChanged="SettingsFilter_Changed" />
+                <Button x:Name="ClearSearchButton" Content="×" FontSize="18" Background="Transparent" Click="ClearSearch_Click"
+                        Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Margin="0,0,2,0" MinWidth="30" Height="28" Padding="0" BorderThickness="0"
+                        AutomationProperties.Name="清除搜索" ToolTipService.ToolTip="清除搜索" />
+            </Grid>
+            <Button x:Name="ManageCategoriesButton" Grid.Column="2" Content="管理分类" HorizontalAlignment="Right" Click="ManageCategories_Click"
+                    ToolTipService.ToolTip="调整顺序、显示已隐藏分类或恢复默认" />
         </Grid>
 
         <Grid Grid.Row="1" x:Name="SettingsBody" ColumnSpacing="16" SizeChanged="Body_SizeChanged">
@@ -58,71 +62,62 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <StackPanel Spacing="12">
-                    <StackPanel x:Name="SettingsNavigation" Spacing="4" AutomationProperties.Name="设置分类" />
-                    <Button Content="管理分类" HorizontalAlignment="Stretch" Click="ManageCategories_Click"
-                            ToolTipService.ToolTip="调整顺序、显示已隐藏分类或恢复默认" />
-                </StackPanel>
+                <StackPanel x:Name="SettingsNavigation" Spacing="4" AutomationProperties.Name="设置分类" />
             </ScrollViewer>
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="1" ViewChanged="SettingsScroll_ViewChanged"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="SettingsSections" Spacing="16">
                     <TextBlock x:Name="SettingsEmpty" Text="没有找到相关设置" Visibility="Collapsed" />
                 <!-- ============ 外观: 主题三选 ============ -->
-                <toolkit:SettingsCard Tag="appearance 外观 主题 强调色 色彩 蓝 绿 紫 跟随系统 浅色 深色 隔行 新手导引 字号 缩放 大小"
-                                       Header="外观" Style="{StaticResource SectionCard}">
-                    <toolkit:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE790;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                    </toolkit:SettingsCard.HeaderIcon>
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="主题"
-                                   FontSize="{ThemeResource FontSizeCaption}"
-                                   Foreground="{ThemeResource TextSecondaryBrush}" />
-                        <!--
-                          主题三选用普通 RadioButton + Checked 事件: RadioButtons 控件的
-                          SelectionChanged 在程序化选中 (含 UIA) 时不可靠, 而 RadioButton.Checked
-                          在真实点击与程序化 IsChecked=true 两条路径都会触发。
-                        -->
-                        <StackPanel Spacing="4">
-                            <RadioButton x:Name="ThemeSystemRadio"
-                                         Content="跟随系统"
-                                         GroupName="ThemeGroup"
-                                         Tag="System"
-                                         AutomationProperties.Name="跟随系统主题"
-                                         Checked="ThemeRadio_Checked" />
-                            <RadioButton x:Name="ThemeLightRadio"
-                                         Content="浅色"
-                                         GroupName="ThemeGroup"
-                                         Tag="Light"
-                                         AutomationProperties.Name="浅色主题"
-                                         Checked="ThemeRadio_Checked" />
-                            <RadioButton x:Name="ThemeDarkRadio"
-                                         Content="深色"
-                                         GroupName="ThemeGroup"
-                                         Tag="Dark"
-                                         AutomationProperties.Name="深色主题"
-                                         Checked="ThemeRadio_Checked" />
-                        </StackPanel>
-                        <ComboBox x:Name="AccentChoice" Header="主题强调色" SelectionChanged="AccentChoice_Changed">
-                            <ComboBoxItem Content="默认蓝" />
-                            <ComboBoxItem Content="松石绿" />
-                            <ComboBoxItem Content="紫罗兰" />
-                        </ComboBox>
-                        <ComboBox x:Name="PageScale" Header="页面缩放（含字号）" SelectionChanged="PageScale_Changed">
-                            <ComboBoxItem Content="标准 · 100%" />
-                            <ComboBoxItem Content="较大 · 110%" />
-                            <ComboBoxItem Content="大 · 120%" />
-                        </ComboBox>
-                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,8,0,0">
-                            <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
-                        </StackPanel>
-                        <!-- v1.45.0: 列表质感开关 (隔行变色默认开; 命中列表不受影响) -->
-                        <TextBlock Text="列表隔行变色" TextWrapping="Wrap" />
-                        <ToggleSwitch x:Name="ZebraToggle" HorizontalAlignment="Left" AutomationProperties.Name="列表隔行变色"
-                                      OnContent="开" OffContent="关"
-                                      Toggled="Zebra_Toggled" />
+                <Border Tag="appearance 外观 主题 强调色 色彩 蓝 绿 紫 跟随系统 浅色 深色 隔行 字号 缩放 大小" Style="{StaticResource SectionCard}">
+                    <StackPanel Spacing="12">
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="主题" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <StackPanel x:Name="ThemeOptions" Orientation="Horizontal" Spacing="12">
+                                <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="ThemeSystemRadio"
+                                             Content="跟随系统"
+                                             GroupName="ThemeGroup"
+                                             Tag="System"
+                                             AutomationProperties.Name="跟随系统主题"
+                                             Checked="ThemeRadio_Checked" />
+                                <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="ThemeLightRadio"
+                                             Content="浅色"
+                                             GroupName="ThemeGroup"
+                                             Tag="Light"
+                                             AutomationProperties.Name="浅色主题"
+                                             Checked="ThemeRadio_Checked" />
+                                <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="ThemeDarkRadio"
+                                             Content="深色"
+                                             GroupName="ThemeGroup"
+                                             Tag="Dark"
+                                             AutomationProperties.Name="深色主题"
+                                             Checked="ThemeRadio_Checked" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="主题强调色" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ComboBox x:Name="AccentChoice" MinWidth="150" AutomationProperties.Name="主题强调色" SelectionChanged="AccentChoice_Changed">
+                                <ComboBoxItem Content="默认蓝" />
+                                <ComboBoxItem Content="松石绿" />
+                                <ComboBoxItem Content="紫罗兰" />
+                            </ComboBox>
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="页面缩放" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ComboBox x:Name="PageScale" MinWidth="150" AutomationProperties.Name="页面缩放" SelectionChanged="PageScale_Changed">
+                                <ComboBoxItem Content="标准 · 100%" />
+                                <ComboBoxItem Content="较大 · 110%" />
+                                <ComboBoxItem Content="大 · 120%" />
+                            </ComboBox>
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="列表隔行变色" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="ZebraToggle" AutomationProperties.Name="列表隔行变色"
+                                          OnContent="开" OffContent="关"
+                                          Toggled="Zebra_Toggled" />
+                        </Grid>
                     </StackPanel>
-                </toolkit:SettingsCard>
+                </Border>
 
                 <!-- ============ 日志: 详细程度三选 (v1.43) ============ -->
                 <toolkit:SettingsExpander x:Name="LogExpander" Tag="performance 性能 日志 详细程度 标准 简洁 详细 毫秒 时间戳 输出密度"
@@ -132,168 +127,145 @@
                     </toolkit:SettingsExpander.HeaderIcon>
                     <toolkit:SettingsExpander.Items>
                         <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="详细程度 (影响「日志」页输出密度)"
-                                           FontSize="{ThemeResource FontSizeCaption}"
-                                           Foreground="{ThemeResource TextSecondaryBrush}" />
-                                <StackPanel Spacing="4">
-                                    <RadioButton x:Name="LogLevelBrief" Content="简洁"
+                            <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                                <TextBlock Text="详细程度" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="LogLevelBrief" Content="简洁"
                                                  GroupName="LogLevelGroup" Tag="brief"
                                                  AutomationProperties.Name="简洁日志"
                                                  Checked="LogLevel_Checked" />
-                                    <RadioButton x:Name="LogLevelStd" Content="标准"
+                                    <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="LogLevelStd" Content="标准"
                                                  GroupName="LogLevelGroup" Tag="std" IsChecked="True"
                                                  AutomationProperties.Name="标准日志"
                                                  Checked="LogLevel_Checked" />
-                                    <RadioButton x:Name="LogLevelDetail" Content="详细（毫秒时间戳）"
+                                    <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="LogLevelDetail" Content="详细" ToolTipService.ToolTip="包含毫秒级时间戳"
                                                  GroupName="LogLevelGroup" Tag="detail"
                                                  AutomationProperties.Name="详细日志"
                                                  Checked="LogLevel_Checked" />
                                 </StackPanel>
-                                <TextBlock Text="简洁：仅记录开始、完成、失败；详细：记录全部日志并附加毫秒级时间戳。"
-                                           FontSize="{ThemeResource FontSizeCaption}"
-                                           Foreground="{ThemeResource TextTertiaryBrush}" />
-                            </StackPanel>
+                            </Grid>
                         </toolkit:SettingsCard>
                     </toolkit:SettingsExpander.Items>
                 </toolkit:SettingsExpander>
 
                 <!-- ============ 导出: 默认格式 (v1.43) ============ -->
-                <toolkit:SettingsCard Tag="export 下载 导出 格式 TXT EPUB"
-                                       Header="导出" Style="{StaticResource SectionCard}">
-                    <toolkit:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE898;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                    </toolkit:SettingsCard.HeaderIcon>
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="TXT"
-                                   FontSize="{ThemeResource FontSizeCaption}"
-                                   Foreground="{ThemeResource TextSecondaryBrush}" />
-                        <StackPanel Spacing="4">
-                            <RadioButton x:Name="ExportTxtRadio" Content="TXT"
+                <Border Tag="export 下载 导出 格式 TXT EPUB" Style="{StaticResource SectionCard}">
+                    <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                        <TextBlock Text="默认格式" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="ExportTxtRadio" Content="TXT"
                                          GroupName="ExportFmtGroup" Tag="txt" IsChecked="True"
                                          AutomationProperties.Name="默认导出 TXT"
                                          Checked="ExportFmt_Checked" />
-                            <RadioButton x:Name="ExportEpubRadio" Content="EPUB"
+                            <RadioButton MinWidth="0" HorizontalAlignment="Left" x:Name="ExportEpubRadio" Content="EPUB"
                                          GroupName="ExportFmtGroup" Tag="epub"
                                          AutomationProperties.Name="默认导出 EPUB"
                                          Checked="ExportFmt_Checked" />
                         </StackPanel>
-                    </StackPanel>
-                </toolkit:SettingsCard>
+                    </Grid>
+                </Border>
 
                 <!-- 书籍校验 -->
-                <toolkit:SettingsCard Tag="review 书籍校验 广告 水印 分章 查词 归一化 数字 正则"
-                                       Header="书籍校验" Style="{StaticResource SectionCard}">
-                    <toolkit:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE8D2;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                    </toolkit:SettingsCard.HeaderIcon>
+                <Border Tag="review 书籍校验 广告 水印 分章 查词 归一化 数字 正则" Style="{StaticResource SectionCard}">
                     <StackPanel Spacing="12">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="AdsButton" Content="广告" Click="Ads_Click" />
-                            <Button x:Name="ReadingRulesButton" Content="分章与查词" Click="ReadingRules_Click" />
-                        </StackPanel>
-                        <TextBlock Text="校验比对时抹平排版/字形差异(全半角、繁简、零宽字符、标点、空白)。HTML 实体还原始终生效, 不受此开关影响。"
-                                   TextWrapping="Wrap"
-                                   FontSize="{ThemeResource FontSizeCaption}"
-                                   Foreground="{ThemeResource TextSecondaryBrush}" />
-                        <TextBlock Text="忽略排版和字形差异" TextWrapping="Wrap" />
-                        <ToggleSwitch x:Name="NormEquivToggle" HorizontalAlignment="Left" AutomationProperties.Name="忽略排版和字形差异"
-                                      OnContent="开" OffContent="关"
-                                      Toggled="NormEquiv_Toggled" />
-                        <TextBlock Text="数字写法等价(十二 = 12)" TextWrapping="Wrap" />
-                        <ToggleSwitch x:Name="NormDigitsToggle" HorizontalAlignment="Left" AutomationProperties.Name="数字写法等价(十二 = 12)"
-                                      OnContent="开" OffContent="关"
-                                      Toggled="NormDigits_Toggled" />
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="校验规则" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="AdsButton" Content="广告" Click="Ads_Click" />
+                                <Button x:Name="ReadingRulesButton" Content="分章与查词" Click="ReadingRules_Click" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="忽略排版和字形差异" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="NormEquivToggle" AutomationProperties.Name="忽略排版和字形差异"
+                                          OnContent="开" OffContent="关"
+                                          Toggled="NormEquiv_Toggled" />
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="数字写法等价(十二 = 12)" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <ToggleSwitch x:Name="NormDigitsToggle" AutomationProperties.Name="数字写法等价(十二 = 12)"
+                                          OnContent="开" OffContent="关"
+                                          Toggled="NormDigits_Toggled" />
+                        </Grid>
                     </StackPanel>
-                </toolkit:SettingsCard>
-                <toolkit:SettingsCard Tag="about 关于 版本 JS引擎 后端"
-                                       Header="关于" Style="{StaticResource SectionCard}">
-                    <toolkit:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE946;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                    </toolkit:SettingsCard.HeaderIcon>
-                    <Grid ColumnSpacing="16" RowSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                </Border>
+                <Border Tag="about 新手导引 新手引导 重看 帮助 关于 版本 JS引擎 后端" Style="{StaticResource SectionCard}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="16" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="应用版本"
-                                   Foreground="{ThemeResource TextTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding AppVersion}"
-                                   Foreground="{ThemeResource TextPrimaryBrush}" />
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="应用版本"
+                                       Foreground="{ThemeResource TextTertiaryBrush}" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right" TextWrapping="Wrap" Text="{Binding AppVersion}"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="后端版本"
-                                   Foreground="{ThemeResource TextTertiaryBrush}" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BackendVersion}"
-                                   Foreground="{ThemeResource TextPrimaryBrush}" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="后端版本"
+                                       Foreground="{ThemeResource TextTertiaryBrush}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" TextWrapping="Wrap" Text="{Binding BackendVersion}"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="JS 引擎"
-                                   Foreground="{ThemeResource TextTertiaryBrush}" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding JsEngineStatus}"
-                                   Foreground="{ThemeResource TextPrimaryBrush}" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="JS 引擎"
+                                       Foreground="{ThemeResource TextTertiaryBrush}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" TextWrapping="Wrap" Text="{Binding JsEngineStatus}"
+                                       Foreground="{ThemeResource TextPrimaryBrush}" />
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="后端摘要"
-                                   Foreground="{ThemeResource TextTertiaryBrush}" />
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding BackendSummary}"
-                                   TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextSecondaryBrush}" />
-                    </Grid>
-                </toolkit:SettingsCard>
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="后端摘要"
+                                       Foreground="{ThemeResource TextTertiaryBrush}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" TextWrapping="Wrap" Text="{Binding BackendSummary}"
+                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="帮助" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button x:Name="RetourButton" Content="重看新手导引" Click="Retour_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
                 <!-- ============ 数据 ============ -->
-                <toolkit:SettingsCard Tag="storage 数据 存储 目录 缓存 清除"
-                                       Header="数据" Style="{StaticResource SectionCard}">
-                    <toolkit:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE8B7;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
-                    </toolkit:SettingsCard.HeaderIcon>
+                <Border Tag="storage 数据 存储 目录 缓存 清除" Style="{StaticResource SectionCard}">
                     <StackPanel Spacing="12">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="数据存储目录"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
                             <TextBlock Text="{Binding DataDirDisplay}"
                                        FontFamily="{ThemeResource MonoFontFamily}"
                                        FontSize="{ThemeResource FontSizeCaption}"
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextSecondaryBrush}" />
-                            <TextBlock Text="书源文件、下载的书、登录头都存在这里。更改目录时这些内容会一起搬过去。"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                            <TextBlock Text="更改目录会同时迁移书源、下载和登录头。" TextWrapping="Wrap" />
                         </StackPanel>
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="OpenDataDirButton"
-                                    Content="打开数据目录"
-                                    MinWidth="0"
-                                    Padding="14,6"
-                                    IsEnabled="{Binding CanEdit}"
-                                    AutomationProperties.Name="打开数据目录"
-                                    Click="OpenDataDirButton_Click" />
-                            <Button x:Name="ChangeDataDirButton"
-                                    Content="更改目录…"
-                                    MinWidth="0"
-                                    Padding="14,6"
-                                    IsEnabled="{Binding CanEdit}"
-                                    AutomationProperties.Name="更改数据存储目录"
-                                    Click="ChangeDataDirButton_Click" />
-                        </StackPanel>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="数据存储目录" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="OpenDataDirButton"
+                                        Content="打开数据目录"
+                                        MinWidth="0"
+                                        Padding="14,6"
+                                        IsEnabled="{Binding CanEdit}"
+                                        AutomationProperties.Name="打开数据目录"
+                                        Click="OpenDataDirButton_Click" />
+                                <Button x:Name="ChangeDataDirButton"
+                                        Content="更改目录…"
+                                        MinWidth="0"
+                                        Padding="14,6"
+                                        IsEnabled="{Binding CanEdit}"
+                                        AutomationProperties.Name="更改数据存储目录"
+                                        Click="ChangeDataDirButton_Click" />
+                            </StackPanel>
+                        </Grid>
                         <TextBlock Text="{Binding BusyHint}"
                                    Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}"
                                    Foreground="{ThemeResource TextSecondaryBrush}" />
 
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="清除缓存"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                            <TextBlock Text="删掉校验留下的中间文件和校验记录, 连同上次的勾选一起清空, 需要重新校验。书源文件、登录头、下载的书都不动。"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="清除校验记录和上次勾选，保留书源和下载。" VerticalAlignment="Center" TextWrapping="Wrap" />
                             <Button x:Name="ClearCacheButton"
                                     Content="清除缓存"
                                     Style="{StaticResource DangerButtonStyle}"
@@ -303,15 +275,9 @@
                                     IsEnabled="{Binding CanEdit}"
                                     AutomationProperties.Name="清除缓存"
                                     Click="ClearCacheButton_Click" />
-                        </StackPanel>
-
-                        <StackPanel Spacing="4">
-                            <TextBlock Text="清除数据"
-                                       FontSize="{ThemeResource FontSizeCaption}"
-                                       Foreground="{ThemeResource TextTertiaryBrush}" />
-                            <TextBlock Text="删掉登录头、全部书源文件和运行记录, 书源恢复成内置的那一份, 相当于回到刚装好的状态。下载的书保留。"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextSecondaryBrush}" />
+                        </Grid>
+                        <Grid Loading="SettingRow_Loading" SizeChanged="SettingRow_SizeChanged">
+                            <TextBlock Text="重置书源，清除登录头和运行记录，保留下载。" VerticalAlignment="Center" TextWrapping="Wrap" />
                             <Button x:Name="ClearDataButton"
                                     Content="清除数据"
                                     Style="{StaticResource DangerButtonStyle}"
@@ -321,42 +287,71 @@
                                     IsEnabled="{Binding CanEdit}"
                                     AutomationProperties.Name="清除数据"
                                     Click="ClearDataButton_Click" />
-                        </StackPanel>
+                        </Grid>
                     </StackPanel>
-                </toolkit:SettingsCard>
+                </Border>
 
                 <!-- ============ 高级: 并发档位 ============ -->
                 <toolkit:SettingsExpander x:Name="WorkersExpander" Tag="performance 性能 搜索 校验 下载 并发 默认档 请求数上限 搜索并发 校验并发 下载并发"
-                                           Header="并发默认档"
-                                           Description="同时向站点发出的请求数上限。留空 = 默认(搜索/校验 384, 下载 10)。并发越大越快, 也越容易触发站点限流; 被大量封源时可先调小。"
+                                           Header="并发上限"
                                            Style="{StaticResource SectionExpander}">
                     <toolkit:SettingsExpander.HeaderIcon>
                         <FontIcon Glyph="&#xE9D5;" FontSize="20" Foreground="{ThemeResource AccentBrush}" />
                     </toolkit:SettingsExpander.HeaderIcon>
                     <toolkit:SettingsExpander.Items>
                         <toolkit:SettingsCard Header="搜索并发">
-                            <muxc:NumberBox Value="{Binding SearchWorkers, Mode=TwoWay}"
-                                            Minimum="2" Maximum="512"
-                                            SpinButtonPlacementMode="Compact"
-                                            SmallChange="16" LargeChange="64"
-                                            MinWidth="110"
-                                            AutomationProperties.Name="搜索并发" />
+                            <Grid ColumnSpacing="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Content="−" Click="AdjustWorkers_Click" Tag="{Binding ElementName=SearchWorkersBox}"
+                                        AutomationProperties.Name="减少搜索并发" />
+                                <muxc:NumberBox x:Name="SearchWorkersBox" Grid.Column="1" Width="92"
+                                                Value="{Binding SearchWorkers, Mode=TwoWay}"
+                                                Minimum="2" Maximum="512" SpinButtonPlacementMode="Hidden" ValueChanged="Workers_ValueChanged"
+                                                SmallChange="16" LargeChange="64"
+                                                AutomationProperties.Name="搜索并发" />
+                                <Button Grid.Column="2" Content="+" Click="AdjustWorkers_Click" Tag="{Binding ElementName=SearchWorkersBox}"
+                                        AutomationProperties.Name="增加搜索并发" />
+                            </Grid>
                         </toolkit:SettingsCard>
                         <toolkit:SettingsCard Header="校验并发">
-                            <muxc:NumberBox Value="{Binding VerifyWorkers, Mode=TwoWay}"
-                                            Minimum="2" Maximum="512"
-                                            SpinButtonPlacementMode="Compact"
-                                            SmallChange="16" LargeChange="64"
-                                            MinWidth="110"
-                                            AutomationProperties.Name="校验并发" />
+                            <Grid ColumnSpacing="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Content="−" Click="AdjustWorkers_Click" Tag="{Binding ElementName=VerifyWorkersBox}"
+                                        AutomationProperties.Name="减少校验并发" />
+                                <muxc:NumberBox x:Name="VerifyWorkersBox" Grid.Column="1" Width="92"
+                                                Value="{Binding VerifyWorkers, Mode=TwoWay}"
+                                                Minimum="2" Maximum="512" SpinButtonPlacementMode="Hidden" ValueChanged="Workers_ValueChanged"
+                                                SmallChange="16" LargeChange="64"
+                                                AutomationProperties.Name="校验并发" />
+                                <Button Grid.Column="2" Content="+" Click="AdjustWorkers_Click" Tag="{Binding ElementName=VerifyWorkersBox}"
+                                        AutomationProperties.Name="增加校验并发" />
+                            </Grid>
                         </toolkit:SettingsCard>
                         <toolkit:SettingsCard Header="下载并发">
-                            <muxc:NumberBox Value="{Binding DownloadWorkers, Mode=TwoWay}"
-                                            Minimum="2" Maximum="512"
-                                            SpinButtonPlacementMode="Compact"
-                                            SmallChange="2" LargeChange="10"
-                                            MinWidth="110"
-                                            AutomationProperties.Name="下载并发" />
+                            <Grid ColumnSpacing="4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Content="−" Click="AdjustWorkers_Click" Tag="{Binding ElementName=DownloadWorkersBox}"
+                                        AutomationProperties.Name="减少下载并发" />
+                                <muxc:NumberBox x:Name="DownloadWorkersBox" Grid.Column="1" Width="92"
+                                                Value="{Binding DownloadWorkers, Mode=TwoWay}"
+                                                Minimum="2" Maximum="512" SpinButtonPlacementMode="Hidden" ValueChanged="Workers_ValueChanged"
+                                                SmallChange="2" LargeChange="10"
+                                                AutomationProperties.Name="下载并发" />
+                                <Button Grid.Column="2" Content="+" Click="AdjustWorkers_Click" Tag="{Binding ElementName=DownloadWorkersBox}"
+                                        AutomationProperties.Name="增加下载并发" />
+                            </Grid>
                         </toolkit:SettingsCard>
                     </toolkit:SettingsExpander.Items>
                 </toolkit:SettingsExpander>

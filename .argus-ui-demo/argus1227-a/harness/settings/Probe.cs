@@ -47,7 +47,7 @@ public sealed partial class MainWindow
 
     private async Task<List<FrameworkElement>> Manage()
     {
-        Click(Children(Page).OfType<Button>().First(button=>button.Content as string=="管理分类"));
+        Click(Get<Button>("ManageCategoriesButton"));
         await Wait();
         return DialogControls();
     }
@@ -79,24 +79,177 @@ public sealed partial class MainWindow
         Press(controls,"完成");
         await Wait();
         Check(Links.Count==5 && Links.First().Tag as string=="review", $"show review {Links.Count}");
-        controls = await Manage();
-        Press(controls,"恢复默认");
-        await Wait();
-        Press(controls,"完成");
-        await Wait();
+        await ResetCategories();
         Check(Links.Count==6 && Links.First().Tag as string=="appearance", "reset categories");
     }
 
+    private async Task VerifyCategoryReturn()
+    {
+        await Jump("about");
+        var guide = Get<Button>("RetourButton");
+        double GuideY() => guide.TransformToVisual(Scroll).TransformPoint(default).Y;
+        var y = GuideY();
+        Check(y >= 0 && y < Scroll.ViewportHeight, $"tour in about at {y}");
+        Press(await Manage(), "取消");
+        await Wait();
+        Check(Active == "about" && Math.Abs(GuideY()-y) < 2, $"cancel about y={GuideY()} active={Active}");
+
+        var controls = await Manage();
+        var about = controls.OfType<CheckBox>().Single(c => c.Content as string == "关于");
+        Press(((Grid)about.Parent).Children.OfType<Button>(), "上移");
+        await Wait();
+        Press(controls,"完成");
+        await Wait();
+        Check(Links[^2].Tag as string == "about" && Active == "about" && Math.Abs(GuideY()-y) < 2,
+            $"move about y={GuideY()} active={Active}");
+        await HideAboutAndCheckStorage();
+        await ResetCategories();
+        await Jump("about");
+        await HideAboutAndCheckStorage();
+        Search.Text = "新手";
+        await Wait();
+        Check(Links.Last().Tag as string == "about" && Active == "about" && guide.ActualHeight > 0,
+            $"tour hit in hidden about, active={Active}");
+        await Jump("about", "新手");
+        await ClearQuery();
+        Check(Links.All(l=>l.Tag as string!="about") && Active=="storage", $"hide again after clear {Active}");
+        await ResetCategories();
+    }
+
+    private async Task ResetCategories()
+    {
+        Press(await Manage(),"恢复默认");
+        await Wait();
+        Press(DialogControls(),"完成");
+        await Wait();
+    }
+
+    // “数据与存储”紧随上移后的“关于”，恢复排序后又是最后一项“关于”的前一项。
+    private async Task HideAboutAndCheckStorage()
+    {
+        var controls = await Manage();
+        var about = controls.OfType<CheckBox>().Single(c => c.Content as string == "关于");
+        ((IToggleProvider)new CheckBoxAutomationPeer(about)).Toggle();
+        await Wait();
+        Press(controls, "完成");
+        await Wait();
+        Check(Links.All(l=>l.Tag as string!="about") && Active=="storage", $"hide about -> {Active}");
+    }
+
+    private async Task ClearQuery(bool whileTyping = false)
+    {
+        var clear = Get<Button>("ClearSearchButton");
+        Get<Button>("ManageCategoriesButton").Focus(FocusState.Keyboard);
+        await Wait();
+        Check(clear.Visibility == Visibility.Visible && clear.ActualWidth > 0, "clear visible while unfocused");
+        if (whileTyping)
+        {
+            Search.Focus(FocusState.Keyboard);
+            await Wait();
+            var native = Children(Search).OfType<Button>().SingleOrDefault(b =>
+                b.Visibility == Visibility.Visible && b.ActualWidth > 0 && b.Opacity > 0);
+            Check(clear.Visibility == Visibility.Collapsed && native != null, "one clear button while typing");
+            if (native == null) throw new InvalidOperationException("Missing native clear button");
+            Click(native);
+        }
+        else
+        {
+            Click(clear);
+        }
+        await Wait();
+        Check(Search.Text=="" && Focused=="SettingsSearch" && Links.All(l=>l.Opacity==1)
+            && clear.Visibility==Visibility.Collapsed, $"clear search focus {Focused}");
+    }
+
+    private readonly HashSet<Orientation> _themeLayouts = new();
     private void Layout()
     {
-        foreach (var name in new[] {"NormEquivToggle", "NormDigitsToggle", "ZebraToggle"})
+        var options = Get<StackPanel>("ThemeOptions");
+        var first = Get<RadioButton>("ThemeSystemRadio");
+        var last = Get<RadioButton>("ThemeDarkRadio");
+        var delta = last.TransformToVisual(first).TransformPoint(default);
+        _themeLayouts.Add(options.Orientation);
+        var themeRow = (Grid)options.Parent;
+        if (Scroll.ActualWidth >= 500)
+            Check(options.Orientation == Orientation.Horizontal && Grid.GetRow(options) == 0,
+                $"wide theme inline width={themeRow.ActualWidth}");
+        if (Scroll.ActualWidth < 260)
+            Check(options.Orientation == Orientation.Vertical && Grid.GetRow(options) == 1,
+                $"narrow theme stacked width={themeRow.ActualWidth}");
+        Check(options.Orientation == Orientation.Horizontal
+            ? delta.X >= first.ActualWidth && Math.Abs(delta.Y)<2
+            : delta.Y >= first.ActualHeight && Math.Abs(delta.X)<2,
+            $"theme {options.Orientation} row={((Grid)options.Parent).ActualWidth} first to last ({delta.X:0},{delta.Y:0})");
+        var x = Search.TransformToVisual(Scroll).TransformPoint(default).X;
+        Check(Math.Abs(x)<2, $"search left offset {x:0.0}");
+        var directory = Get<Button>("ManageCategoriesButton");
+        var rightGap = directory.TransformToVisual(Search).TransformPoint(default).X - Search.ActualWidth;
+        Check(rightGap>=0 && directory.ActualWidth>0, $"category button gap {rightGap:0.0}");
+        foreach (var control in new FrameworkElement[] {options, Get<ComboBox>("AccentChoice"), Get<ComboBox>("PageScale"),
+            Get<ToggleSwitch>("NormEquivToggle"), Get<ToggleSwitch>("NormDigitsToggle"), Get<ToggleSwitch>("ZebraToggle")})
         {
-            var toggle = Get<ToggleSwitch>(name);
-            var panel = (StackPanel)toggle.Parent;
-            var label = (TextBlock)panel.Children[panel.Children.IndexOf(toggle)-1];
-            var gap = toggle.TransformToVisual(label).TransformPoint(default).Y - label.ActualHeight;
-            Check(gap>=0 && label.ActualHeight>0,$"{name} label={label.ActualWidth}×{label.ActualHeight} gap={gap}");
+            var row = (Grid)control.Parent;
+            var label = (TextBlock)row.Children[0];
+            var position = control.TransformToVisual(label).TransformPoint(default);
+            var stacked = position.Y >= label.ActualHeight - 0.5;
+            var right = control.TransformToVisual(Scroll).TransformPoint(default).X + control.ActualWidth;
+            if (Scroll.ActualWidth >= 500)
+                Check(!stacked, $"wide {control.Name} inline");
+            Check((stacked || position.X >= label.ActualWidth - 0.5) && label.ActualHeight > 0
+                && control.ActualWidth > 0 && right <= Scroll.ActualWidth + 1,
+                $"{control.Name} {(stacked ? "stacked" : "inline")} label={label.ActualWidth}×{label.ActualHeight} right={right:0.0}/{Scroll.ActualWidth}");
         }
+    }
+
+    private async Task VerifyWorkers()
+    {
+        await Jump("performance");
+        Workers.IsExpanded = true;
+        await Wait();
+        foreach (var (name, value, step) in new[] {("SearchWorkersBox",400,16), ("VerifyWorkersBox",384,16), ("DownloadWorkersBox",10,2)})
+        {
+            var box = Get<NumberBox>(name);
+            box.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            await Wait();
+            var buttons = ((Grid)box.Parent).Children.OfType<Button>().OrderBy(Grid.GetColumn).ToArray();
+            var left = buttons[0];
+            var right = buttons[1];
+            var x = box.TransformToVisual(left).TransformPoint(default).X;
+            var gap = right.TransformToVisual(box).TransformPoint(default).X - box.ActualWidth;
+            Check(box.SpinButtonPlacementMode==NumberBoxSpinButtonPlacementMode.Hidden && box.Value==value
+                && box.Text==value.ToString() && x >= left.ActualWidth && gap>=0 && left.ActualWidth>0 && right.ActualWidth>0,
+                $"{name} default={box.Text}, buttons {left.ActualWidth}/{right.ActualWidth}");
+            Click(left);
+            await Wait();
+            Check(box.Value==value-step, $"{name} decrement {box.Value}");
+            Click(right);
+            await Wait();
+            Check(box.Value==value, $"{name} increment {box.Value}");
+        }
+        var searchWorkers = Get<NumberBox>("SearchWorkersBox");
+        var input = Children(searchWorkers).OfType<TextBox>().First();
+        foreach (var text in new[] { "64", "", "128" })
+        {
+            input.Focus(FocusState.Keyboard);
+            input.Text = text;
+            await Wait();
+            if (text=="64")
+            {
+                foreach (var width in new[] { 1024, 580 })
+                {
+                    AppWindow.Resize(new Windows.Graphics.SizeInt32(width,540));
+                    await Wait();
+                    Check(input.FocusState!=FocusState.Unfocused && input.Text==text,
+                        $"resize {width} editing '{input.Text}' focus={input.FocusState}");
+                }
+            }
+            Search.Focus(FocusState.Keyboard);
+            await Wait();
+            var expected = text=="" ? "400" : text;
+            Check(searchWorkers.Text == expected && input.Text == expected, $"commit '{text}' -> {searchWorkers.Text} / {input.Text}");
+        }
+        Workers.IsExpanded = false;
+        await Jump("appearance");
     }
     [DllImport("user32.dll")]
     private static extern nint SendMessageW(nint hwnd, uint message, nint wParam, nint lParam);
@@ -126,9 +279,11 @@ public sealed partial class MainWindow
     private async Task Wheel()
     {
         var start = Scroll.VerticalOffset;
+        Scroll.Focus(FocusState.Keyboard);
+        await Wait();
         var island = DemoInputSite();
         var center = Scroll.TransformToVisual(RootGrid).TransformPoint(
-            new Windows.Foundation.Point(Scroll.ActualWidth / 2, Scroll.ActualHeight / 2));
+            new Windows.Foundation.Point(10, Scroll.ActualHeight / 2));
         var scale = Scroll.XamlRoot.RasterizationScale;
         var pixel = new System.Drawing.Point((int)(center.X * scale), (int)(center.Y * scale));
         SendMessageW(island, 0x0200, 0, (pixel.Y << 16) | (pixel.X & 0xffff));
@@ -169,7 +324,7 @@ public sealed partial class MainWindow
         Check(Active == "review" && Scroll.VerticalOffset > 0, "directory activation");
     }
 
-    private async Task Jump(string id)
+    private async Task Jump(string id, string expectedQuery = "")
     {
         var link = Links.Single(item => item.Tag as string == id);
         var transient = new List<string?>();
@@ -185,7 +340,7 @@ public sealed partial class MainWindow
         if (!App.MotionAllowed) Check(transient.Count==0,$"direct {id} intermediate={transient.Count}");
         if (transient.Count > 0)
             Check(transient.All(a=>a==id),$"during jump {id} events {transient.Count}: {string.Join(",",transient.Distinct())}");
-        Check(Search.Text == "" && Active == id, $"jump {id} active={Active} offset={Scroll.VerticalOffset:0.0}");
+        Check(Search.Text == expectedQuery && Active == id, $"jump {id} query='{Search.Text}' active={Active} offset={Scroll.VerticalOffset:0.0}");
     }
 
     private async Task RoundTrip(string name, bool hidden=false, bool requireOffset=false)
@@ -200,6 +355,8 @@ public sealed partial class MainWindow
             Scroll.ChangeView(null, 32, null, true);
             await Wait();
         }
+        if (Search.Text.Length > 0 && !hidden)
+            Check(Scroll.VerticalOffset == 32, $"rule entry {name} offset={Scroll.VerticalOffset}");
         var before = (Search.Text, Active, Log.IsExpanded, Workers.IsExpanded, Scroll.VerticalOffset);
         if (requireOffset)
             Check(before.VerticalOffset > 0, $"nonzero offset before {name}: {before.VerticalOffset}");
@@ -207,6 +364,19 @@ public sealed partial class MainWindow
         await Wait();
         Check(ContentFrame.Content is ReadingRulesPage, $"navigate {name}");
         if (hidden) App.Settings.SetOption("settings_categories","-review");
+        // 记录恢复位置后的每次滚动，捕获先跳到 28 再弹回 32 的情况。
+        var offsets = new List<double>();
+        ContentFrame.Navigated += WatchReturn;
+        void WatchReturn(object sender, Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            ContentFrame.Navigated -= WatchReturn;
+            Scroll.ViewChanged += RecordOffset;
+        }
+
+        void RecordOffset(object? sender, ScrollViewerViewChangedEventArgs args)
+        {
+            offsets.Add(((ScrollViewer)sender!).VerticalOffset);
+        }
         ContentFrame.GoBack();
         await Wait();
         var after = (Search.Text, Active, Log.IsExpanded, Workers.IsExpanded, Scroll.VerticalOffset);
@@ -214,6 +384,19 @@ public sealed partial class MainWindow
             Check(Links.All(link => link.Tag as string != "review"), "review hidden on return");
         else
             Check(before == after, $"restore {before} -> {after}");
+        if (!hidden)
+        {
+            await Wait();
+            Check(Scroll.VerticalOffset == before.VerticalOffset && Active == before.Active,
+                $"settled {name} {before.VerticalOffset} -> {Scroll.VerticalOffset}, active={Active}");
+        }
+        Scroll.ViewChanged -= RecordOffset;
+        if (!hidden && Search.Text.Length > 0)
+        {
+            var restored = offsets.IndexOf(before.VerticalOffset);
+            Check(restored >= 0 && offsets.Skip(restored).All(y => y == before.VerticalOffset),
+                $"rule offsets {name} [{string.Join(", ", offsets)}]");
+        }
         Check(Focused == (hidden ? "SettingsSearch" : name), $"focus {Focused}, hidden={hidden}");
     }
 
@@ -282,6 +465,7 @@ public sealed partial class MainWindow
         if (Page.ActualWidth == 0) throw new InvalidOperationException("No layout");
         if (App.Restart)
         {
+            Check(App.LogSettingsVM.SearchWorkers==128, $"read custom search workers {App.LogSettingsVM.SearchWorkers}");
             Check(App.Settings.Theme==ThemeMode.Light && Get<RadioButton>("ThemeLightRadio").IsChecked==true, $"read theme {App.Settings.Theme}");
             Check(AccentIndex==2 && Get<ComboBox>("AccentChoice").SelectedIndex==2, $"read accent {AccentIndex}");
             Check(TextSizeIndex==2 && Get<ComboBox>("PageScale").SelectedIndex==2, $"read size {TextSizeIndex}");
@@ -311,7 +495,10 @@ public sealed partial class MainWindow
         Scroll.ChangeView(null, 0, null, true);
         await Wait();
         Check(Active=="appearance", $"scroll top {Active}");
-        await Wheel();
+        if (Environment.GetEnvironmentVariable("DEMO_WHEEL") == "manual")
+            Console.WriteLine("MANUAL wheel left to operator");
+        else
+            await Wheel();
         await ClickDirectory();
         var enabled = App.MotionAllowed;
         App.MotionAllowed = false;
@@ -331,7 +518,9 @@ public sealed partial class MainWindow
         Workers.IsExpanded = false;
         await Wait();
         Check(!Workers.IsExpanded, "workers collapsed before navigation");
-        await RoundTrip("ReadingRulesButton");
+        // 32 曾在焦点回到规则按钮时变为 28。连续往返，覆盖新页面和重复导航。
+        for (var pass = 0; pass < 3; pass++)
+            await RoundTrip("ReadingRulesButton", requireOffset: true);
         await Jump("review");
         Search.Text = "广告";
         await Wait();
@@ -340,16 +529,21 @@ public sealed partial class MainWindow
         await RoundTrip("AdsButton",true);
         Search.Text="并发";
         await Wait();
-        Click(Children(Page).OfType<Button>().First(button=>button.Content as string=="清除搜索"));
-        await Wait();
-        Check(Search.Text=="" && Focused=="SettingsSearch" && Links.All(l=>l.Opacity==1), $"clear search focus {Focused}");
+        await ClearQuery(whileTyping: true);
         App.Settings.SetOption("settings_categories","review,-storage");
         ContentFrame.Navigate(typeof(LogSettingsPage));
         await Wait();
         Check(Links.First().Tag as string=="review" && Links.Count==5, $"sort/hide {Links.Count}, first {Links.First().Tag}");
+        Search.Text="没有这样的设置";
+        await Wait();
+        Check(Get<TextBlock>("SettingsEmpty").Visibility==Visibility.Visible && Links.Count==5, "no search hit");
         Search.Text="目录";
         await Wait();
-        Check(Get<TextBlock>("SettingsEmpty").Visibility==Visibility.Visible,"hidden storage");
+        Check(Links.Count==6 && Links[1].Tag as string=="storage" && Active=="storage"
+            && Get<TextBlock>("SettingsEmpty").Visibility==Visibility.Collapsed,$"temporary storage hit in saved order {string.Join(',',Links.Select(l=>l.Tag))} active={Active}");
+        await Jump("storage", "目录");
+        await ClearQuery();
+        Check(Links.Count==5 && Links.All(l=>l.Tag as string!="storage"), "restore hidden storage");
         Search.Text="分章";
         await Wait();
         Click(Get<Button>("ReadingRulesButton"));
@@ -360,7 +554,9 @@ public sealed partial class MainWindow
         await Wait();
         Check(Search.Text=="" && Scroll.VerticalOffset==0, $"other entry '{Search.Text}' {Scroll.VerticalOffset}");
         await ManageAndReset();
-        foreach (var (width,height) in new[]{(720,500),(912,525),(1280,800)})
+        await VerifyCategoryReturn();
+        await VerifyWorkers();
+        foreach (var (width,height) in new[]{(500,500),(720,500),(912,525),(1280,800)})
         {
             AppWindow.Resize(new Windows.Graphics.SizeInt32(width,height));
             await Wait();
@@ -372,6 +568,7 @@ public sealed partial class MainWindow
                 Layout();
             }
         }
+        Check(_themeLayouts.Count==2, "theme switches between horizontal and vertical");
         Get<RadioButton>("ThemeLightRadio").IsChecked=true;
         Get<ComboBox>("AccentChoice").SelectedIndex=2;
         App.Settings.SetOption("settings_categories", "review,-storage");

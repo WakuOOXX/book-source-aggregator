@@ -397,7 +397,7 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _outDir, value);
     }
 
-    /// <summary>搜索并发档位覆盖 (null = 后端默认 384; 设置页配置)。</summary>
+    /// <summary>搜索并发档位覆盖 (null = 后端默认; 设置页配置)。</summary>
     public int? SearchWorkers => _settings?.GetOption<int?>(SettingsStore.OptSearchWorkers, null);
 
     /// <summary>下载并发档位覆盖 (null = 后端默认 10; 设置页配置)。</summary>

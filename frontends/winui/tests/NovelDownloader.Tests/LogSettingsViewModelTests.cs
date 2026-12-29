@@ -21,6 +21,26 @@ public class LogSettingsViewModelTests
     }
 
     [Fact]
+    public void Workers_ShowDefaultsHonorOverridesAndResetWhenCleared()
+    {
+        var dir = TempDir();
+        var store = new SettingsStore(dir);
+        var vm = new LogSettingsViewModel(store);
+
+        Assert.Equal(400d, vm.SearchWorkers);
+        Assert.Equal(384d, vm.VerifyWorkers);
+        Assert.Equal(10d, vm.DownloadWorkers);
+        Assert.Null(store.GetOption<int?>(SettingsStore.OptSearchWorkers, null));
+
+        vm.SearchWorkers = 384;
+        var restored = new LogSettingsViewModel(new SettingsStore(dir));
+        Assert.Equal(384d, restored.SearchWorkers);
+        restored.SearchWorkers = double.NaN;
+        Assert.Equal(400d, restored.SearchWorkers);
+        Assert.Null(new SettingsStore(dir).GetOption<int?>(SettingsStore.OptSearchWorkers, null));
+    }
+
+    [Fact]
     public void DefaultTheme_IsSystem()
     {
         var vm = new LogSettingsViewModel();

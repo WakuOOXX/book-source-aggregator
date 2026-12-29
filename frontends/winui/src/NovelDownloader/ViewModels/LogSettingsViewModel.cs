@@ -29,9 +29,12 @@ public sealed class LogSettingsViewModel : ObservableObject
     private bool _isBusy;
     private string _busyCmd = "";
 
-    private double? _searchWorkers;
-    private double? _verifyWorkers;
-    private double? _downloadWorkers;
+    private const int DefaultSearchWorkers = 400;
+    private const int DefaultVerifyWorkers = 384;
+    private const int DefaultDownloadWorkers = 10;
+    private double _searchWorkers;
+    private double _verifyWorkers;
+    private double _downloadWorkers;
 
     public LogSettingsViewModel(SettingsStore? store = null)
     {
@@ -39,10 +42,9 @@ public sealed class LogSettingsViewModel : ObservableObject
         _theme = store?.Theme ?? ThemeMode.System;
         _dataDir = store?.DataDir ?? "";
         _appVersion = ResolveAppVersion();
-        // 并发档位: null = NumberBox 留空 = 后端默认。
-        _searchWorkers = store?.GetOption<int?>(SettingsStore.OptSearchWorkers, null);
-        _verifyWorkers = store?.GetOption<int?>(SettingsStore.OptVerifyWorkers, null);
-        _downloadWorkers = store?.GetOption<int?>(SettingsStore.OptDownloadWorkers, null);
+        _searchWorkers = store?.GetOption<int?>(SettingsStore.OptSearchWorkers, null) ?? DefaultSearchWorkers;
+        _verifyWorkers = store?.GetOption<int?>(SettingsStore.OptVerifyWorkers, null) ?? DefaultVerifyWorkers;
+        _downloadWorkers = store?.GetOption<int?>(SettingsStore.OptDownloadWorkers, null) ?? DefaultDownloadWorkers;
     }
 
     // ------------------------------------------------------------- 可绑定态 --
@@ -154,30 +156,37 @@ public sealed class LogSettingsViewModel : ObservableObject
     public void SaveDataDir(string? dataDir) => _store?.SetDataDir(dataDir);
 
     // ------------------------------------------------------------- 并发档位 --
-    // NumberBox.Value 是 double?, 空框 = null = 后端默认; 落盘转 int。
+    // WinUI 用 NaN 表示清空。显示默认数字，配置中仅记录手动覆盖值。
+    private void SetWorkers(ref double field, double value, string key, int fallback,
+                            [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        if (field == value) return;
+        bool reset = double.IsNaN(value);
+        int workers = reset ? fallback : (int)Math.Round(Math.Clamp(value, 2, 512));
+        field = workers;
+        if (!reset || _store?.GetOption<int?>(key, null) != null)
+        {
+            _store?.SetOption(key, reset ? null : workers);
+        }
+        OnPropertyChanged(name);
+    }
 
-    private void SaveWorkers(string key, double? v) =>
-        _store?.SetOption(key, v is > 1 ? (int)double.Round(v.Value) : null);
-
-    /// <summary>搜索并发 (NumberBox 绑定; 留空 = 后端默认 384)。</summary>
-    public double? SearchWorkers
+    public double SearchWorkers
     {
         get => _searchWorkers;
-        set { if (SetProperty(ref _searchWorkers, value)) SaveWorkers(SettingsStore.OptSearchWorkers, value); }
+        set => SetWorkers(ref _searchWorkers, value, SettingsStore.OptSearchWorkers, DefaultSearchWorkers);
     }
 
-    /// <summary>校验并发 (NumberBox 绑定; 留空 = 后端默认 384)。</summary>
-    public double? VerifyWorkers
+    public double VerifyWorkers
     {
         get => _verifyWorkers;
-        set { if (SetProperty(ref _verifyWorkers, value)) SaveWorkers(SettingsStore.OptVerifyWorkers, value); }
+        set => SetWorkers(ref _verifyWorkers, value, SettingsStore.OptVerifyWorkers, DefaultVerifyWorkers);
     }
 
-    /// <summary>下载并发 (NumberBox 绑定; 留空 = 后端默认 10)。</summary>
-    public double? DownloadWorkers
+    public double DownloadWorkers
     {
         get => _downloadWorkers;
-        set { if (SetProperty(ref _downloadWorkers, value)) SaveWorkers(SettingsStore.OptDownloadWorkers, value); }
+        set => SetWorkers(ref _downloadWorkers, value, SettingsStore.OptDownloadWorkers, DefaultDownloadWorkers);
     }
 
     /// <summary>hello 到达: 关于区刷新后端版本 / JS 引擎状态, 数据区刷新目录。</summary>
