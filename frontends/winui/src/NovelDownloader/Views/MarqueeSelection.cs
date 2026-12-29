@@ -16,19 +16,19 @@ namespace NovelDownloader.Views;
 ///      命中交互控件(按钮/下拉/输入框/滑块/滚动条)则放行给控件本身。
 ///   2) 拖动超过 3px 才激活并捕获指针 —— 纯点击仍由列表原生处理, 点击语义
 ///      不会被拖动误触发。
-///   3) 选框屏幕锚定: 固定在按下/指针的页面坐标上, 自动滚动时行从框下滑过、
-///      进入即选中; 绘制夹取在 card 内不外溢。
+///   3) 搜索结果用数据行区间选中, 下载文件列表沿用容器命中。
 ///   4) 指针贴列表视口上下边缘 32px 内自动滚动 (16ms/帧, 5→14px 随贴边深度),
 ///      每帧重画+重拾取, 可"边滚边扫"未入屏行。
 ///   5) Ctrl 拖动 = 与按下时的选择快照取并集; 松手按最后框选目标复刻选择
 ///      (防行容器 release 时机的原生切换覆盖框选结果)。
 /// </summary>
-public sealed class MarqueeSelection : IDisposable
+public sealed partial class MarqueeSelection : IDisposable
 {
     private readonly ListView _list;
     private readonly FrameworkElement _card;
     private readonly Canvas _canvas;
     private readonly Rectangle _rect;
+    private readonly bool _useRowRange;
 
     private Windows.Foundation.Point? _start;   // 按下点 (canvas 页面坐标系); null=未在按下态
     private Windows.Foundation.Point _cur;      // 指针最近位置 (自动滚动 tick 复用)
@@ -46,12 +46,14 @@ public sealed class MarqueeSelection : IDisposable
     private const double ScrollMax = 14;        // 压到最边缘的滚动速度 (px/tick, ≈870px/s)
     private const double ActivatePx = 3;        // 起框位移阈值
 
-    public MarqueeSelection(ListView list, FrameworkElement card, Canvas canvas, Rectangle rect)
+    public MarqueeSelection(ListView list, FrameworkElement card, Canvas canvas, Rectangle rect,
+        bool useRowRange = false)
     {
         _list = list;
         _card = card;
         _canvas = canvas;
         _rect = rect;
+        _useRowRange = useRowRange;
         Hook();
     }
 
@@ -66,7 +68,10 @@ public sealed class MarqueeSelection : IDisposable
         _card.AddHandler(UIElement.PointerReleasedEvent,
             new PointerEventHandler(OnEnded), true);
         _card.AddHandler(UIElement.PointerCanceledEvent,
-            new PointerEventHandler(OnEnded), true);
+            new PointerEventHandler(OnCanceled), true);
+        if (_useRowRange)
+            _list.AddHandler(UIElement.PointerCaptureLostEvent,
+                new PointerEventHandler(OnCaptureLost), true);
     }
 
     /// <summary>页面离开时调用: 停自动滚动并解除事件挂接 (VM 是单例, 页面会重建)。</summary>
@@ -77,23 +82,35 @@ public sealed class MarqueeSelection : IDisposable
             return;
         }
         _disposed = true;
+        Cancel();
         _timer?.Stop();
         _list.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(OnWheel));
         _card.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPressed));
         _card.RemoveHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnMoved));
         _card.RemoveHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnEnded));
-        _card.RemoveHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnEnded));
+        _card.RemoveHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(OnCanceled));
+        if (_useRowRange)
+            _list.RemoveHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnCaptureLost));
     }
 
     private void OnPressed(object sender, PointerRoutedEventArgs e)
     {
-        _start = null;
-        _active = false;
-        _last = new HashSet<object>();
+        if (!_useRowRange)
+        {
+            _start = null;
+            _active = false;
+            _last = new HashSet<object>();
+        }
         if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
 
         var rel = e.GetCurrentPoint(_canvas);
         if (!rel.Properties.IsLeftButtonPressed) return;
+        if (_useRowRange)
+        {
+            if (rel.Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonPressed)
+                return;
+            Cancel();
+        }
         if (ShouldYield(e.OriginalSource as DependencyObject)) return;
 
         // 行上/空白处一律先记起点: 纯点击仍由原生处理 (未标 handled), 拖动超
@@ -102,7 +119,14 @@ public sealed class MarqueeSelection : IDisposable
         _pointerId = rel.PointerId;
         _start = rel.Position;
         _cur = rel.Position;
-        _base = _list.SelectedItems.Cast<object>().ToHashSet();
+        if (_useRowRange)
+        {
+            if (!ArmRange()) _start = null;
+        }
+        else
+        {
+            _base = _list.SelectedItems.Cast<object>().ToHashSet();
+        }
     }
 
     /// <summary>起点落在交互控件上 → 放行给控件本身, 不做框选。</summary>
@@ -148,9 +172,14 @@ public sealed class MarqueeSelection : IDisposable
 
     private void OnWheel(object sender, PointerRoutedEventArgs e)
     {
-        if (!_active || _disposed || Scroll() is not { } scroll) return;
+        if (!_active || _disposed || _rangeRelease is not null || Scroll() is not { } scroll) return;
         var point = e.GetCurrentPoint(_canvas);
         _cur = point.Position;
+        if (_useRowRange)
+        {
+            ScrollRangeWheel(scroll, point.Properties.MouseWheelDelta, e);
+            return;
+        }
         if (!e.Handled || e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift))
         {
             var offset = scroll.VerticalOffset - point.Properties.MouseWheelDelta * 0.8;
@@ -162,21 +191,34 @@ public sealed class MarqueeSelection : IDisposable
 
     private void OnMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_start is null || e.Pointer.PointerId != _pointerId) return;
+        if (_start is null || _rangeRelease is not null || e.Pointer.PointerId != _pointerId) return;
         _cur = e.GetCurrentPoint(_canvas).Position;
 
         if (!_active)
         {
             var s = _start.Value;
             if (Math.Abs(_cur.X - s.X) < ActivatePx && Math.Abs(_cur.Y - s.Y) < ActivatePx) return;
-            _anchorOffset = Scroll()?.VerticalOffset ?? 0;
+            if (_useRowRange && !_list.CapturePointer(e.Pointer))
+            {
+                Cancel();
+                return;
+            }
             _active = true;
-            _list.CapturePointer(e.Pointer);
+            if (_useRowRange)
+            {
+                StartRange(e.Pointer);
+            }
+            else
+            {
+                _anchorOffset = Scroll()?.VerticalOffset ?? 0;
+                _list.CapturePointer(e.Pointer);
+            }
             _rect.Visibility = Visibility.Visible;
             StartAutoScroll();
         }
 
-        Update();
+        if (_useRowRange) e.Handled = true;
+        else Update();
     }
 
     /// <summary>重算选框(屏幕锚定) → 夹取绘制 → 重算框内命中并套用选择。</summary>
@@ -258,12 +300,14 @@ public sealed class MarqueeSelection : IDisposable
             _timer?.Stop();
             return;
         }
+        if (_useRowRange && (_rangeRelease is not null || HasPendingRangeWheel)) return;
         var sv = Scroll();
         if (sv is not null)
         {
             // 贴边判定相对列表视口在页面中的实时位置 (窗口/卡片布局变化也能跟)。
-            var view = _list.TransformToVisual(_canvas)
+            var view = _useRowRange ? RangeViewport() : _list.TransformToVisual(_canvas)
                 .TransformBounds(new Windows.Foundation.Rect(0, 0, _list.ActualWidth, _list.ActualHeight));
+            if (view.Height <= 0) return;
             double y = _cur.Y;
             double dy = 0;
             if (_cur.X >= view.Left && _cur.X <= view.Right)
@@ -275,10 +319,11 @@ public sealed class MarqueeSelection : IDisposable
             }
             if (dy != 0)
             {
-                sv.ChangeView(null, sv.VerticalOffset + dy, null, true);
+                if (_useRowRange) ChangeRangeView(sv, sv.VerticalOffset + dy);
+                else sv.ChangeView(null, sv.VerticalOffset + dy, null, true);
             }
         }
-        Update();     // ChangeView 异步生效, 下一帧按新偏移重画/重拾取
+        if (!_useRowRange) Update();
     }
 
     private static double ScrollSpeed(double depthRatio) =>
@@ -297,9 +342,20 @@ public sealed class MarqueeSelection : IDisposable
         }
     }
 
+    private void OnCanceled(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_useRowRange) OnEnded(sender, e);
+        else if (e.Pointer.PointerId == _pointerId) Cancel();
+    }
+
     private void OnEnded(object sender, PointerRoutedEventArgs e)
     {
         if (e.Pointer.PointerId != _pointerId) return;
+        if (_useRowRange)
+        {
+            ReleaseRange(e);
+            return;
+        }
         if (_active)
         {
             _list.ReleasePointerCapture(e.Pointer);

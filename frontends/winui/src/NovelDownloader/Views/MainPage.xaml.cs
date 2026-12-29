@@ -31,13 +31,13 @@ public sealed partial class MainPage : Page
         InitializeComponent();
 
         // Esc = 取消框选/清空选择 (沿用旧习惯)。
-        KeyDown += OnPageKeyDown;
+        AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnPageKeyDown), true);
 
         InitMarquee();
 
         // 下载完成反馈: VM 在 UI 线程上发事件, 页面做徽标淡入淡出 (页面销毁时退订)。
         ViewModel.DownloadFinished += OnDownloadFinished;
-        ViewModel.PropertyChanged += OnFilterChanged;
+        ViewModel.PropertyChanged += OnViewModelChanged;
         UpdateMoreLabel();
     }
 
@@ -46,7 +46,7 @@ public sealed partial class MainPage : Page
         base.OnNavigatedFrom(e);
         _marquee?.Dispose();
         ViewModel.DownloadFinished -= OnDownloadFinished;
-        ViewModel.PropertyChanged -= OnFilterChanged;
+        ViewModel.PropertyChanged -= OnViewModelChanged;
         _doneTimer?.Stop();
         DownloadDoneBadge.IsOpen = false;
     }
@@ -68,8 +68,9 @@ public sealed partial class MainPage : Page
         UpdateMoreLabel();
     }
 
-    private void OnFilterChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    private void OnViewModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ViewModel.Hits)) _marquee?.Cancel();
         if (args.PropertyName is nameof(ViewModel.Fuzzy) or nameof(ViewModel.RelatedOnly)
             or nameof(ViewModel.DeepOnly) or nameof(ViewModel.SourceGroup))
             UpdateMoreLabel();
@@ -206,8 +207,10 @@ public sealed partial class MainPage : Page
 
     private void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == Windows.System.VirtualKey.Escape)
+        if (e.Key == Windows.System.VirtualKey.Escape &&
+            (!e.Handled || _marquee?.IsRangeGestureActive == true))
         {
+            _marquee?.Cancel();
             ResultsView.SelectedItems.Clear();
             e.Handled = true;
         }
@@ -215,12 +218,12 @@ public sealed partial class MainPage : Page
 
     // ------------------------------------------------- 桌面式框选 (B3) --
     // 实现在 MarqueeSelection (搜索页/下载页共用): 行上/行间/卡片内空白按住
-    // 拖动起框、屏幕锚定选框、贴边自动滚动、Ctrl 并集、交互控件让路。
+    // 拖动起框、按连续结果行选中、贴边自动滚动、Ctrl 并集。
 
     private MarqueeSelection? _marquee;
 
     private void InitMarquee() =>
-        _marquee = new MarqueeSelection(ResultsView, ResultsCard, MarqueeCanvas, MarqueeRect);
+        _marquee = new MarqueeSelection(ResultsView, ResultsCard, MarqueeCanvas, MarqueeRect, useRowRange: true);
 
     // ------------------------------------------------------------- 下载 (M2) --
 

@@ -14,7 +14,8 @@ foreach ($file in 'app.manifest','App.xaml','Themes/Colors.xaml','Views/MainPage
     'Views/DownloadsPage.xaml','Views/ToolbarTabScroller.cs','ViewModels/DownloadsViewModel.cs',
     'ViewModels/MainViewModel.cs','ViewModels/RangeObservableCollection.cs',
     'Services/CardElevation.cs','Services/UiGuard.cs','Services/ConfirmDialog.cs','Services/SettingsStore.cs',
-    'Views/MarqueeSelection.cs','Models/HitItem.cs','ViewModels/ObservableObject.cs','ViewModels/ProcessesViewModel.cs',
+    'Views/MarqueeSelection.cs','Views/MarqueeSelection.Range.cs','Views/MarqueeRange.cs',
+    'Models/HitItem.cs','ViewModels/ObservableObject.cs','ViewModels/ProcessesViewModel.cs',
     'Converters/NullToVisibilityConverter.cs','Converters/BoolToVisibilityConverter.cs',
     'Converters/BlockedToForegroundConverter.cs','Converters/PillConverters.cs','Converters/TaskStatusToBrushConverter.cs') {
     Copy-Item -LiteralPath "$source/$file" -Destination "$PSScriptRoot/$file"
