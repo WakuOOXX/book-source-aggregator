@@ -117,7 +117,7 @@ public class LogSettingsViewModelTests
         // 也与紧邻的「后端版本 v1.44.4」对不上(此前只显示 v主.次)。
         var vm = new LogSettingsViewModel();
 
-        Assert.Matches(@"^v\d+\.\d+\.\d+$", vm.AppVersion);
+        Assert.Matches(@"^(Beta0\.1|v\d+\.\d+\.\d+)$", vm.AppVersion);
     }
 
     [Fact]

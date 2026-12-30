@@ -192,7 +192,7 @@ public sealed class LogSettingsViewModel : ObservableObject
     /// <summary>hello 到达: 关于区刷新后端版本 / JS 引擎状态, 数据区刷新目录。</summary>
     public void ApplyHello(BackendHello hello)
     {
-        BackendVersion = string.IsNullOrEmpty(hello.Version) ? "未知" : $"v{hello.Version}";
+        BackendVersion = string.IsNullOrEmpty(hello.Version) ? "未知" : DisplayVersion(hello.Version);
         JsEngineStatus = hello.Js ? "可用" : "不可用";
         BackendSummary = hello.Summary;
         if (!string.IsNullOrEmpty(hello.DataDir))
@@ -236,16 +236,15 @@ public sealed class LogSettingsViewModel : ObservableObject
 
     // ------------------------------------------------------------- 助手 --
 
-    /// <summary>应用版本: 读程序集版本号(csproj &lt;Version&gt;),显示完整 v主.次.修订。</summary>
+    private static string DisplayVersion(string version) =>
+        version == "0.1.0-beta.1" ? "Beta0.1" : $"v{version}";
+
     private static string ResolveAppVersion()
     {
-        var v = typeof(LogSettingsViewModel).Assembly.GetName().Version;
-        if (v is null)
-        {
-            return "未知";
-        }
-        // 始终显示三段: 与后端版本行(server.py / csproj 的 1.45.0)逐字对齐。
-        // 此前 Build==0 时省略第三段, 1.45.0 会显示成 "v1.45", 前后端版本对不上。
-        return $"v{v.Major}.{v.Minor}.{v.Build}";
+        var assembly = typeof(LogSettingsViewModel).Assembly;
+        var version = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(assembly)
+            ?.InformationalVersion.Split('+')[0];
+        return string.IsNullOrEmpty(version) ? "未知" : DisplayVersion(version);
     }
 }

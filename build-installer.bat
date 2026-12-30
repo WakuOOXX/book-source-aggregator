@@ -88,6 +88,7 @@ if defined ISL (
 if errorlevel 1 (echo   [X] 安装包编译失败。 & exit /b 1)
 
 mkdir dist 2>nul
+if "%VERSION%"=="0.1.0-beta.1" set "VERSION=Beta0.1"
 copy /y "installer\out\*-%VERSION%.exe" dist\ >nul
 
 echo.

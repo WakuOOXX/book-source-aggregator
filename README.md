@@ -1,35 +1,106 @@
 <div align="center">
 
-# 书源聚合下载器
+<img src="docs/search.png" width="100%" alt="书源聚合下载器实机截图：搜索西游记，按作者、最新章节和书源挑选版本">
 
-Windows 桌面小说下载器：WinUI 3 界面 + Python 后端，自带一套 Legado 规则引擎。
+<h1>书源聚合下载器 · Beta0.1</h1>
 
-[![release](https://img.shields.io/github/v/release/WakuOOXX/book-source-aggregator)](https://github.com/WakuOOXX/book-source-aggregator/releases/latest)
-[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![python](https://img.shields.io/badge/python-3.12-blue)](#)
-[![platform](https://img.shields.io/badge/platform-Windows%2011-lightgrey)](#)
+<h3>一本书，多个出处，挑一份带走。</h3>
 
-[项目官网](https://WakuOOXX.github.io/book-source-aggregator/) · [下载](https://github.com/WakuOOXX/book-source-aggregator/releases/latest) · [技术文档](docs/技术文档.md)
+<p>用书名或作者搜遍多个 Legado 书源，选好版本，存成 TXT 或 EPUB。</p>
+
+<p><strong>开源 · Windows 11 · 原生 WinUI 3 界面 · 内置书源</strong></p>
+
+<p>
+<a href="https://github.com/WakuOOXX/book-source-aggregator/releases/tag/Beta0.1"><img width="166" alt="下载 Windows 版" src="https://img.shields.io/badge/下载_Windows_版-0967AD?style=for-the-badge"/></a>
+&nbsp;
+<a href="https://WakuOOXX.github.io/book-source-aggregator/"><img width="110" alt="项目官网" src="https://img.shields.io/badge/项目官网-536580?style=for-the-badge"/></a>
+&nbsp;
+<a href="docs/技术文档.md"><img width="110" alt="技术文档" src="https://img.shields.io/badge/技术文档-536580?style=for-the-badge"/></a>
+</p>
+
+[![最新版本](https://img.shields.io/github/v/release/WakuOOXX/book-source-aggregator?include_prereleases)](https://github.com/WakuOOXX/book-source-aggregator/releases/tag/Beta0.1)
+[![累计下载](https://img.shields.io/github/downloads/WakuOOXX/book-source-aggregator/total)](https://github.com/WakuOOXX/book-source-aggregator/releases)
+[![许可](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+[快速上手](#快速上手) · [使用与开发](#使用与开发) · [更新日志](CHANGELOG.md)
 
 </div>
 
-拿一堆 Legado 书源 JSON，一次并发搜全部源，挑中意的书逐章抓成正经的 EPUB / TXT 存本地。界面是全原生 WinUI 3，后端是 Python，装好即用不需要自己配环境。
+<br>
 
----
+<table>
+<tr>
+<td width="46%" align="center"><img src="docs/filters.png" width="100%" alt="西游记搜索会话、模糊搜索和只看相关"></td>
+<td width="54%">
+<h3>边搜边挑</h3>
+<p>搜「西游记」，吴承恩的原著和同名衍生小说可能一起出现。看一眼作者和最新章节，就能先选中想读的那本，其他书源还会继续返回结果。</p>
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/mode.png" width="160" alt="下载模式菜单中的万里挑一和全部下载"></td>
+<td>
+<h3>万里挑一</h3>
+<p>同一本书选几个书源，程序会挨个尝试，成功一本就停。想把几个版本都留着对照，选「全部下载」。</p>
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/review.png" width="100%" alt="校验页的多源交叉选项与逐章比对说明"></td>
+<td>
+<h3>同一章，几个版本对着看</h3>
+<p>读到一半发现缺章、乱码或疑似错字？在「校验」页选「多源交叉」，程序会先对齐章节，再逐章比对正文。你可以自己判断差异，也可以启用 AI 审校。</p>
+</td>
+</tr>
+</table>
 
-## 能做什么
+## 快速上手
 
-搜索时一次并发扫遍所有有效书源，结果边出边上屏，不用干等。直搜没结果会自动换关键词变体重试；「只看相关」这个开关能挡住那些无视搜索词、甩一堆热门书凑数的小站。带 JS 的书源也能搜（内置 V8 跑 Legado 的 `java.*` 脚本），要登录的源会自动跳过，不会卡住整轮。
+1. **安装**　从 [最新版发布页](https://github.com/WakuOOXX/book-source-aggregator/releases/tag/Beta0.1) 下载运行 `BookSourceAggregator-Setup-Beta0.1.exe`。安装包已包含 Python 后端和 JavaScript 引擎。
+2. **搜书**　在「搜索」页输入书名或作者，按回车。结果会陆续出现，看到想要的版本就可以选中。按住 Ctrl 可加选，按住 Shift 可连续选择。
+3. **下载**　选好格式和模式，点击下载。完成后到「下载」页双击打开文件，或直接打开所在文件夹。
 
-选书的体验和资源管理器一致：点选、Ctrl 加选、Shift 连选，在空白处按住拖还能出绿框框选，也有全选 / 反选 / 清空，重开程序记得你上次勾了哪些。下载分两种模式，「万里挑一」是勾的书依次换源试下、第一本成功就停，「全部下载」则每本各存一份。格式只有 TXT / EPUB 两种（默认 TXT）。每本书是一个独立任务，进程页能单独停；同一站点同时最多下 2 本。正文一章章抓，目录分页拼全，重名的书自动带书源后缀，不会互相覆盖。
+## 使用与开发
 
-书源这边，多个 JSON 文件会自动合并去重，384 并发做连通性体检生成有效表；深度校验会真发一次搜索、再探一遍分类页，给每个源打质量等级。源按 Legado 顶层分组名自动归组，搜索时可以只搜某个分组。碰到要登录的源，程序会驱动 Chrome 逐站打开登录页，你正常登录，Cookie 和请求头自动抓回、注入对应书源。
+<details>
+<summary><strong>常见问题与清理选项</strong></summary>
 
-## 装来用
+**一本也搜不到怎么办？**
 
-到 [Releases](https://github.com/WakuOOXX/book-source-aggregator/releases/latest) 下载最新版的 `BookSourceAggregator-Setup-<版本号>.exe`，双击装，目录随便选。
+先检查搜索范围，再到「书源」页做深度校验。回到搜索页，勾选「只搜试搜通过源」重试。
 
-首次启动会播种一份内置书源清单，直接搜书就行；也可以去「书源」页放自己的 Legado JSON。安装包把 WinUI 前端、冻结的 Python 后端和 JS 引擎全打包了，目标机器不用装 Python 或 .NET。卸载只删程序本身，不动书源、下载的书和登录头。
+**能搜到书，为什么目录为空或正文出现 `[抓取失败]`？**
+
+先换一个书源试试。需要登录的站点可在「登录头」页完成登录。若同一站点连续抓取失败，稍后再试。
+
+**清理数据会删掉下载的书吗？**
+
+| | 清除缓存 | 清除数据 |
+|---|---|---|
+| 校验产物 `*.good/error/deep.json` | 删 | 删 |
+| 校验记录 / 选项记忆 | 清 | 清 |
+| 登录头（Cookie / 请求头 / cookies.db） | 不动 | 删 |
+| 书源文件（内置 + 导入） | 不动 | 删（清完恢复出厂内置书源） |
+| 已下载的书 | 不动 | 不动 |
+
+</details>
+
+<details>
+<summary><strong>数据目录与文件用途</strong></summary>
+
+| 位置 | 说明 |
+|---|---|
+| `%LOCALAPPDATA%\BookSourceAggregator\` | 数据根目录（安装版默认，设置页可改）；源码运行时是仓库根下的 `_data\` |
+| `…\shuyuan\` | 书源 JSON 和校验产物，首次启动从 `seed\bookSource.json` 播种；登录头存档 `auth_state.json`、运行时 Cookie 库 `cookies.db`、AI 服务配置 `ai_config.json` 也在这里 |
+| `…\downloads\` | 下载输出，「下载」页看的就是这里；校验报告在 `downloads\reports\` |
+| `…\sel_state.json` | 运行状态：选中书目 / 文件清单 / 校验记录 / 选项 |
+| `…\auth_profile\` | 登录抓取用的浏览器配置目录 |
+| `%LOCALAPPDATA%\NovelDownloader\settings.json` | 界面设置：主题、首启引导、数据目录覆盖 |
+
+</details>
+
+<details>
+<summary><strong>从源码运行与构建</strong></summary>
+
+WinUI 3 桌面端通过 JSONL 与 Python 后端通信。以下命令分别用于命令行工具、后端调试和桌面端构建。
 
 从源码运行需要先安装 uv 并将它加入 PATH。uv 会使用 Python 3.12。
 
@@ -60,46 +131,7 @@ dotnet build frontends/winui/NovelDownloader.sln -c Debug -p:Platform=x64
 dotnet test  frontends/winui/NovelDownloader.sln -c Debug
 ```
 
-## 怎么用
-
-界面导航在窗口左侧，默认只显示图标，点标题栏左上角的 ☰ 展开成带文字的列表：搜索 / 书源 / 下载 / 登录头 / 校验 / AI 联动，最下面是进程 / 日志 / 设置。
-
-输入书名或作者回车就是搜索。书源分组下拉能限定只搜某组（先用书源页校验出「可用」组），域下拉默认「自动」，书名/作者/分类/简介任一项命中就留。结果表五列：书名 / 作者 / 分类 / 最新章节 / 书源。
-
-「书源」页管书源 JSON 文件。导入的文件会复制进程序数据目录，进清单就参与搜索。校验书源对每个文件做连通性体检，生成 `<文件名>.good.json` 有效表；深度校验再对活源试搜一次、探分类页，打出完整可用 > 可搜 > 搜索空转 > 试搜失败的等级，搜索页可勾「只搜试搜通过源」。
-
-搜完勾好书，选格式和模式点下载就完了，成品在「下载」页统一管理，按下载时间倒序，双击打开、列表删除、直达目录。要登录的源去「登录头」页抓 Cookie，其余上面讲过。
-
-最下面三页：「进程」看所有耗时任务（支持暂停、停止），「日志」看运行日志（可筛选、导出），「设置」管主题切换、日志级别、并发档和数据存储目录（换目录会自动把书源/下载/登录头搬过去并清理旧残留）。设置页还有两个别搞混的按钮：
-
-| | 清除缓存 | 清除数据 |
-|---|---|---|
-| 校验产物 `*.good/error/deep.json` | 删 | 删 |
-| 校验记录 / 选项记忆 | 清 | 清 |
-| 登录头（Cookie / 请求头 / cookies.db） | 不动 | 删 |
-| 书源文件（内置 + 导入） | 不动 | 删（清完恢复出厂内置书源） |
-| 已下载的书 | 不动 | 不动 |
-
-## 数据都在哪
-
-| 位置 | 说明 |
-|---|---|
-| `%LOCALAPPDATA%\BookSourceAggregator\` | 数据根目录（安装版默认，设置页可改）；源码运行时是仓库根下的 `_data\` |
-| `…\shuyuan\` | 书源 JSON 和校验产物，首次启动从 `seed\bookSource.json` 播种；登录头存档 `auth_state.json`、运行时 Cookie 库 `cookies.db`、AI 服务配置 `ai_config.json` 也在这里 |
-| `…\downloads\` | 下载输出，「下载」页看的就是这里；校验报告在 `downloads\reports\` |
-| `…\sel_state.json` | 运行状态：选中书目 / 文件清单 / 校验记录 / 选项 |
-| `…\auth_profile\` | 登录抓取用的浏览器配置目录 |
-| `%LOCALAPPDATA%\NovelDownloader\settings.json` | 界面设置：主题、首启引导、数据目录覆盖 |
-
-## 遇到问题
-
-**搜出来 0 条？** 先去书源页做校验/深度校验，勾上「只搜试搜通过源」再搜。书源死亡率高是所有聚合下载器的通病，多校验、只留活源。
-
-**下载时一堆 `[抓取失败]`？** 站点限流或章节页反爬。等几分钟重试，或换「全部下载」让每本多源各试一次。
-
-**提示「目录为空」？** 这个源要么要登录要么改版了，程序自动换下一个。带 JS 的源得装 mini-racer（安装包已内置），要登录的去登录头页抓 Cookie。
-
-**杀软报毒？** 未签名的程序偶发启发式误报，加白名单或换个目录装就行，实在介意就源码跑。
+</details>
 
 ## 免责声明
 

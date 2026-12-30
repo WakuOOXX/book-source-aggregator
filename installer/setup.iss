@@ -14,6 +14,10 @@
 ; AppId 固定 GUID: 升级安装/卸载识别都靠它, 永远不要改。
 AppId={{7B4E9C2A-6D15-4F8B-A0C3-9E2D71F58B46}
 AppName={#AppName}
+#if AppVersion == "0.1.0-beta.1"
+  #undef AppVersion
+  #define AppVersion "Beta0.1"
+#endif
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL=https://github.com/WakuOOXX/book-source-aggregator
