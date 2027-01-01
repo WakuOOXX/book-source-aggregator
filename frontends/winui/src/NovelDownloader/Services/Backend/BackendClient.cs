@@ -297,7 +297,7 @@ public sealed class BackendClient : IAsyncDisposable, IDisposable
     public Task CacheClearAsync(CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "cache.clear" }), ct);
 
-    /// <summary>data.clear: 清登录头 + 全部书源文件 + 运行记忆, 内置书源自动恢复 (下载目录不动)。</summary>
+    /// <summary>data.clear: 清登录头 + 全部书源文件 + 运行记忆, 清除后需自行导入书源 (下载目录不动)。</summary>
     public Task DataClearAsync(CancellationToken ct = default)
         => SendAsync(Json(new Dictionary<string, object?> { ["cmd"] = "data.clear" }), ct);
 

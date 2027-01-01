@@ -41,7 +41,6 @@ def _resolve_data_dir() -> Path:
 
 
 DATA_DIR = _resolve_data_dir()
-SEED_SOURCE = APP_DIR / "seed" / "bookSource.json"   # 出厂种子书源(安装包内置)
 
 SOURCE_DIR = DATA_DIR / "shuyuan"          # 书源 JSON 统一放这里
 DEFAULT_SOURCE = SOURCE_DIR / "bookSource.json"

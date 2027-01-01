@@ -21,6 +21,10 @@ installer/out/
 /_data/
 # 2026-12-05 前数据目录就是仓库根; 旧版本或旧脚本若仍写回根目录, 同样不入库。
 /bridge.json
+/bookSource.json
+/settings.json
+/auth_state.json
+/ai_config.json
 /shuyuan/
 /downloads/
 /auth_profile/

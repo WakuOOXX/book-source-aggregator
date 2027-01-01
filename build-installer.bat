@@ -10,7 +10,7 @@ rem  multibyte rem lines and executes the tail as a bogus command.)
 rem  pipeline: freeze backend (PyInstaller onedir) -> publish frontend
 rem  (self-contained) -> assemble installer\staging -> Inno Setup -> dist\
 rem  prereq: dotnet SDK / uv (Python 3.12 + PyInstaller)
-rem          / Inno Setup 6 / local _data\shuyuan\bookSource.json (seed, not in git)
+rem          / Inno Setup 6
 rem ============================================================
 
 rem Read the backend version and verify it before freezing the backend.
@@ -49,14 +49,10 @@ if not defined ISCC (
     exit /b 1
 )
 
-if not exist _data\shuyuan\bookSource.json (
-    echo   [X] 缺种子书源 _data\shuyuan\bookSource.json ^(构建机本地文件, 不入 git^)。
-    exit /b 1
-)
-
-echo   dotnet / pyinstaller / Inno Setup / 种子书源 OK
+echo   dotnet / pyinstaller / Inno Setup OK
 
 rmdir /s /q "%STAGING%" 2>nul
+if exist "%STAGING%" (echo   [X] Cannot clear staging. & exit /b 1)
 rmdir /s /q "installer\dist" 2>nul
 rmdir /s /q "installer\build" 2>nul
 
@@ -68,11 +64,9 @@ echo [3/5] 发布前端 (Release win-x64 self-contained)...
 dotnet publish frontends\winui\src\NovelDownloader\NovelDownloader.csproj -c Release -r win-x64 --self-contained true -o "%STAGING%"
 if errorlevel 1 (echo   [X] 前端发布失败。 & exit /b 1)
 
-echo [4/5] 组装 staging (后端 onedir 目录 + 种子书源)...
+echo [4/5] 组装 staging (后端 onedir 目录)...
 if not exist "installer\dist\bookdl-backend\bookdl-backend.exe" (echo   [X] 找不到 installer\dist\bookdl-backend\ ^(onedir 产物^)。 & exit /b 1)
 xcopy /y /e /q "installer\dist\bookdl-backend\*" "%STAGING%\" >nul || (echo   [X] 后端目录拷贝失败。 & exit /b 1)
-mkdir "%STAGING%\seed" 2>nul
-copy /y _data\shuyuan\bookSource.json "%STAGING%\seed\bookSource.json" >nul
 
 echo [5/5] 编译安装包 (Inno Setup)...
 set "ISL="

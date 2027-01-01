@@ -8,7 +8,7 @@
 
 <p>用书名或作者搜遍多个 Legado 书源，选好版本，存成 TXT 或 EPUB。</p>
 
-<p><strong>开源 · Windows 11 · 原生 WinUI 3 界面 · 内置书源</strong></p>
+<p><strong>开源 · Windows 11 · 原生 WinUI 3 界面 · 自行导入书源</strong></p>
 
 <p>
 <a href="https://github.com/WakuOOXX/book-source-aggregator/releases/tag/Beta0.1"><img width="166" alt="下载 Windows 版" src="https://img.shields.io/badge/下载_Windows_版-0967AD?style=for-the-badge"/></a>
@@ -55,8 +55,9 @@
 ## 快速上手
 
 1. **安装**　从 [最新版发布页](https://github.com/WakuOOXX/book-source-aggregator/releases/tag/Beta0.1) 下载运行 `BookSourceAggregator-Setup-Beta0.1.exe`。安装包已包含 Python 后端和 JavaScript 引擎。
-2. **搜书**　在「搜索」页输入书名或作者，按回车。结果会陆续出现，看到想要的版本就可以选中。按住 Ctrl 可加选，按住 Shift 可连续选择。
-3. **下载**　选好格式和模式，点击下载。完成后到「下载」页双击打开文件，或直接打开所在文件夹。
+2. **导入书源**　在「书源」页点击「添加书源文件」，选择自己的书源 JSON 文件。
+3. **搜书**　在「搜索」页输入书名或作者，按回车。结果会陆续出现，看到想要的版本就可以选中。按住 Ctrl 可加选，按住 Shift 可连续选择。
+4. **下载**　选好格式和模式，点击下载。完成后到「下载」页双击打开文件，或直接打开所在文件夹。
 
 ## 使用与开发
 
@@ -78,7 +79,7 @@
 | 校验产物 `*.good/error/deep.json` | 删 | 删 |
 | 校验记录 / 选项记忆 | 清 | 清 |
 | 登录头（Cookie / 请求头 / cookies.db） | 不动 | 删 |
-| 书源文件（内置 + 导入） | 不动 | 删（清完恢复出厂内置书源） |
+| 书源文件 | 不动 | 删（需重新导入） |
 | 已下载的书 | 不动 | 不动 |
 
 </details>
@@ -89,7 +90,7 @@
 | 位置 | 说明 |
 |---|---|
 | `%LOCALAPPDATA%\BookSourceAggregator\` | 数据根目录（安装版默认，设置页可改）；源码运行时是仓库根下的 `_data\` |
-| `…\shuyuan\` | 书源 JSON 和校验产物，首次启动从 `seed\bookSource.json` 播种；登录头存档 `auth_state.json`、运行时 Cookie 库 `cookies.db`、AI 服务配置 `ai_config.json` 也在这里 |
+| `…\shuyuan\` | 书源 JSON 和校验产物，属于个人数据，禁止打包；登录头存档 `auth_state.json`、运行时 Cookie 库 `cookies.db`、AI 服务配置 `ai_config.json` 也在这里 |
 | `…\downloads\` | 下载输出，「下载」页看的就是这里；校验报告在 `downloads\reports\` |
 | `…\sel_state.json` | 运行状态：选中书目 / 文件清单 / 校验记录 / 选项 |
 | `…\auth_profile\` | 登录抓取用的浏览器配置目录 |

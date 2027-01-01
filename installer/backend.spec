@@ -23,7 +23,11 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, os.pardir))
 mr_datas, mr_binaries, mr_hidden = collect_all("py_mini_racer")
 
 # 校验词库和内置分章、查词规则由 core/data 定位。
-typo_datas = [(os.path.join(ROOT, "core", "data"), os.path.join("core", "data"))]
+rule_files = ("reading_rules.json", "typo_deny.json", "typo_pairs.json", "typo_suspect.json")
+typo_datas = [
+    (os.path.join(ROOT, "core", "data", name), os.path.join("core", "data"))
+    for name in rule_files
+]
 
 hiddenimports = [
     # 仓库内模块: server.py 静态 import 大多能被分析到, 列全是为了防 try/except 守卫式导入被漏。

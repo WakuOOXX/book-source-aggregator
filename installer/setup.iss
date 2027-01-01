@@ -1,7 +1,7 @@
 ; 书源聚合下载器 安装脚本 (Inno Setup 6)
 ; 构建 (仓库根): build-installer.bat, 或直接
 ;   ISCC.exe /DAppVersion=1.31 /DChineseIsl="<简中语言文件路径>" installer\setup.iss
-; 前置: installer\staging\ 已组装好 (前端 publish 输出 + 后端 onedir: bookdl-backend.exe + _internal\ + seed\bookSource.json)。
+; staging 只包含前端发布文件和后端 onedir 产物。
 ;
 ; 数据目录约定: 运行时数据在 %LOCALAPPDATA%\BookSourceAggregator (可在设置页改),
 ; 卸载只删程序本体, 不动用户数据/已下载的书。
@@ -49,7 +49,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Files]
 ; 主程序改名落盘 (程序集名保持 NovelDownloader, 不改以免孤儿化老用户的 settings.json)。
 Source: "staging\NovelDownloader.exe"; DestDir: "{app}"; DestName: "{#AppName}.exe"; Flags: ignoreversion
-Source: "staging\*"; DestDir: "{app}"; Excludes: "NovelDownloader.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "staging\*"; DestDir: "{app}"; Excludes: "NovelDownloader.exe,seed\*,_data\*,shuyuan\*,downloads\*,bookSource.json,settings.json,auth_state.json,ai_config.json,bridge.json,sel_state.json,*.db,*.db-*,*.sqlite*,*.env,*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppName}.exe"

@@ -312,34 +312,12 @@ def _discover_files(source_dir):
                   and p.name not in ("auth_state.json", "ai_config.json"))
 
 
-def _seed_source(log=None):
-    """内置书源播种:数据目录无 bookSource.json 且安装包自带 seed/ 时复制过去。
-
-    覆盖两个场景:① 全新安装(数据目录空)首次就绪;② 清除数据后恢复出厂内置
-    书源。种子文件随 exe 打包(installer 把构建机 shuyuan/bookSource.json 放进
-    seed/);无种子则静默跳过(仓库开发形态本就有真实 bookSource.json)。
-    """
-    try:
-        if _config.DEFAULT_SOURCE.exists() or not _config.SEED_SOURCE.exists():
-            return False
-        _config.SOURCE_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(_config.SEED_SOURCE), str(_config.DEFAULT_SOURCE))
-        if log:
-            log("已播种内置书源: %s" % _config.DEFAULT_SOURCE.name)
-        return True
-    except Exception as e:
-        if log:
-            log("[注意] 内置书源播种失败: %s" % e)
-        return False
-
-
 def _init_engine(source_dir, log=None):
-    """启动注入:播种内置书源 + 登录头 + 深度判定表(对应 cli._init_engine)。
+    """启动注入:登录头 + 深度判定表(对应 cli._init_engine)。
 
     set_auth 灌登录头,load_deep_tables 灌深度判定表。log 为消息回调(可省)。
     """
     _config.SOURCE_DIR = Path(source_dir)
-    _seed_source(log)
     auth = load_auth_state()
     core.set_auth(auth)
     fns = [p.name for p in _discover_files(_config.SOURCE_DIR)]
@@ -990,7 +968,7 @@ class Server:
         搬迁清单 = 数据目录下的固定项(shuyuan/downloads/auth_profile/
         sel_state.json)。目标已存在同名项 → 保留双方不覆盖并在 moved 里
         标注;任何一项搬失败 → 已搬项原路移回后回 error(半迁移不留)。
-        完成切换后按新目录重新播种并重跑引擎注入(auth/deep 表)。
+        完成切换后从新目录重新加载登录头和深度判定表。
         """
         if self._guard_idle("data.setdir") or self._reject_auth_batch("data.setdir"):
             return
@@ -1110,10 +1088,7 @@ class Server:
                  note="校验产物与校验记忆已清;登录头/书源/下载保留")
 
     def _cmd_data_clear(self, msg):
-        """清除数据:登录头 + cookie 库 + 抓取 profile + 全部书源文件(内置与
-        导入)+ 运行记忆,恢复出厂状态。downloads 不动(书是用户资产)。
-
-        清完从 seed/ 重新播种内置书源,应用仍可开箱使用。
+        """清除登录头、Cookie、抓取 profile、全部书源和运行记忆，保留下载目录。
         """
         if self._guard_idle("data.clear") or self._reject_auth_batch("data.clear"):
             return
@@ -1156,9 +1131,9 @@ class Server:
             failed.append("engine auth: %s" % e)
         self.checked_files = None       # 清单随书源文件一起归零
         self._groups = None
-        _init_engine(sd, log=self.emit_log)   # 内含内置书源播种
+        _init_engine(sd, log=self.emit_log)
         self.ack("data.clear", deleted=deleted, failed=failed,
-                 note="登录头/书源文件/记忆已清,内置书源已恢复;"
+                 note="登录头/书源文件/记忆已清,请自行导入书源。"
                       "下载目录未动")
 
     # ------------------------------------------------ downloads 命令族 ------
